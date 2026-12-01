@@ -15,6 +15,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Electron 44 has no postinstall: the binary the UI tests start is downloaded here.
+      - run: node node_modules/electron/install.js
       - run: npx tsc --noEmit
       - run: npm run build:app
       # The Gradle-free checks; they also build examples/hello for every engine.
