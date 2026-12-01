@@ -1,8 +1,10 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { projectFonts } from "../resources/fonts.ts";
+import { isAbsolute, join, resolve } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { typeFields, valuesOfType, type Element } from "../elements/model.ts";
+import { typeFields, type Element } from "../elements/model.ts";
+import { texturesInUse } from "../ir/textureUse.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { loadProject, saveElement, saveTextureFolders } from "../ir/storage.ts";
 import { ensureFolder, folderMembers, FOLDER_ICONS, kindFolders, moveElements, moveFolder, removeFolder, withKindFolders, type FolderKind, removeFolderTree, renameFolder, setFolderColor, setFolderIcon, summarizeFolders } from "../ir/folders.ts";
@@ -12,6 +14,7 @@ import { QUICK_KINDS, quickItems, quickSearch } from "../ir/quickSearch.ts";
 import { displayName, REGISTRY_PROVIDERS } from "../elements/model.ts";
 import { loadTags } from "../tags/tags.ts";
 import { clearGradleCaches, deleteResource, exportWorkspace, importResources, listResources, resourceBlocker, type ResourceKind } from "../resources/files.ts";
+import { projectPngs } from "../resources/projectPngs.ts";
 import { elementsNaming } from "../resources/resourceUse.ts";
 import VANILLA_IDS from "../../config/vanilla-ids.json" with { type: "json" };
 import { OFFERED_TAGS, suggestedEntries } from "../tags/offered.ts";
@@ -24,7 +27,7 @@ import { createPack, PACK_KINDS, previewPack } from "../ir/packs.ts";
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Guard = (fn: () => Promise<Text> | Text) => Promise<Text>;
 const json = (value: unknown): Text => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
-const KIND = z.enum(["sound", "model", "structure"]);
+const KIND = z.enum(["sound", "model", "structure", "font"]);
 
 /**
  * Resources > Import sounds / model / structure and File > Export workspace for agents: the same core functions
@@ -34,7 +37,7 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
   server.registerTool(
     "list_resources",
     {
-      description: "List imported sounds (sounds/*.ogg), models (models/*.json|java|obj|bbmodel) and structures (structures/*.nbt), with the id elements use. "
+      description: "List imported sounds (sounds/*.ogg), models (models/*.json|java|obj|bbmodel), structures (structures/*.nbt) and fonts (fonts/*.ttf|otf|png, with their settings), with the id elements use. "
         + "Models also give their kind (json, obj: block/item models; java: entity and worn armor models; bbmodel: both) and the element fields that use them "
         + "(\"block/ruby_lamp.customModelName\"); assign one with update_element on a model field that lists its kind in modelKinds.",
     },
@@ -43,17 +46,20 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
       const modId = project.mod.id;
       const of = (kind: ResourceKind) => listResources(root, kind).map((path) => {
         const name = path.slice(path.lastIndexOf("/") + 1, path.lastIndexOf("."));
+        // A font is named by its name in a text's font field (Q359); its settings are in fonts.json.
+        if (kind === "font") return { path, use: name, settings: projectFonts(root).find((f) => f.path === path)?.settings };
         if (kind !== "model") return { path, use: `${modId}:${name}` };
         return { path, use: name, kind: path.slice(path.lastIndexOf(".") + 1), usedBy: modelUsers(project.elements, name) };
       });
-      return json({ sounds: of("sound"), models: of("model"), structures: of("structure") });
+      return json({ sounds: of("sound"), models: of("model"), structures: of("structure"), fonts: of("font") });
     }),
   );
   server.registerTool(
     "import_resources",
     {
       description: "Copy files from this computer into the project: sounds (.ogg), models (.bbmodel is converted to a JSON block model "
-        + "with its textures in textures/block; .json, .java, .obj, .mtl are copied) or structures (.nbt). Names become lower_snake_case.",
+        + "with its textures in textures/block; .json, .java, .obj, .mtl are copied), structures (.nbt) or fonts (.ttf, .otf, or a bitmap .png of 16 x 16 glyph cells, "
+        + "cell n holding code point n). Names become lower_snake_case.",
       inputSchema: { kind: KIND, files: z.array(z.string()).min(1).describe("Absolute paths of the files to import") },
     },
     ({ kind, files }) => guard(() => {
@@ -259,8 +265,8 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
   server.registerTool(
     "texture_folders",
     {
-      description: "Folders of the Resources lists (texture-folders.json), `kind` textures (default), sounds, models or structures: they only organise that list; files, element fields and the mod do not change, so every path stays valid. "
-        + "Items are texture paths (textures/block/ruby.png), sound event names (as in list_sound_events), or model and structure paths (models/x.json, structures/x.nbt). Folders nest (\"Gems/Ruby\"). "
+      description: "Folders of the Resources lists (texture-folders.json), `kind` textures (default), sounds, models, structures or fonts: they only organise that list; files, element fields and the mod do not change, so every path stays valid. "
+        + "Items are texture paths (textures/block/ruby.png), sound event names (as in list_sound_events), or model, structure and font paths (models/x.json, structures/x.nbt, fonts/x.ttf). Folders nest (\"Gems/Ruby\"). "
         + "`list` (default) gives each folder with its item count, colour and icon and how many items are in none (`full` adds the placement item -> folder); "
         + "`create` makes `path` and its missing parents; `rename` gives `path` the new `name`; `move_folder` puts `path` and everything in it into the folder `folder` (\"\" = the top); "
         + "`color` sets the colour of `path` (\"#rrggbb\", \"\" clears it) and `icon` its icon (" + FOLDER_ICONS.join(", ") + "; \"\" is the folder icon); "
@@ -268,7 +274,7 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
         + "(items an element uses, and the mod logo for textures, are kept, moved up, and reported as `kept`; a listed sound event is removed but its sound files stay; `dryRun` only lists what would go); "
         + "`move` puts `items` (`textures` is the same list) into `folder` (\"\" takes them out of every folder), any number at once.",
       inputSchema: {
-        kind: z.enum(["textures", "sounds", "models", "structures"]).optional(),
+        kind: z.enum(["textures", "sounds", "models", "structures", "fonts"]).optional(),
         action: z.enum(["list", "create", "rename", "remove", "move", "move_folder", "color", "icon"]).optional(),
         path: z.string().optional(), name: z.string().optional(),
         items: z.array(z.string()).min(1).optional(), textures: z.array(z.string()).min(1).optional(), folder: z.string().optional(),
@@ -413,22 +419,6 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
   );
 }
 
-/** Project-relative PNGs under textures/ and models/, where model textures are looked up. */
-function projectPngs(root: string): string[] {
-  const out: string[] = [];
-  const walk = (dir: string) => {
-    if (!existsSync(dir)) return;
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.toLowerCase().endsWith(".png")) out.push(relative(root, path).replaceAll("\\", "/"));
-    }
-  };
-  walk(join(root, "textures"));
-  walk(join(root, "models"));
-  return out;
-}
-
 /** Element fields of kind "model" (also inside list rows) that name a model: "block/ruby_lamp.customModelName". */
 function modelUsers(elements: Record<string, Element[]>, name: string): string[] {
   const users: string[] = [];
@@ -449,17 +439,11 @@ function modelUsers(elements: Record<string, Element[]>, name: string): string[]
   return users;
 }
 
-/** Textures an element field or the mod logo uses (what delete_texture refuses to delete). */
+/** Textures an element field, a GUI widget or the mod logo uses (what delete_texture refuses to delete). */
 function usedTextures(root: string): Set<string> {
   const project = loadProject(root);
   const { byId } = typeRegistry();
-  const used = new Set<string>();
-  for (const [typeId, list] of Object.entries(project.elements)) {
-    const type = byId.get(typeId);
-    if (type) for (const e of list) valuesOfType(typeFields(type), e, "texture").forEach((p) => used.add(p));
-  }
-  if (project.mod.logo) used.add(project.mod.logo);
-  return used;
+  return new Set(texturesInUse(project.elements, (id) => byId.get(id), project.mod.logo).keys());
 }
 
 /**
@@ -487,5 +471,5 @@ function folderItems(root: string, kind: FolderKind): { keys: string[]; blocker:
       remove: (name) => (defined(name) ? deleteSoundEvent(root, name) : deleteResource(root, `sounds/${name}.ogg`)),
     };
   }
-  return { keys: listResources(root, kind === "models" ? "model" : "structure"), blocker: (p) => resourceBlocker(root, p), remove: (p) => deleteResource(root, p) };
+  return { keys: listResources(root, kind === "models" ? "model" : kind === "fonts" ? "font" : "structure"), blocker: (p) => resourceBlocker(root, p), remove: (p) => deleteResource(root, p) };
 }

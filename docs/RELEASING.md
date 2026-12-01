@@ -8,7 +8,9 @@ portable exe cannot replace itself; it shows the new release in the status bar a
 
 ## Steps
 
-`tools/release/release.ps1` does all of them. Run it on `main` with a clean working tree:
+`tools/release/release.ps1` is the only way a release is made, and does all of them. CI (`.github/workflows/ci.yml`)
+only checks pushes to `main` and pull requests: types, the app build, the Gradle-free checks and the smoke tests; it
+publishes nothing. Run the script on `main` with a clean working tree, after CI passed on it:
 
 ```
 pwsh tools/release/release.ps1 -Version 0.1.1 -NotesFile notes.md
@@ -29,6 +31,25 @@ pwsh tools/release/release.ps1 -Version 0.1.1 -NotesFile notes.md
 
 Check after publishing: an installed older copy shows "Update <version>: downloading" in the status bar within a
 minute of starting, then "Update <version> is ready" with Restart now.
+
+## Signing the installer
+
+Off until there is a code signing certificate. `release.ps1 -Sign` switches it on: electron-builder signs the Setup and
+portable exe, and the script stops unless Windows calls both signatures valid. The certificate stays outside the repo:
+
+- `CSC_LINK`: path (or base64) of the `.pfx`, `CSC_KEY_PASSWORD`: its password. `WIN_CSC_LINK` and
+  `WIN_CSC_KEY_PASSWORD` work too. Set them in the shell that runs the script.
+- A certificate on a hardware token or in a cloud signing service has no `.pfx`: add its `win.signtoolOptions` or
+  `win.azureSignOptions` to `electron-builder.yml` then.
+- The first signed release also fixes the publisher: installed signed copies refuse updates signed by another name, so
+  renew the certificate under the same subject.
+
+## Toolchain downloads
+
+JDKs, Gradle and the Java language server are pinned in `config/toolchains.json` with the SHA-256 of each archive; an
+archive that does not match is not extracted. `node tools/release/pin-toolchains.ts --check` compares the file with what
+Adoptium and gradle.org list, `--latest` moves the JDKs to their newest release (build once on every engine before
+committing it). Copies a user already has are kept.
 
 ## Testing an update locally
 

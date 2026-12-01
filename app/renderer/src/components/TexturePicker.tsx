@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { t } from "../strings.ts";
 import { usePopupPlace } from "../hooks/usePopupPlace.ts";
 import { Texture } from "./Texture.tsx";
+import { VirtualGrid } from "./VirtualGrid.tsx";
 
 const GRID_SIZE = { width: 640, height: 520 };
 
@@ -67,20 +68,22 @@ export function TexturePicker({ dir, textures, value, allowNone, onChange, openR
         <div ref={pop} className="texpop" role="listbox" style={place}>
           <input autoFocus value={query} placeholder={t("resources.search")} spellCheck={false}
             onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && shown[0] && pick(shown[0])} />
-          <div className="texgrid">
-            {allowNone && (
-              <button type="button" className={`texcell${value ? "" : " sel"}`} onClick={() => pick("")}>
-                <span className="slot" />
-                <span className="texname">{t("field.none")}</span>
-              </button>
-            )}
-            {shown.map((path) => (
-              <button type="button" key={path} title={path} className={`texcell${path === value ? " sel" : ""}`} onClick={() => pick(path)}>
-                <LazyTexture dir={dir} path={path} size={40} />
-                <span className="texname">{fileName(path)}</span>
-              </button>
-            ))}
-          </div>
+          <VirtualGrid className="texgrid" min={84} gap={0} rowHeight={84} scrolls>
+            {[
+              ...(allowNone ? [(
+                <button key="none" type="button" className={`texcell${value ? "" : " sel"}`} onClick={() => pick("")}>
+                  <span className="slot" />
+                  <span className="texname">{t("field.none")}</span>
+                </button>
+              )] : []),
+              ...shown.map((path) => (
+                <button type="button" key={path} title={path} className={`texcell${path === value ? " sel" : ""}`} onClick={() => pick(path)}>
+                  <LazyTexture dir={dir} path={path} size={40} />
+                  <span className="texname">{fileName(path)}</span>
+                </button>
+              )),
+            ]}
+          </VirtualGrid>
           {!shown.length && <p className="empty-note">{t("resources.noMatch")}</p>}
         </div>,
         document.body,

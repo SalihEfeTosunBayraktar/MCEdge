@@ -3,6 +3,7 @@ import { readActivity, readPresence, writePresence } from "../../src/live/activi
 import { answerApproval, pendingApprovals, type ApprovalChoice } from "../../src/live/approval.ts";
 import { addNote, deleteNote, readNotes } from "../../src/live/notes.ts";
 import { createTask, deleteTask, listTasks, reviewTask, type TaskSource } from "../../src/live/tasks.ts";
+import { readEngineChoice, writeEngineChoice } from "../../src/live/engine.ts";
 import { readShow } from "../../src/live/show.ts";
 import { undoCalls } from "../../src/live/timeline.ts";
 import type { LiveState } from "../shared/api.ts";
@@ -20,6 +21,9 @@ export function registerLive(): void {
     writePresence(dir, { who: "app", at: new Date().toISOString(), open, pid: process.pid, ...(shown ? { shown } : {}), ...(level ? { level, mode: mode ?? "advanced" } : {}),
       agentRuns: agentRuns === "allow" ? "allow" : "ask" });
   });
+  // The engine the user last selected and ran per project (Q366), in .mcedge/live/engine.json where the MCP server reads it (Q367).
+  ipcMain.handle("engine:get", (_e, dir: string) => readEngineChoice(dir)?.engineId);
+  ipcMain.handle("engine:set", (_e, dir: string, engineId: string, ran?: boolean) => void writeEngineChoice(dir, engineId, !!ran));
   // Agent runs that wait for the user (Q255): the app shows a dialog per request and writes the answer for the MCP server.
   ipcMain.handle("live:approvals", (_e, dir: string) => pendingApprovals(dir));
   ipcMain.handle("live:answerApproval", (_e, dir: string, id: string, answer: ApprovalChoice) => answerApproval(dir, id, answer));

@@ -3,9 +3,11 @@ import { isAbsolute, join, resolve } from "node:path";
 import { listEngines } from "../engines/registry.ts";
 import { ROOT } from "../paths.ts";
 import { changeModIdentity } from "./modIdentity.ts";
+import { modIdProblem } from "./modId.ts";
 import { applyStarter, listStarters } from "./starters.ts";
 import { loadProject, saveModInfo, saveProject } from "./storage.ts";
 import type { ModProject } from "./types.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * New project (KUYRUK 126): the welcome screen, File > New project and the MCP create_project tool make a project
@@ -31,7 +33,6 @@ export interface NewProject {
   author?: string;
 }
 
-const MOD_ID = /^[a-z][a-z0-9_]{1,63}$/;
 const PACKAGE = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/;
 const FOLDER = /^[^<>:"/\\|?*\x00-\x1f]+$/;
 
@@ -48,28 +49,29 @@ export function suggestModId(name: string): string {
 }
 
 /** Why the options cannot make a project, or undefined. Checks the target folder too. */
-export function newProjectProblem(options: NewProject): string | undefined {
-  if (!options.name.trim()) return "the name is empty";
-  if (!MOD_ID.test(options.modId)) return `"${options.modId}" is not a valid mod id: 2-64 lowercase letters, digits and _, starting with a letter`;
-  if (!PACKAGE.test(options.package)) return `"${options.package}" is not a valid Java package: lowercase names separated by dots`;
-  if (options.starter && !listStarters().some((s) => s.id === options.starter!.id)) return `no starter "${options.starter.id}" in the gallery; see list_starters`;
-  if (!options.starter && !(PROJECT_TEMPLATES as readonly string[]).includes(options.template)) return `template must be one of ${PROJECT_TEMPLATES.join(", ")}`;
+export function newProjectProblem(options: NewProject): UserError | undefined {
+  if (!options.name.trim()) return new UserError("error.project.nameEmpty");
+  const modId = modIdProblem(options.modId);
+  if (modId) return modId;
+  if (!PACKAGE.test(options.package)) return new UserError("error.package.invalid", { package: options.package });
+  if (options.starter && !listStarters().some((s) => s.id === options.starter!.id)) return new UserError("error.project.starterMissing", { id: options.starter.id });
+  if (!options.starter && !(PROJECT_TEMPLATES as readonly string[]).includes(options.template)) return new UserError("error.project.template", { list: PROJECT_TEMPLATES.join(", ") });
   const known = listEngines().map((e) => e.id);
   const unknown = (options.engines ?? []).filter((e) => !known.includes(e));
-  if (unknown.length) return `unknown engine ${unknown.join(", ")}; one of ${known.join(", ")}`;
-  if (options.engines && !options.engines.length) return "pick at least one engine";
-  if (!isAbsolute(options.parent)) return "the location must be an absolute folder";
+  if (unknown.length) return new UserError("error.project.engineUnknown", { engines: unknown.join(", "), known: known.join(", ") });
+  if (options.engines && !options.engines.length) return new UserError("error.project.noEngine");
+  if (!isAbsolute(options.parent)) return new UserError("error.project.parentRelative");
   const folder = options.folder ?? options.modId;
-  if (!FOLDER.test(folder) || folder === "." || folder === "..") return `"${folder}" is not a valid folder name`;
+  if (!FOLDER.test(folder) || folder === "." || folder === "..") return new UserError("error.project.folderInvalid", { folder });
   const dir = resolve(options.parent, folder);
-  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length)) return `${dir} already exists and is not empty`;
+  if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length)) return new UserError("error.project.exists", { dir });
   return undefined;
 }
 
 /** Creates the project folder; returns its path. */
 export function createProject(options: NewProject): string {
   const problem = newProjectProblem(options);
-  if (problem) throw new Error(problem);
+  if (problem) throw problem;
   const dir = resolve(options.parent, options.folder ?? options.modId);
   mkdirSync(dir, { recursive: true });
   const engines = options.engines?.length && options.engines.length < listEngines().length ? { engines: options.engines } : {};
@@ -101,7 +103,7 @@ export function createProject(options: NewProject): string {
       // A starter that cannot be added leaves no half-made project behind (the folder was new or empty).
       try {
         const result = applyStarter(dir, options.starter.id, options.starter.params);
-        if (!result.applied) throw new Error(`the starter could not be added: ${[...result.errors.map((e) => e.message), ...result.newProblems.map((p) => `${p.path}: ${p.message}`)].join("; ")}`);
+        if (!result.applied) throw new UserError("error.starter.failed", { detail: [...result.errors.map((e) => e.message), ...result.newProblems.map((p) => `${p.path}: ${p.message}`)].join("; ") });
       } catch (error) {
         rmSync(dir, { recursive: true, force: true });
         throw error;

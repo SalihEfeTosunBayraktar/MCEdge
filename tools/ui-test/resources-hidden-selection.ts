@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { assert, copyProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, copyProject, openDetails, REPO, run, type App, evidence, expandFolders } from "./cdp.ts";
 import { seedTextureFolders } from "./fixtures.ts";
 
 const OUT = evidence("design/142");
@@ -20,12 +20,17 @@ const enabled = (app: App, label: string) =>
 // The "before" run records every failed check and fails at the end, so both screenshots are taken.
 const failed: string[] = [];
 const check = (ok: unknown, message: string) => (suffix === "before" ? ok || failed.push(message) : assert(ok, message));
-// Q284: the selection is in the inspector; with none (or one the filter hides) its sections show only hints.
-const panelEmpty = (app: App) => app.eval<boolean>(`!!document.querySelector(".resinsp .dk-sec .hint") && !document.querySelector(".resinsp .form, .resinsp .fgroup")`);
+// Q284, Q352 phase 7: the selection is in the details drawer (opened here from Details); with none (or one the filter hides) its sections show only hints.
+const panelEmpty = async (app: App) => {
+  await openDetails(app);
+  return app.eval<boolean>(`!!document.querySelector(".resinsp .gdsection .hint") && !document.querySelector(".resinsp .form, .resinsp .fgroup")`);
+};
 
 await run(async (app) => {
   await app.setTheme(theme);
   await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell")`, 20000);
 
   // 1. Textures: select one in the first folder, then filter to another folder.

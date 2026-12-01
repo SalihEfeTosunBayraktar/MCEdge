@@ -62,7 +62,7 @@ for (const language of ["en", "tr"]) {
     await dnd(app, tile("Ores/Tools"), ".foldertile:not([data-folder])");
     await changed(app, "Ores,Tools,Tools/Old");
     // Onto the breadcrumb: the project's top.
-    await app.click(".crumb .linkbtn");
+    await app.click(".ctxtrail .linkbtn");
     await app.click(tile("Tools"), undefined, { double: true });
     await app.waitFor(`document.querySelector(${JSON.stringify(tile("Tools/Old"))})`);
     await app.click(tile("Tools/Old"));
@@ -72,7 +72,7 @@ for (const language of ["en", "tr"]) {
     await dnd(app, tile("Tools/Old"), ".crumbdrop[data-path='']");
     await changed(app, "Old,Ores,Tools");
     // Toolbar Move with the folder selected.
-    await app.click(".crumb .linkbtn");
+    await app.click(".ctxtrail .linkbtn");
     await app.waitFor(`document.querySelector(${JSON.stringify(tile("Old"))})`);
     assert(await app.eval<boolean>(`!document.querySelector(".movebtn .abtn")`), "Move needs a selection (Q279: it exists only with one)");
     await app.click(tile("Old"));

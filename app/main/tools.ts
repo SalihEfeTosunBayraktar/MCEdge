@@ -8,16 +8,20 @@ import { enableRcon, type RconConfig } from "../../src/build/rcon.ts";
 import type { ProbeOptions } from "../../src/generator/typeModule.ts";
 import { listEngines, toolchainNeeds } from "../../src/engines/registry.ts";
 import { ensureToolchains } from "../../src/engines/toolchains.ts";
-import { generateTarget } from "../../src/generator/generate.ts";
 import { resolveModDependencies } from "../../src/build/modDependencies.ts";
-import { loadProject } from "../../src/ir/storage.ts";
+import { loadModInfo, loadProject } from "../../src/ir/storage.ts";
+import { generateInChild } from "./generatorProcess.ts";
+import { engineBusyText, engineRunStarted } from "./engineRuns.ts";
 import { ROOT } from "../../src/paths.ts";
 import { clearGradleCaches, deleteResource, exportWorkspace, importResources, resourceExtensions } from "../../src/resources/files.ts";
 import { deleteSoundEvent, saveSoundEvent, type SoundEventChange } from "../../src/resources/soundEvents.ts";
+import { saveFontSettings } from "../../src/resources/fonts.ts";
+import type { FontSettings } from "../../src/resources/fontTypes.ts";
 import { createPack, previewPack, type PackOptions } from "../../src/ir/packs.ts";
 import { ISSUES_NEW, runKey, type AppInfo, type McpCommand, type BuildEvent, type GradleMode, type ResourceImport, type ResourceKind } from "../shared/api.ts";
 import { buildRunning, cancelBuild, insideProject, snapshot } from "./ipc.ts";
 import { checkForUpdatesNow, installUpdate, updateState } from "./updater.ts";
+import { UserError } from "../../src/userError.ts";
 
 /** Running Gradle tasks by build-event key ("fabric-1.21.5 server"), so Stop can end them. */
 const runs = new Map<string, GradleRun>();
@@ -41,7 +45,7 @@ export async function stopRun(key: string, waitMs = 30_000): Promise<void> {
   for (const end = Date.now() + waitMs; active.has(key) && Date.now() < end;) await new Promise((r) => setTimeout(r, 200));
 }
 
-const FILTER_NAMES: Record<ResourceKind, string> = { sound: "Ogg Vorbis", model: "Blockbench, JSON, Java or OBJ model", structure: "Structure template" };
+const FILTER_NAMES: Record<ResourceKind, string> = { sound: "Ogg Vorbis", model: "Blockbench, JSON, Java or OBJ model", structure: "Structure template", font: "TrueType, OpenType or bitmap font" };
 
 /** The command that starts this app's MCP server (Connect an AI agent shows it; the AI panel runs it, Q239). */
 export const mcpCommand = (): McpCommand => ({
@@ -59,12 +63,15 @@ export function registerTools(): void {
     return importResult(dir, kind, result.filePaths);
   });
   ipcMain.handle("resource:delete", (_e, dir: string, path: string) => (deleteResource(dir, path), snapshot(dir)));
+  ipcMain.handle("font:settings", (_e, dir: string, name: string, settings: Partial<FontSettings>) => (saveFontSettings(dir, name, settings), snapshot(dir)));
   ipcMain.handle("sound-event:save", (_e, dir: string, change: SoundEventChange, previous?: string) => (saveSoundEvent(dir, change, previous), snapshot(dir)));
   ipcMain.handle("pack:preview", (_e, dir: string, options: PackOptions) => previewPack(dir, options));
   ipcMain.handle("pack:create", (_e, dir: string, options: PackOptions) => (createPack(dir, options), snapshot(dir)));
   ipcMain.handle("sound-event:delete", (_e, dir: string, name: string) => (deleteSoundEvent(dir, name), snapshot(dir)));
   ipcMain.handle("resource:read", (_e, dir: string, path: string) =>
     `data:audio/ogg;base64,${readFileSync(insideProject(dir, path)).toString("base64")}`);
+  // Q318: a structure template's bytes for the 3D preview (read in a worker, not here).
+  ipcMain.handle("resource:readBytes", (_e, dir: string, path: string) => new Uint8Array(readFileSync(insideProject(dir, path))));
 
   ipcMain.handle("gradle:run", (event, dir: string, engineId: string, mode: GradleMode, args: string[] = []) => gradle(event.sender, dir, engineId, mode, args));
   ipcMain.handle("gradle:stop", (_e, key: string) => {
@@ -80,7 +87,7 @@ export function registerTools(): void {
   });
   // Build & run > Clear Gradle caches: refused while Gradle runs in this app.
   ipcMain.handle("gradle:clearCaches", (_e, dir: string) => {
-    if (runs.size || buildRunning()) throw new Error("Gradle is running; stop it first");
+    if (runs.size || buildRunning()) throw new UserError("error.tools.gradleRunning");
     return clearGradleCaches(dir);
   });
 
@@ -151,8 +158,19 @@ async function gradle(sender: WebContents, dir: string, engineId: string, mode: 
   const engine = listEngines().find((e) => e.id === engineId);
   const key = runKey(engineId, mode === "debug" ? "client" : mode === "server" ? "server" : "gradle");
   if (!engine || active.has(key)) return;
-  active.add(key);
   const send = (event: BuildEvent) => sender.send("build:event", event);
+  // Generating into out/<engine> under a running client, server or task is refused with the reason in the panel (Q328).
+  const outDir = join(dir, "out", engine.id);
+  const generates = mode !== "console" || !existsSync(join(outDir, "build.gradle"));
+  const busy = generates ? engineBusyText(engine.id) : undefined;
+  if (busy) {
+    send({ type: "start", engineId: key });
+    send({ type: "line", engineId: key, line: `[mcedge] ${busy}` });
+    send({ type: "done", engineId: key, ok: false });
+    return;
+  }
+  active.add(key);
+  const release = engineRunStarted({ engine: engine.id, kind: mode === "server" ? "server" : mode === "debug" ? "debug" : "gradle" });
   const state = mode === "server" ? { lines: [] } as ServerRunState : undefined;
   if (state) serverRuns.set(key, state);
   const line = (text: string) => {
@@ -163,10 +181,9 @@ async function gradle(sender: WebContents, dir: string, engineId: string, mode: 
   send({ type: "start", engineId: key });
   try {
     await ensureToolchains(toolchainNeeds(engine), (p) => line(`[mcedge] downloading ${p.kind} ${p.version}: ${Math.round(p.received / 1e6)} MB`));
-    const outDir = join(dir, "out", engine.id);
-    if (mode !== "console") await resolveModDependencies(loadProject(dir).mod.dependencies, engine, { onLine: line });
+    if (mode !== "console") await resolveModDependencies(loadModInfo(dir).dependencies, engine, { onLine: line });
     if (mode !== "console" || !existsSync(join(outDir, "build.gradle"))) {
-      const { warnings } = generateTarget(loadProject(dir), dir, engine, outDir, { probe });
+      const { warnings } = await generateInChild(dir, engine.id, outDir, { probe }).done;
       warnings.forEach((w) => line(`[mcedge] not generated: ${w}`));
     }
     const setup = engineSetup(engine, outDir);
@@ -188,10 +205,12 @@ async function gradle(sender: WebContents, dir: string, engineId: string, mode: 
     runs.delete(key);
     if (state) state.exitCode = code;
     active.delete(key);
+    release();
     send({ type: "done", engineId: key, ok: code === 0, stopped: stopping.delete(key) });
   } catch (error) {
     runs.delete(key);
     active.delete(key);
+    release();
     line(`[mcedge] ${error instanceof Error ? error.message : String(error)}`);
     send({ type: "done", engineId: key, ok: false, stopped: stopping.delete(key) });
   }

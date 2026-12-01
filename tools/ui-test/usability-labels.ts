@@ -29,14 +29,14 @@ await run(async (app) => {
   const widths = await app.eval<{ select: number; row: number }>(`(() => { const r = [...document.querySelectorAll(".guiform .frow")].find((r) => r.textContent.includes("On click")); return { select: r.querySelector(".procpicked").getBoundingClientRect().width, row: r.querySelector(".fpair").getBoundingClientRect().width }; })()`);
   assert(widths.select >= widths.row - 2, `procedure list takes the full row: ${JSON.stringify(widths)}`);
   await app.shot(`${OUT}/after-gui-procedure-field.png`);
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 
   await app.click(".tile", "wallet", { double: true });
   await app.waitFor(`document.querySelector(".gwidget.k-label")`);
   const label = await app.eval<{ text: string; title: string }>(`(() => { const l = document.querySelector(".gwidget.k-label"); return { text: ${textOf("l")}, title: l.title }; })()`);
   assert(label.text === "(text)" && label.title === "Text from the procedure coin_text", `label marks procedure text: ${JSON.stringify(label)}`);
   await app.shot(`${OUT}/after-gui-label-procedure.png`);
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 
   await app.click(".tile", "coin_text", { double: true });
   await app.waitFor(`document.querySelector(".procform")`);

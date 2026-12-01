@@ -2,14 +2,14 @@
 // element_type_schema lists the Seat fields and multiBlock, update_element makes a block two cells wide with a sitting and
 // a lying seat, procedure_blocks lists the seat blocks, and the generator writes the block (seats, cells) into seats.json. usage: node tools/codegen-test/seat-mcp-check.ts
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { makeTempDir } from "../test-temp.ts";
 
 const root = join(import.meta.dirname, "../..");
-const base = mkdtempSync(join(tmpdir(), "mcedge-seat-mcp-"));
+const base = makeTempDir("mcedge-seat-mcp-");
 const dir = join(base, "p");
 cpSync(join(import.meta.dirname, "project"), dir, { recursive: true, filter: (from) => !from.includes(`${join("project", "out")}`) });
 const client = new Client({ name: "mcedge-seat-test", version: "1.0.0" });

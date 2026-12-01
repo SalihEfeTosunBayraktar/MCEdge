@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import type { ProjectSnapshot, ResourceKind } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { t } from "../strings.ts";
-import { ActionButton, DataTable, FindBar, FormGroup, FormRow } from "./ui.tsx";
-import { InspectorToggle, TabsRow, ViewShell, type DockSection } from "../dock/Dock.tsx";
+import { ActionButton, ContextLead, DataTable, FindBar, FormGroup, FormRow } from "./ui.tsx";
+import { DrawerToggle, TabsRow, ViewShell, useDrawer, type DockSection } from "../dock/Dock.tsx";
 
 interface Props {
   snapshot: ProjectSnapshot;
@@ -41,6 +41,7 @@ export function AnimationsPane({ snapshot, onChanged, onImport, tabs }: Props) {
     }
   };
   const short = (name: string) => name.split(".").pop()!;
+  const drawer = useDrawer();
   const inspector: DockSection[] = [{ id: "animations.details", icon: "info", title: t("animations.details"), body: <>
           {current ? (
             <FormGroup title={t("animations.animation")}>
@@ -58,10 +59,11 @@ export function AnimationsPane({ snapshot, onChanged, onImport, tabs }: Props) {
 
   return (
     <>
+      <ContextLead><ActionButton icon="import" label={t("animations.import")} tone="primary" onClick={() => onImport("model")} /></ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("animations.search")} meta={t("animations.count", { count: all.length })}
-        actions={<><ActionButton icon="import" label={t("animations.import")} tone="primary" onClick={() => onImport("model")} /><InspectorToggle /></>} />
+        actions={<DrawerToggle open={drawer.open} onToggle={drawer.toggle} />} />
       <TabsRow tabs={tabs} actions={current && <ActionButton icon="trash" label={t("resources.delete")} title={t("animations.deleteFileHint")} tone="danger" onClick={() => void remove()} />} />
-      <ViewShell sections={inspector} inspectorLabel={t("dock.inspector")} inspectorClass="resinsp">
+      <ViewShell sections={inspector} inspectorLabel={t("dock.inspector")} inspectorClass="resinsp" drawer={drawer.open} onCloseDrawer={drawer.close}>
         <div className="scrollarea">
           <DataTable rows={rows} rowKey={(r) => r.key} selected={current?.key} onSelect={(key) => (setSelected(key), setError(undefined))}
             empty={all.length ? t("list.noMatch") : t("animations.empty")} columns={[

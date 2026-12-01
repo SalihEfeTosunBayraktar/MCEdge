@@ -89,11 +89,11 @@ await step("switch-12-elements", async () => {
 await home();
 await step("open-gui-layout", async () => {
   await open("vendingmachinesgui");
-  const pages = await app.eval<number>(`document.querySelectorAll(".pagetabs .ltab").length`);
+  const pages = await app.eval<number>(`document.querySelectorAll(".pageindex .pgi").length`);
   for (let p = 0; p < pages; p++) {
     const isLayout = await app.eval<boolean>(`!!document.querySelector(".guistage")`);
     if (isLayout) break;
-    await app.eval(`document.querySelectorAll(".pagetabs .ltab")[${p}].click()`);
+    await app.eval(`document.querySelectorAll(".pageindex .pgi")[${p}].click()`);
     await app.sleep(200);
   }
   await app.waitFor(`document.querySelector(".guistage")`, 20000);

@@ -1,7 +1,11 @@
 import type { Element } from "../../elements/model.ts";
 import ROUTERS from "../data/noise-routers.json" with { type: "json" };
 import { idExpr, list, qualify, str } from "../java.ts";
+import { fixedTimeline } from "../fixedTime.ts";
 import { procedureCall } from "../procedures.ts";
+import { portalContext, portalRuntime } from "../dimensionPortal.ts";
+import { effectsId, skyRuntime } from "../dimensionSky.ts";
+import { hasSkyTextures, skyContext, skyRendererId, skyboxRuntime } from "../dimensionSkybox.ts";
 import type { ElementContext, GenEnv, ResourceFile, TypeModule } from "../typeModule.ts";
 
 /**
@@ -11,10 +15,9 @@ import type { ElementContext, GenEnv, ResourceFile, TypeModule } from "../typeMo
  * ground, underground and underwater blocks through the dimension's surface rule and place themselves with their
  * generation parameters. Entering and leaving run their procedures.
  *
- * Not generated: portals, the igniter item and their procedures (portal blocks and teleporters), custom skybox and
- * sun/moon textures, and before 26.x the custom sky effects (they need client sky renderers; those dimensions use
- * the overworld effects). 26.x describes sky, fog and clouds with environment attributes and timelines; its fixed
- * time needs a custom timeline and is not generated.
+ * The portal block, its igniter item and their procedures come from dimensionPortal.ts. Before 26.x the sky kind,
+ * clouds and fog are client dimension effects (dimensionSky.ts); 26.x describes sky, fog and clouds with environment
+ * attributes and timelines, a fixed time included (fixedTime.ts). Custom skybox, sun and moon textures: dimensionSkybox.ts.
  */
 
 type Json = Record<string, unknown>;
@@ -180,7 +183,8 @@ function modern(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
     const effects = custom ? "custom" : str(dim.defaultEffects);
     if (custom) {
       const air = str(dim.airColor);
-      if (air) Object.assign(attributes, { "minecraft:visual/fog_color": air.toLowerCase(), "minecraft:visual/sky_color": air.toLowerCase() });
+      // Without a color the overworld's: an unset fog color is black on 26.x, earlier versions take the biome's.
+      Object.assign(attributes, { "minecraft:visual/fog_color": air.toLowerCase() || "#c0d8ff", "minecraft:visual/sky_color": air.toLowerCase() || "#78a7ff" });
       if (dim.hasFog === true) Object.assign(attributes, { "minecraft:visual/fog_start_distance": 5, "minecraft:visual/fog_end_distance": 40 });
       if (dim.sunHeightAffectsFog !== true) attributes["minecraft:visual/sunrise_sunset_color"] = { modifier: "override", argument: 0 };
     } else if (effects === "overworld") {
@@ -190,9 +194,12 @@ function modern(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
     } else {
       Object.assign(attributes, { "minecraft:visual/fog_color": "#181318", "minecraft:visual/sky_color": "#000000", "minecraft:visual/sky_light_color": "#ac60cd", "minecraft:visual/sky_light_factor": 0 });
     }
+    if (env.loader !== "fabric" && hasSkyTextures(env, dim)) attributes["neoforge:custom_skybox"] = skyRendererId(env, dim);
     Object.assign(attributes, { "minecraft:gameplay/can_start_raid": dim.hasRaids === true, "minecraft:gameplay/respawn_anchor_works": dim.canRespawnHere === true });
     const sky = str(dim.skyType);
-    const timelines = custom
+    const fixed = dim.hasFixedTime === true && sky === "NORMAL";
+    if (fixed) files.push({ path: `data/${env.modId}/timeline/${dim.id}.json`, json: json(fixedTimeline(Number(dim.fixedTimeValue))) });
+    const timelines = fixed ? { has_fixed_time: true, timelines: [id, "minecraft:villager_schedule"] } : custom
       ? (sky === "NORMAL" ? { timelines: "#minecraft:in_overworld", default_clock: "minecraft:overworld" } : { timelines: "#minecraft:universal" })
       : effects === "the_end" ? { has_fixed_time: true, timelines: "#minecraft:in_end" }
         : effects === "the_nether" ? { has_fixed_time: true, timelines: "#minecraft:in_nether", cardinal_light: "nether" }
@@ -210,7 +217,7 @@ function modern(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
       ...(dim.hasFixedTime === true && str(dim.skyType) === "NORMAL" ? { fixed_time: Number(dim.fixedTimeValue) } : {}),
       monster_spawn_light_level: light, monster_spawn_block_light_limit: Number(dim.monsterSpawnBlockLightLimit),
       piglin_safe: dim.piglinSafe === true, bed_works: dim.bedWorks === true, respawn_anchor_works: dim.canRespawnHere === true, has_raids: dim.hasRaids === true,
-      ...typeHeight, infiniburn, effects: dim.useCustomEffects === true ? "minecraft:overworld" : `minecraft:${str(dim.defaultEffects)}`,
+      ...typeHeight, infiniburn, effects: effectsId(env, dim),
     };
   }
   files.push({ path: `data/${env.modId}/dimension_type/${dim.id}.json`, json: json(type) });
@@ -265,7 +272,7 @@ function legacy(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
     has_skylight: dim.hasSkyLight === true, has_ceiling: kind === "nether", ambient_light: Number(dim.ambientLight), logical_height: 256,
     ...(dim.hasFixedTime === true && str(dim.skyType) === "NORMAL" ? { fixed_time: Number(dim.fixedTimeValue) } : {}),
     infiniburn: str(dim.infiniburnTag).replace(/^#/, ""),
-    effects: dim.useCustomEffects === true ? "minecraft:overworld" : `minecraft:${str(dim.defaultEffects)}`,
+    effects: effectsId(env, dim),
   }) });
 }
 
@@ -302,7 +309,18 @@ function element(dim: Element, env: GenEnv): ElementContext {
   const files: ResourceFile[] = [];
   if (env.mc === "1.16.5") legacy(dim, env, kind, files);
   else modern(dim, env, kind, files);
-  return { files, init: travel(dim, env) };
+  const portal = portalContext(env, dim);
+  const sky = skyContext(env, dim);
+  return { ...portal, ...sky, textures: [...(portal.textures ?? []), ...(sky.textures ?? [])], files: [...files, ...(portal.files ?? [])], init: travel(dim, env) };
 }
 
-export default { element } satisfies TypeModule;
+/** Portal blocks, igniters and (before 26.x) the client sky effects of every dimension. */
+function runtime(contexts: ElementContext[], env: GenEnv) {
+  const dims = contexts as unknown as Element[];
+  const portals = portalRuntime(env, dims);
+  const sky = skyRuntime(env, dims);
+  const box = skyboxRuntime(env, dims);
+  return { sources: [...portals.sources, ...sky.sources, ...box.sources], init: portals.init, clientInit: [...sky.clientInit, ...box.clientInit] };
+}
+
+export default { element, runtime } satisfies TypeModule;

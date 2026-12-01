@@ -1,6 +1,6 @@
 /**
  * KUYRUK 122: Preferences is a dialog (Window > Preferences and the welcome screen), not a rail section; every section
- * shows its name at the left of its find bar, uncut and with the search at the same x; the wide rail fits its names.
+ * shows its name at the left of its find bar, uncut (Q357: as the crumb before the search); the wide rail fits its names.
  * Runs on a copy of examples/hello. Args: language (en|tr), theme, suffix ("before" only takes the screenshots).
  * Screenshots go to design/122/.
  */
@@ -40,20 +40,20 @@ await run(async (app) => {
   // 1. Preferences left the rail.
   assert(!titles.includes(strings["section.preferences"]), `no Preferences in the rail: ${titles.join(", ")}`);
 
-  // 2. Every section names itself, uncut, with the search at the same x.
-  const xs = new Set<number>();
+  // 2. Every section names itself, uncut (Q357: as the crumb after its main action in the find bar, so the search follows the
+  //    crumb and no longer starts at the same x in every section).
   for (const [i, title] of titles.entries()) {
     await app.eval(`document.querySelectorAll(".rail .rtab")[${i}].click()`);
     await app.sleep(300);
-    const m = await app.eval<{ name: string; cut: boolean; x: number } | null>(`(() => {
-      const n = document.querySelector(".content .findbar .fsection");
+    const m = await app.eval<{ name: string; cut: boolean; x: number | null } | null>(`(() => {
+      const n = document.querySelector(".content .findbar .fsection") ?? document.querySelector(".content .findbar [data-crumb=section]");
       if (!n) return null;
-      return { name: n.textContent, cut: n.scrollWidth > n.clientWidth, x: Math.round(document.querySelector(".content .findbar .search").getBoundingClientRect().x) };
+      return { name: n.textContent, cut: n.scrollWidth > n.clientWidth, x: Math.round(document.querySelector(".content .findbar .search").getBoundingClientRect().x),
+        after: Math.round(n.getBoundingClientRect().right) };
     })()`);
     assert(m && m.name === title && !m.cut, `${title}: name shown and not cut: ${JSON.stringify(m)}`);
-    xs.add(m.x);
+    assert(m.x !== null && m.x > m.after, `${title}: the search follows the section crumb: ${JSON.stringify(m)}`);
   }
-  assert(xs.size === 1, `the search starts at the same x in every section: ${[...xs].join(", ")}`);
 
   // 3. The wide rail fits every name.
   await app.click(".rtoggle");
@@ -87,5 +87,5 @@ await run(async (app) => {
   assert(await focusInside(app), "the dialog takes focus on the welcome screen");
   await app.key("Escape");
   await app.waitFor(`!document.querySelector(".prefsdialog")`);
-  console.log(`${lang}: ${titles.length} sections named, search at x=${[...xs][0]}, rail fits, preferences dialog from Window and welcome`);
+  console.log(`${lang}: ${titles.length} sections named, rail fits, preferences dialog from Window and welcome`);
 }, { project: exampleProject(), language: lang });

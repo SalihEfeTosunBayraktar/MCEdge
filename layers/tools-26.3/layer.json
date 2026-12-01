@@ -5,6 +5,8 @@
       "animation"
     ],
     "block": [
+      "hasPostProcess",
+      "transparencyType",
       "soundOnStep",
       "noteBlockInstrument",
       "aiPathNodeType",
@@ -27,13 +29,25 @@
       "keyBindingCategoryKey"
     ],
     "dimension": [
+      "hasFixedTime",
+      "fixedTimeValue",
       "skyType",
       "hasClouds",
       "cloudHeight",
       "useCustomEffects",
       "airColor",
       "sunHeightAffectsFog",
-      "hasFog"
+      "hasFog",
+      "enableCustomSkyboxTextures",
+      "skyboxTextureUp",
+      "skyboxTextureDown",
+      "skyboxTextureNorth",
+      "skyboxTextureSouth",
+      "skyboxTextureWest",
+      "skyboxTextureEast",
+      "enableCustomSunMoonTextures",
+      "sunTexture",
+      "moonTexture"
     ],
     "item_extension": [
       "item",

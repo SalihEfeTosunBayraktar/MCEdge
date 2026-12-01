@@ -76,7 +76,7 @@ await run(async (app) => {
     assert(result.stateSame, `${id}: saved state differs: ${result.firstDiff}`);
     assert(result.respawnSame, `${id}: the shadow brought back under a removed block differs`);
     assert(result.geometryDiffs === 0, `${id}: ${result.geometryDiffs} blocks placed or sized differently`);
-    await app.click("button.abtn", "Back").catch(() => app.key("Escape"));
+    await app.click(".ctxbar [data-crumb=section]").catch(() => app.key("Escape"));
     await app.sleep(500);
   }
 }, { project });

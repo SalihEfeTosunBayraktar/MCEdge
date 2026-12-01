@@ -32,14 +32,14 @@ await run(async (app) => {
 
     // Unsaved edits, Discard: the file stays deleted.
     await openTile(app, "Ruby");
-    await app.click(".ltab", "Properties");
+    await app.click(".pageindex .pgi", "Properties");
     await app.setField("Display name", "Ruby (edited)");
     rmSync(file("items", "ruby"));
     await app.waitFor(`document.querySelector(".dialog")?.textContent.includes("Restore it with your changes")`, 10000);
     await app.sleep(1000);
     assert(!existsSync(file("items", "ruby")), "unsaved edits are not written back while the user decides");
     await app.shot(`${OUT}/deleted-while-open-dark.png`);
-    await app.click(".themebtn");
+    await app.click(".menubar .brand"); // an outside click
     await app.key("Escape");
     assert(await app.eval<boolean>(`!!document.querySelector(".dialog")`), "an outside click or Escape does not discard the user's changes");
     await app.click(".dialog .abtn", "Discard my changes");
@@ -49,7 +49,7 @@ await run(async (app) => {
 
     // Unsaved edits, Restore: the element comes back with the user's changes.
     await openTile(app, "Ruby Pickaxe", "Tool");
-    await app.click(".ltab", "Properties");
+    await app.click(".pageindex .pgi", "Properties");
     await app.setField("Display name", "Ruby Pickaxe (kept)");
     await app.setTheme("light");
     rmSync(file("tools", "ruby_pickaxe"));

@@ -1,0 +1,705 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Element } from "../elements/model.ts";
+import { idExpr, qualify, str } from "./java.ts";
+import { readPng } from "./png.ts";
+import { buildWarning } from "./procedures.ts";
+import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
+
+/**
+ * Custom skybox, sun and moon textures of dimensions (Q319), drawn by the generated client class DimensionSkies.
+ *
+ * The skybox is a cube of six textures around the camera in place of the game's sky color, sunrise and stars (or of the
+ * End's sky); each side is upright when the player faces it, and the top and bottom join the north side. With the normal
+ * sky the sun and moon pass over it. Custom sun and moon without a skybox leave the game's sky as it is: it is drawn with
+ * its own sun and moon at no brightness (they are drawn additively, so they disappear), then the custom ones.
+ * A moon texture twice as wide as high is a sheet of the eight phases (4 x 2, as the game's); any other is drawn whole.
+ *
+ * Where it hooks in: 1.16.5 a sky render handler, NeoForge 1.21.5 the effects' renderSky, NeoForge 26.3 a custom skybox
+ * renderer the dimension type names, Fabric a client mixin of SkyRenderer (Fabric API's 1.21.5 sky hook runs before the
+ * frame is cleared, and 26.3 has none).
+ */
+
+const FACES = ["Down", "North", "South", "Up", "East", "West"] as const;
+const CLASS = "DimensionSkies";
+
+interface Sky { box: (string | undefined)[]; boxed: boolean; sun?: string; moon?: string; phases: boolean }
+
+const texture = (dim: Element, part: string) => `environment/${String(dim.id)}_${part}`;
+
+/** What the dimension draws itself; undefined without textures, or where the sky kind has no place for them. */
+function skyOf(env: GenEnv, dim: Element): Sky | undefined {
+  const kind = str(dim.skyType);
+  if (kind === "NONE") return undefined;
+  const box = FACES.map((face) => (dim.enableCustomSkyboxTextures === true && str(dim[`skyboxTexture${face}`]) ? texture(dim, face.toLowerCase()) : undefined));
+  const bodies = dim.enableCustomSunMoonTextures === true && kind === "NORMAL";
+  const sky: Sky = {
+    box, boxed: box.some(Boolean),
+    sun: bodies && str(dim.sunTexture) ? texture(dim, "sun") : undefined,
+    moon: bodies && str(dim.moonTexture) ? texture(dim, "moon") : undefined,
+    phases: true,
+  };
+  if (sky.moon) {
+    const file = resolve(env.projectDir, str(dim.moonTexture));
+    const png = existsSync(file) ? readPng(readFileSync(file)) : undefined;
+    sky.phases = !!png && png.width === png.height * 2;
+  }
+  return sky.boxed || sky.sun || sky.moon ? sky : undefined;
+}
+
+export const hasSkyTextures = (env: GenEnv, dim: Element) => skyOf(env, dim) !== undefined;
+
+/** Id of the sky renderer NeoForge 26.3 finds through the dimension type's attribute. */
+export const skyRendererId = (env: GenEnv, dim: Element) => qualify(env, String(dim.id));
+
+/** Textures and Fabric mixins of one dimension's sky. */
+export function skyContext(env: GenEnv, dim: Element): Pick<ElementContext, "textures" | "mixins"> {
+  if (dim.enableCustomSunMoonTextures === true && str(dim.skyType) !== "NORMAL") {
+    buildWarning(env, `dimension/${dim.id}: the custom sun and moon are not drawn, only the normal sky has a sun and a moon`);
+  }
+  const sky = skyOf(env, dim);
+  if (!sky) return {};
+  const textures = [
+    ...FACES.flatMap((face, i) => (sky.box[i] ? [{ from: str(dim[`skyboxTexture${face}`]), to: sky.box[i]! }] : [])),
+    ...(sky.sun ? [{ from: str(dim.sunTexture), to: sky.sun }] : []),
+    ...(sky.moon ? [{ from: str(dim.moonTexture), to: sky.moon }] : []),
+  ];
+  return { textures, ...(env.loader === "fabric" ? { mixins: [env.mc === "26.3" ? mixin26(env) : mixin21(env)] } : {}) };
+}
+
+/** The class drawing the skies of the project's dimensions, and its registration where the loader has one. */
+export function skyboxRuntime(env: GenEnv, dims: Element[]): { sources: JavaSourceFile[]; clientInit: string[] } {
+  const skies = dims.flatMap((dim) => {
+    const sky = skyOf(env, dim);
+    return sky ? [{ dim, sky }] : [];
+  });
+  if (!skies.length) return { sources: [], clientInit: [] };
+  const pkg = env.project.mod.package;
+  const id = (path?: string) => (path ? idExpr(env, `${env.modId}:textures/${path}.png`) : "null");
+  const Id = env.mc === "1.16.5" ? "net.minecraft.util.ResourceLocation" : env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation";
+  const table = skies.map(({ dim, sky }) => `        SKIES.put(${idExpr(env, qualify(env, String(dim.id)))}, new Sky(${sky.boxed ? `new ${Id}[] {${sky.box.map(id).join(", ")}}` : "null"}, ${id(sky.sun)}, ${id(sky.moon)}, ${sky.phases}));`).join("\n");
+  const body = env.mc === "1.16.5" ? source16(table) : env.mc === "26.3" ? source26(table) : source21(table);
+  const code = `package ${pkg}.client;
+
+/** Generated by MCEdge. Custom skyboxes, suns and moons of this mod's dimensions. */
+public final class ${CLASS} {
+    /** Sides of the skybox (down, north, south, up, east, west) or null, sun and moon or null for the game's; phases: the moon is a sheet of its eight phases. */
+${body}
+}
+`;
+  const clientInit = env.mc === "26.3" && env.loader !== "fabric"
+    ? [`modBus.addListener(net.neoforged.neoforge.client.event.RegisterCustomEnvironmentEffectRendererEvent.class, event -> {
+            net.neoforged.neoforge.client.CustomSkyboxRenderer sky = new net.neoforged.neoforge.client.CustomSkyboxRenderer() {
+                @Override
+                public boolean renderSky(net.minecraft.client.renderer.state.level.LevelRenderState level, net.minecraft.client.renderer.state.level.SkyRenderState state, org.joml.Matrix4fc modelView, com.mojang.renderpearl.api.buffers.GpuBufferSlice fog) {
+                    return ${pkg}.client.${CLASS}.render(fog, state, null);
+                }
+            };
+${skies.map(({ dim }) => `            event.registerSkyboxRenderer(${idExpr(env, skyRendererId(env, dim))}, sky);`).join("\n")}
+        });`]
+    : [];
+  return { sources: [{ path: `${pkg.replaceAll(".", "/")}/client/${CLASS}.java`, code }], clientInit };
+}
+
+/** Texture corners of a side's four vertices: which turn of the image stands upright on it (see the class comment). */
+const TURN = `    /** Quarter turns of the image on each side, so that it is upright from inside. */
+    private static final int[] TURN = {0, 0, 2, 0, 1, 3};
+    private static final float[][] CORNERS = {{0.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}, {1.0F, 0.0F}};`;
+
+const pose = (Matrix: string) => `    private static ${Matrix} side(int side) {
+        ${Matrix} pose = new ${Matrix}();
+        if (side == 1) pose.rotationX((float) (Math.PI / 2.0D));
+        if (side == 2) pose.rotationX((float) (-Math.PI / 2.0D));
+        if (side == 3) pose.rotationX((float) Math.PI);
+        if (side == 4) pose.rotationZ((float) (Math.PI / 2.0D));
+        if (side == 5) pose.rotationZ((float) (-Math.PI / 2.0D));
+        return pose;
+    }`;
+
+function source16(table: string): string {
+  return `    private static final class Sky {
+        private final net.minecraft.util.ResourceLocation[] box;
+        private final net.minecraft.util.ResourceLocation sun;
+        private final net.minecraft.util.ResourceLocation moon;
+        private final boolean phases;
+
+        private Sky(net.minecraft.util.ResourceLocation[] box, net.minecraft.util.ResourceLocation sun, net.minecraft.util.ResourceLocation moon, boolean phases) {
+            this.box = box;
+            this.sun = sun;
+            this.moon = moon;
+            this.phases = phases;
+        }
+    }
+
+    private static final java.util.Map<net.minecraft.util.ResourceLocation, Sky> SKIES = new java.util.HashMap<>();
+    private static final net.minecraft.util.ResourceLocation SUN = new net.minecraft.util.ResourceLocation("textures/environment/sun.png");
+    private static final net.minecraft.util.ResourceLocation MOON = new net.minecraft.util.ResourceLocation("textures/environment/moon_phases.png");
+${TURN}
+    private static net.minecraft.client.renderer.vertex.VertexBuffer stars;
+
+    static {
+${table}
+    }
+
+    private ${CLASS}() {
+    }
+
+    /** The sky render handler of these dimensions: the whole sky, as the game draws it where nothing of it is replaced. */
+    public static void render(int ticks, float partialTicks, com.mojang.blaze3d.matrix.MatrixStack pose, net.minecraft.client.world.ClientWorld world, net.minecraft.client.Minecraft mc) {
+        Sky sky = SKIES.get(world.dimension().location());
+        if (sky == null) return;
+        boolean normal = world.effects().skyType() == net.minecraft.client.world.DimensionRenderInfo.FogType.NORMAL;
+        com.mojang.blaze3d.systems.RenderSystem.depthMask(false);
+        if (sky.box != null) {
+            box(pose, sky, mc);
+        } else {
+            background(partialTicks, pose, world, mc);
+        }
+        if (normal) bodies(partialTicks, pose, world, mc, sky);
+        net.minecraft.util.math.vector.Vector3d color = world.getSkyColor(mc.gameRenderer.getMainCamera().getBlockPosition(), partialTicks);
+        if (normal && sky.box == null && mc.player.getEyePosition(partialTicks).y - world.getLevelData().getHorizonHeight() < 0.0D) disc(pose, -4.0F, 0.0F, 0.0F, 0.0F);
+        // The color later sky drawing starts from, as the game leaves it.
+        if (world.effects().hasGround()) com.mojang.blaze3d.systems.RenderSystem.color3f((float) color.x * 0.2F + 0.04F, (float) color.y * 0.2F + 0.04F, (float) color.z * 0.6F + 0.1F);
+        else com.mojang.blaze3d.systems.RenderSystem.color3f((float) color.x, (float) color.y, (float) color.z);
+        com.mojang.blaze3d.systems.RenderSystem.enableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.depthMask(true);
+        com.mojang.blaze3d.systems.RenderSystem.disableFog();
+    }
+
+    private static void box(com.mojang.blaze3d.matrix.MatrixStack pose, Sky sky, net.minecraft.client.Minecraft mc) {
+        com.mojang.blaze3d.systems.RenderSystem.disableFog();
+        com.mojang.blaze3d.systems.RenderSystem.disableAlphaTest();
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        com.mojang.blaze3d.systems.RenderSystem.enableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.color4f(1.0F, 1.0F, 1.0F, 1.0F);
+        net.minecraft.client.renderer.Tessellator tessellator = net.minecraft.client.renderer.Tessellator.getInstance();
+        net.minecraft.client.renderer.BufferBuilder buffer = tessellator.getBuilder();
+        float[][] at = {{-100.0F, -100.0F}, {-100.0F, 100.0F}, {100.0F, 100.0F}, {100.0F, -100.0F}};
+        for (int side = 0; side < 6; side++) {
+            if (sky.box[side] == null) continue;
+            mc.getTextureManager().bind(sky.box[side]);
+            com.mojang.blaze3d.systems.RenderSystem.texParameter(3553, 10242, 33071);
+            com.mojang.blaze3d.systems.RenderSystem.texParameter(3553, 10243, 33071);
+            pose.pushPose();
+            if (side == 1) pose.mulPose(net.minecraft.util.math.vector.Vector3f.XP.rotationDegrees(90.0F));
+            if (side == 2) pose.mulPose(net.minecraft.util.math.vector.Vector3f.XP.rotationDegrees(-90.0F));
+            if (side == 3) pose.mulPose(net.minecraft.util.math.vector.Vector3f.XP.rotationDegrees(180.0F));
+            if (side == 4) pose.mulPose(net.minecraft.util.math.vector.Vector3f.ZP.rotationDegrees(90.0F));
+            if (side == 5) pose.mulPose(net.minecraft.util.math.vector.Vector3f.ZP.rotationDegrees(-90.0F));
+            net.minecraft.util.math.vector.Matrix4f matrix = pose.last().pose();
+            buffer.begin(7, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION_TEX);
+            for (int corner = 0; corner < 4; corner++) {
+                float[] uv = CORNERS[(corner + TURN[side]) % 4];
+                buffer.vertex(matrix, at[corner][0], -100.0F, at[corner][1]).uv(uv[0], uv[1]).endVertex();
+            }
+            tessellator.end();
+            pose.popPose();
+        }
+        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.enableAlphaTest();
+    }
+
+    /** The game's sky color and sunrise. */
+    private static void background(float partialTicks, com.mojang.blaze3d.matrix.MatrixStack pose, net.minecraft.client.world.ClientWorld world, net.minecraft.client.Minecraft mc) {
+        net.minecraft.util.math.vector.Vector3d color = world.getSkyColor(mc.gameRenderer.getMainCamera().getBlockPosition(), partialTicks);
+        net.minecraft.client.renderer.FogRenderer.levelFogColor();
+        com.mojang.blaze3d.systems.RenderSystem.enableFog();
+        disc(pose, 16.0F, (float) color.x, (float) color.y, (float) color.z);
+        com.mojang.blaze3d.systems.RenderSystem.disableFog();
+        float[] sunrise = world.effects().getSunriseColor(world.getTimeOfDay(partialTicks), partialTicks);
+        if (sunrise == null) return;
+        com.mojang.blaze3d.systems.RenderSystem.disableAlphaTest();
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        com.mojang.blaze3d.systems.RenderSystem.disableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.shadeModel(7425);
+        pose.pushPose();
+        pose.mulPose(net.minecraft.util.math.vector.Vector3f.XP.rotationDegrees(90.0F));
+        pose.mulPose(net.minecraft.util.math.vector.Vector3f.ZP.rotationDegrees((net.minecraft.util.math.MathHelper.sin(world.getSunAngle(partialTicks)) < 0.0F ? 180.0F : 0.0F) + 90.0F));
+        net.minecraft.util.math.vector.Matrix4f matrix = pose.last().pose();
+        net.minecraft.client.renderer.Tessellator tessellator = net.minecraft.client.renderer.Tessellator.getInstance();
+        net.minecraft.client.renderer.BufferBuilder buffer = tessellator.getBuilder();
+        buffer.begin(6, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION_COLOR);
+        buffer.vertex(matrix, 0.0F, 100.0F, 0.0F).color(sunrise[0], sunrise[1], sunrise[2], sunrise[3]).endVertex();
+        for (int i = 0; i <= 16; i++) {
+            float angle = i * ((float) Math.PI * 2.0F) / 16.0F;
+            float sin = net.minecraft.util.math.MathHelper.sin(angle);
+            float cos = net.minecraft.util.math.MathHelper.cos(angle);
+            buffer.vertex(matrix, sin * 120.0F, cos * 120.0F, -cos * 40.0F * sunrise[3]).color(sunrise[0], sunrise[1], sunrise[2], 0.0F).endVertex();
+        }
+        tessellator.end();
+        pose.popPose();
+        com.mojang.blaze3d.systems.RenderSystem.shadeModel(7424);
+        com.mojang.blaze3d.systems.RenderSystem.enableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.enableAlphaTest();
+    }
+
+    private static void disc(com.mojang.blaze3d.matrix.MatrixStack pose, float y, float red, float green, float blue) {
+        com.mojang.blaze3d.systems.RenderSystem.disableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.color3f(red, green, blue);
+        net.minecraft.util.math.vector.Matrix4f matrix = pose.last().pose();
+        net.minecraft.client.renderer.Tessellator tessellator = net.minecraft.client.renderer.Tessellator.getInstance();
+        net.minecraft.client.renderer.BufferBuilder buffer = tessellator.getBuilder();
+        buffer.begin(7, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION);
+        for (int x = -384; x <= 384; x += 64) {
+            for (int z = -384; z <= 384; z += 64) {
+                float from = y > 0.0F ? x : x + 64;
+                float to = y > 0.0F ? x + 64 : x;
+                buffer.vertex(matrix, from, y, z).endVertex();
+                buffer.vertex(matrix, to, y, z).endVertex();
+                buffer.vertex(matrix, to, y, z + 64).endVertex();
+                buffer.vertex(matrix, from, y, z + 64).endVertex();
+            }
+        }
+        tessellator.end();
+        com.mojang.blaze3d.systems.RenderSystem.enableTexture();
+    }
+
+    private static void bodies(float partialTicks, com.mojang.blaze3d.matrix.MatrixStack pose, net.minecraft.client.world.ClientWorld world, net.minecraft.client.Minecraft mc, Sky sky) {
+        com.mojang.blaze3d.systems.RenderSystem.disableFog();
+        com.mojang.blaze3d.systems.RenderSystem.disableAlphaTest();
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.enableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.blendFuncSeparate(com.mojang.blaze3d.platform.GlStateManager.SourceFactor.SRC_ALPHA, com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE, com.mojang.blaze3d.platform.GlStateManager.SourceFactor.ONE, com.mojang.blaze3d.platform.GlStateManager.DestFactor.ZERO);
+        pose.pushPose();
+        float clear = 1.0F - world.getRainLevel(partialTicks);
+        com.mojang.blaze3d.systems.RenderSystem.color4f(1.0F, 1.0F, 1.0F, clear);
+        pose.mulPose(net.minecraft.util.math.vector.Vector3f.YP.rotationDegrees(-90.0F));
+        pose.mulPose(net.minecraft.util.math.vector.Vector3f.XP.rotationDegrees(world.getTimeOfDay(partialTicks) * 360.0F));
+        net.minecraft.util.math.vector.Matrix4f matrix = pose.last().pose();
+        net.minecraft.client.renderer.Tessellator tessellator = net.minecraft.client.renderer.Tessellator.getInstance();
+        net.minecraft.client.renderer.BufferBuilder buffer = tessellator.getBuilder();
+        mc.getTextureManager().bind(sky.sun != null ? sky.sun : SUN);
+        buffer.begin(7, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION_TEX);
+        buffer.vertex(matrix, -30.0F, 100.0F, -30.0F).uv(0.0F, 0.0F).endVertex();
+        buffer.vertex(matrix, 30.0F, 100.0F, -30.0F).uv(1.0F, 0.0F).endVertex();
+        buffer.vertex(matrix, 30.0F, 100.0F, 30.0F).uv(1.0F, 1.0F).endVertex();
+        buffer.vertex(matrix, -30.0F, 100.0F, 30.0F).uv(0.0F, 1.0F).endVertex();
+        tessellator.end();
+        int phase = world.getMoonPhase();
+        float u0 = sky.phases ? phase % 4 / 4.0F : 0.0F;
+        float v0 = sky.phases ? phase / 4 % 2 / 2.0F : 0.0F;
+        float u1 = sky.phases ? u0 + 0.25F : 1.0F;
+        float v1 = sky.phases ? v0 + 0.5F : 1.0F;
+        mc.getTextureManager().bind(sky.moon != null ? sky.moon : MOON);
+        buffer.begin(7, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION_TEX);
+        buffer.vertex(matrix, -20.0F, -100.0F, 20.0F).uv(u1, v1).endVertex();
+        buffer.vertex(matrix, 20.0F, -100.0F, 20.0F).uv(u0, v1).endVertex();
+        buffer.vertex(matrix, 20.0F, -100.0F, -20.0F).uv(u0, v0).endVertex();
+        buffer.vertex(matrix, -20.0F, -100.0F, -20.0F).uv(u1, v0).endVertex();
+        tessellator.end();
+        float bright = world.getStarBrightness(partialTicks) * clear;
+        if (sky.box == null && bright > 0.0F) {
+            com.mojang.blaze3d.systems.RenderSystem.disableTexture();
+            com.mojang.blaze3d.systems.RenderSystem.color4f(bright, bright, bright, bright);
+            stars(buffer);
+            stars.bind();
+            net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION.setupBufferState(0L);
+            stars.draw(matrix, 7);
+            net.minecraft.client.renderer.vertex.VertexBuffer.unbind();
+            net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION.clearBufferState();
+        }
+        com.mojang.blaze3d.systems.RenderSystem.color4f(1.0F, 1.0F, 1.0F, 1.0F);
+        com.mojang.blaze3d.systems.RenderSystem.enableTexture();
+        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
+        com.mojang.blaze3d.systems.RenderSystem.enableAlphaTest();
+        pose.popPose();
+    }
+
+    /** Fills the star buffer once: the game's own is private. */
+    private static void stars(net.minecraft.client.renderer.BufferBuilder buffer) {
+        if (stars != null) return;
+        java.util.Random random = new java.util.Random(10842L);
+        buffer.begin(7, net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION);
+        for (int i = 0; i < 1500; i++) {
+            net.minecraft.util.math.vector.Vector3f at = new net.minecraft.util.math.vector.Vector3f(random.nextFloat() * 2.0F - 1.0F, random.nextFloat() * 2.0F - 1.0F, random.nextFloat() * 2.0F - 1.0F);
+            float size = 0.15F + random.nextFloat() * 0.1F;
+            float length = at.x() * at.x() + at.y() * at.y() + at.z() * at.z();
+            if (length >= 1.0F || length <= 0.01F) continue;
+            at.normalize();
+            at.mul(100.0F);
+            // Two directions across the line of sight, turned at random.
+            net.minecraft.util.math.vector.Vector3f right = Math.abs(at.y()) > 99.0F ? new net.minecraft.util.math.vector.Vector3f(1.0F, 0.0F, 0.0F) : new net.minecraft.util.math.vector.Vector3f(0.0F, 1.0F, 0.0F);
+            right.cross(at);
+            right.normalize();
+            net.minecraft.util.math.vector.Vector3f up = at.copy();
+            up.cross(right);
+            up.normalize();
+            double turn = random.nextDouble() * Math.PI * 2.0D;
+            for (int corner = 0; corner < 4; corner++) {
+                double angle = turn - corner * Math.PI / 2.0D;
+                float across = (float) Math.cos(angle) * size * 1.4142F;
+                float along = (float) Math.sin(angle) * size * 1.4142F;
+                buffer.vertex(at.x() + right.x() * across + up.x() * along, at.y() + right.y() * across + up.y() * along, at.z() + right.z() * across + up.z() * along).endVertex();
+            }
+        }
+        buffer.end();
+        stars = new net.minecraft.client.renderer.vertex.VertexBuffer(net.minecraft.client.renderer.vertex.DefaultVertexFormats.POSITION);
+        stars.upload(buffer);
+    }`;
+}
+
+function source21(table: string): string {
+  const B = "com.mojang.blaze3d";
+  return `    private record Sky(net.minecraft.resources.ResourceLocation[] box, net.minecraft.resources.ResourceLocation sun, net.minecraft.resources.ResourceLocation moon, boolean phases) {
+    }
+
+    private static final java.util.Map<net.minecraft.resources.ResourceLocation, Sky> SKIES = new java.util.HashMap<>();
+    private static final net.minecraft.resources.ResourceLocation SUN = net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/environment/sun.png");
+    private static final net.minecraft.resources.ResourceLocation MOON = net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/environment/moon_phases.png");
+${TURN}
+    private static ${B}.buffers.GpuBuffer boxBuffer;
+    /** The game's sky is being drawn from here. */
+    private static boolean game;
+
+    static {
+${table}
+    }
+
+    private ${CLASS}() {
+    }
+
+    private static Sky current() {
+        net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        return level == null ? null : SKIES.get(level.dimension().location());
+    }
+
+    public static boolean hasBox() {
+        Sky sky = current();
+        return sky != null && sky.box() != null;
+    }
+
+    /** Draws the skybox of the dimension the player is in; false when it has none. */
+    public static boolean drawBox() {
+        Sky sky = current();
+        if (sky == null || sky.box() == null) return false;
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (boxBuffer == null) boxBuffer = buildBox();
+        ${B}.systems.RenderSystem.AutoStorageIndexBuffer indices = ${B}.systems.RenderSystem.getSequentialBuffer(${B}.vertex.VertexFormat.Mode.QUADS);
+        ${B}.buffers.GpuBuffer indexBuffer = indices.getBuffer(36);
+        ${B}.textures.GpuTexture[] textures = new ${B}.textures.GpuTexture[6];
+        for (int side = 0; side < 6; side++) {
+            if (sky.box()[side] == null) continue;
+            net.minecraft.client.renderer.texture.AbstractTexture texture = mc.getTextureManager().getTexture(sky.box()[side]);
+            texture.setFilter(net.minecraft.util.TriState.FALSE, false);
+            textures[side] = texture.getTexture();
+            textures[side].setAddressMode(${B}.textures.AddressMode.CLAMP_TO_EDGE);
+        }
+        try (${B}.systems.RenderPass pass = ${B}.systems.RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                mc.getMainRenderTarget().getColorTexture(), java.util.OptionalInt.empty(), mc.getMainRenderTarget().getDepthTexture(), java.util.OptionalDouble.empty())) {
+            pass.setPipeline(net.minecraft.client.renderer.RenderPipelines.END_SKY);
+            pass.setVertexBuffer(0, boxBuffer);
+            pass.setIndexBuffer(indexBuffer, indices.type());
+            for (int side = 0; side < 6; side++) {
+                if (textures[side] == null) continue;
+                pass.bindSampler("Sampler0", textures[side]);
+                pass.drawIndexed(side * 6, 6);
+            }
+        }
+        return true;
+    }
+
+    /** Draws sun, moon and stars in place of the game's; false when the dimension replaces nothing. */
+    public static boolean drawBodies(net.minecraft.client.renderer.SkyRenderer renderer, ${B}.vertex.PoseStack pose, net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers, float time, int phase, float clear, float stars, net.minecraft.client.renderer.FogParameters fog) {
+        Sky sky = game ? null : current();
+        if (sky == null) return false;
+        game = true;
+        try {
+            // Only the stars: the game's sun and moon are drawn additively, with no brightness here.
+            if (sky.box() == null) renderer.renderSunMoonAndStars(pose, buffers, time, phase, 0.0F, stars, fog);
+        } finally {
+            game = false;
+        }
+        pose.pushPose();
+        pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-90.0F));
+        pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(time * 360.0F));
+        org.joml.Matrix4f matrix = pose.last().pose();
+        int color = net.minecraft.util.ARGB.white(clear);
+        ${B}.vertex.VertexConsumer sun = buffers.getBuffer(net.minecraft.client.renderer.RenderType.celestial(sky.sun() != null ? sky.sun() : SUN));
+        sun.addVertex(matrix, -30.0F, 100.0F, -30.0F).setUv(0.0F, 0.0F).setColor(color);
+        sun.addVertex(matrix, 30.0F, 100.0F, -30.0F).setUv(1.0F, 0.0F).setColor(color);
+        sun.addVertex(matrix, 30.0F, 100.0F, 30.0F).setUv(1.0F, 1.0F).setColor(color);
+        sun.addVertex(matrix, -30.0F, 100.0F, 30.0F).setUv(0.0F, 1.0F).setColor(color);
+        float u0 = sky.phases() ? phase % 4 / 4.0F : 0.0F;
+        float v0 = sky.phases() ? phase / 4 % 2 / 2.0F : 0.0F;
+        float u1 = sky.phases() ? u0 + 0.25F : 1.0F;
+        float v1 = sky.phases() ? v0 + 0.5F : 1.0F;
+        ${B}.vertex.VertexConsumer moon = buffers.getBuffer(net.minecraft.client.renderer.RenderType.celestial(sky.moon() != null ? sky.moon() : MOON));
+        moon.addVertex(matrix, -20.0F, -100.0F, 20.0F).setUv(u1, v1).setColor(color);
+        moon.addVertex(matrix, 20.0F, -100.0F, 20.0F).setUv(u0, v1).setColor(color);
+        moon.addVertex(matrix, 20.0F, -100.0F, -20.0F).setUv(u0, v0).setColor(color);
+        moon.addVertex(matrix, -20.0F, -100.0F, -20.0F).setUv(u1, v0).setColor(color);
+        buffers.endBatch();
+        pose.popPose();
+        return true;
+    }
+
+${neo21(B)}
+${pose("org.joml.Matrix4f")}
+
+    private static ${B}.buffers.GpuBuffer buildBox() {
+        try (${B}.vertex.ByteBufferBuilder bytes = new ${B}.vertex.ByteBufferBuilder(24 * ${B}.vertex.DefaultVertexFormat.POSITION_TEX_COLOR.getVertexSize())) {
+            ${B}.vertex.BufferBuilder buffer = new ${B}.vertex.BufferBuilder(bytes, ${B}.vertex.VertexFormat.Mode.QUADS, ${B}.vertex.DefaultVertexFormat.POSITION_TEX_COLOR);
+            float[][] at = {{-100.0F, -100.0F}, {-100.0F, 100.0F}, {100.0F, 100.0F}, {100.0F, -100.0F}};
+            for (int side = 0; side < 6; side++) {
+                org.joml.Matrix4f pose = side(side);
+                for (int corner = 0; corner < 4; corner++) {
+                    float[] uv = CORNERS[(corner + TURN[side]) % 4];
+                    buffer.addVertex(pose, at[corner][0], -100.0F, at[corner][1]).setUv(uv[0], uv[1]).setColor(-1);
+                }
+            }
+            try (${B}.vertex.MeshData mesh = buffer.buildOrThrow()) {
+                return ${B}.systems.RenderSystem.getDevice().createBuffer(() -> "Skybox", ${B}.buffers.BufferType.VERTICES, ${B}.buffers.BufferUsage.STATIC_WRITE, mesh.vertexBuffer());
+            }
+        }
+    }`;
+}
+
+/** The whole sky in the game's order, for NeoForge's renderSky; Fabric's mixin takes the parts of the game's own run. */
+function neo21(B: string): string {
+  return `    private static net.minecraft.client.renderer.SkyRenderer gameRenderer;
+
+    /** Draws the whole sky; false to let the game do it. */
+    public static boolean render(net.minecraft.client.multiplayer.ClientLevel level, float partialTick, Runnable setupFog) {
+        Sky sky = current();
+        if (sky == null) return false;
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        net.minecraft.client.renderer.DimensionSpecialEffects effects = level.effects();
+        setupFog.run();
+        if (effects.skyType() == net.minecraft.client.renderer.DimensionSpecialEffects.SkyType.END) return drawBox();
+        if (gameRenderer == null) gameRenderer = new net.minecraft.client.renderer.SkyRenderer();
+        ${B}.vertex.PoseStack pose = new ${B}.vertex.PoseStack();
+        net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        float time = level.getTimeOfDay(partialTick);
+        boolean boxed = drawBox();
+        if (!boxed) {
+            int color = level.getSkyColor(mc.gameRenderer.getMainCamera().getPosition(), partialTick);
+            gameRenderer.renderSkyDisc(net.minecraft.util.ARGB.redFloat(color), net.minecraft.util.ARGB.greenFloat(color), net.minecraft.util.ARGB.blueFloat(color));
+            if (effects.isSunriseOrSunset(time)) gameRenderer.renderSunriseAndSunset(pose, buffers, level.getSunAngle(partialTick), effects.getSunriseOrSunsetColor(time));
+        }
+        float clear = 1.0F - level.getRainLevel(partialTick);
+        drawBodies(gameRenderer, pose, buffers, time, level.getMoonPhase(), clear, level.getStarBrightness(partialTick) * clear, ${B}.systems.RenderSystem.getShaderFog());
+        buffers.endBatch();
+        if (!boxed && mc.player.getEyePosition(partialTick).y - level.getLevelData().getHorizonHeight(level) < 0.0D) gameRenderer.renderDarkDisc();
+        return true;
+    }
+`;
+}
+
+function source26(table: string): string {
+  const B = "com.mojang.blaze3d";
+  const P = "com.mojang.renderpearl.api";
+  return `    private record Sky(net.minecraft.resources.Identifier[] box, net.minecraft.resources.Identifier sun, net.minecraft.resources.Identifier moon, boolean phases) {
+    }
+
+    private static final java.util.Map<net.minecraft.resources.Identifier, Sky> SKIES = new java.util.HashMap<>();
+    private static final net.minecraft.resources.Identifier SUN = net.minecraft.resources.Identifier.withDefaultNamespace("textures/environment/celestial/sun.png");
+${TURN}
+    private static ${P}.buffers.GpuBuffer boxBuffer;
+    private static ${P}.buffers.GpuBuffer bodyBuffer;
+    private static net.minecraft.client.renderer.SkyRenderer gameRenderer;
+    /** The game's sky is being drawn from here. */
+    private static boolean game;
+
+    static {
+${table}
+    }
+
+    private ${CLASS}() {
+    }
+
+    /** Draws the whole sky of the dimension the player is in; false to let the game do it. Without a renderer of the game it has its own. */
+    public static boolean render(${P}.buffers.GpuBufferSlice fog, net.minecraft.client.renderer.state.level.SkyRenderState state, net.minecraft.client.renderer.SkyRenderer renderer) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        Sky sky = game || mc.level == null ? null : SKIES.get(mc.level.dimension().identifier());
+        if (sky == null) return false;
+        boolean end = state.skybox == net.minecraft.world.level.dimension.DimensionType.Skybox.END;
+        if (end && sky.box() == null) return false;
+        if (sky.box() == null) {
+            if (renderer == null) {
+                if (gameRenderer == null) gameRenderer = new net.minecraft.client.renderer.SkyRenderer(mc.getTextureManager(), mc.getAtlasManager(), mc.gameRenderer.mainRenderTarget());
+                renderer = gameRenderer;
+            }
+            // The game's sun and moon are drawn additively, with no brightness here; the sky, the sunrise and the stars stay.
+            float clear = state.rainBrightness;
+            game = true;
+            state.rainBrightness = 0.0F;
+            try {
+                renderer.render(fog, state);
+            } finally {
+                state.rainBrightness = clear;
+                game = false;
+            }
+        }
+        ${B}.systems.RenderSystem.setShaderFog(fog);
+        prepare(sky, state, end);
+        try (${P}.commands.RenderPass pass = ${B}.systems.RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                () -> "Dimension sky", mc.gameRenderer.mainRenderTarget().getColorTextureView(), java.util.Optional.empty(), mc.gameRenderer.mainRenderTarget().getDepthTextureView(), java.util.OptionalDouble.empty())) {
+            ${B}.systems.RenderSystem.bindDefaultUniforms(pass);
+            if (sky.box() != null) drawBox(pass, sky);
+            if (!end) drawBodies(pass, sky, state);
+        }
+        return true;
+    }
+
+    /** Loads what the pass draws: nothing can be uploaded while it is open. */
+    private static void prepare(Sky sky, net.minecraft.client.renderer.state.level.SkyRenderState state, boolean end) {
+        net.minecraft.client.renderer.texture.TextureManager textures = net.minecraft.client.Minecraft.getInstance().getTextureManager();
+        ${B}.systems.RenderSystem.getSequentialBuffer(${P}.pipeline.PrimitiveTopology.QUADS).getBuffer(6);
+        if (sky.box() != null) {
+            if (boxBuffer == null) boxBuffer = buildBox();
+            for (net.minecraft.resources.Identifier side : sky.box()) {
+                if (side != null) textures.getTexture(side);
+            }
+        }
+        if (!end) {
+            if (bodyBuffer == null) bodyBuffer = buildBodies();
+            textures.getTexture(sun(sky));
+            textures.getTexture(moon(sky, state));
+        }
+    }
+
+    private static net.minecraft.resources.Identifier sun(Sky sky) {
+        return sky.sun() != null ? sky.sun() : SUN;
+    }
+
+    private static net.minecraft.resources.Identifier moon(Sky sky, net.minecraft.client.renderer.state.level.SkyRenderState state) {
+        return sky.moon() != null ? sky.moon() : net.minecraft.resources.Identifier.withDefaultNamespace("textures/environment/celestial/moon/" + state.moonPhase.getSerializedName() + ".png");
+    }
+
+    private static void sampler(${P}.commands.RenderPass pass, net.minecraft.resources.Identifier id) {
+        net.minecraft.client.renderer.texture.AbstractTexture texture = net.minecraft.client.Minecraft.getInstance().getTextureManager().getTexture(id);
+        pass.setUniform("Sampler0", texture.getTextureView(), ${B}.systems.RenderSystem.getSamplerCache().getClampToEdge(${P}.textures.FilterMode.NEAREST));
+    }
+
+    private static void drawBox(${P}.commands.RenderPass pass, Sky sky) {
+        ${B}.systems.RenderSystem.AutoStorageIndexBuffer indices = ${B}.systems.RenderSystem.getSequentialBuffer(${P}.pipeline.PrimitiveTopology.QUADS);
+        ${P}.buffers.GpuBuffer indexBuffer = indices.getBuffer(6);
+        pass.setPipeline(${B}.systems.RenderSystem.getCompiledPipeline(net.minecraft.client.renderer.RenderPipelines.END_SKY));
+        ${B}.systems.RenderSystem.bindDefaultUniforms(pass);
+        pass.setUniform("DynamicTransforms", ${B}.systems.RenderSystem.getDynamicUniforms().writeTransform(${B}.systems.RenderSystem.getModelViewMatrixCopy()));
+        pass.setVertexBuffer(0, boxBuffer.slice());
+        pass.setIndexBuffer(indexBuffer, indices.type());
+        for (int side = 0; side < 6; side++) {
+            if (sky.box()[side] == null) continue;
+            sampler(pass, sky.box()[side]);
+            pass.drawIndexed(6, 1, 0, side * 4, 0);
+        }
+    }
+
+    private static void drawBodies(${P}.commands.RenderPass pass, Sky sky, net.minecraft.client.renderer.state.level.SkyRenderState state) {
+        body(pass, sun(sky), state.sunAngle, 30.0F, state.rainBrightness, 0);
+        body(pass, moon(sky, state), state.moonAngle, 20.0F, state.rainBrightness, sky.moon() != null && sky.phases() ? 2 + state.moonPhase.index() : 1);
+    }
+
+    private static void body(${P}.commands.RenderPass pass, net.minecraft.resources.Identifier texture, float angle, float size, float clear, int quad) {
+        org.joml.Matrix4f matrix = ${B}.systems.RenderSystem.getModelViewMatrixCopy();
+        matrix.rotateY((float) (-Math.PI / 2.0D)).rotateX(angle).translate(0.0F, 100.0F, 0.0F).scale(size, 1.0F, size);
+        ${B}.systems.RenderSystem.AutoStorageIndexBuffer indices = ${B}.systems.RenderSystem.getSequentialBuffer(${P}.pipeline.PrimitiveTopology.QUADS);
+        ${P}.buffers.GpuBuffer indexBuffer = indices.getBuffer(6);
+        pass.setPipeline(${B}.systems.RenderSystem.getCompiledPipeline(net.minecraft.client.renderer.RenderPipelines.CELESTIAL));
+        ${B}.systems.RenderSystem.bindDefaultUniforms(pass);
+        pass.setUniform("DynamicTransforms", ${B}.systems.RenderSystem.getDynamicUniforms().writeTransform(matrix, new org.joml.Vector4f(1.0F, 1.0F, 1.0F, clear)));
+        sampler(pass, texture);
+        pass.setVertexBuffer(0, bodyBuffer.slice());
+        pass.setIndexBuffer(indexBuffer, indices.type());
+        pass.drawIndexed(6, 1, 0, quad * 4, 0);
+    }
+
+${pose("org.joml.Matrix4f")}
+
+    private static ${P}.buffers.GpuBuffer buildBox() {
+        try (${B}.vertex.ByteBufferBuilder bytes = ${B}.vertex.ByteBufferBuilder.exactlySized(24 * ${B}.vertex.DefaultVertexFormat.POSITION_TEX_COLOR.getVertexSize())) {
+            ${B}.vertex.BufferBuilder buffer = new ${B}.vertex.BufferBuilder(bytes, ${P}.pipeline.PrimitiveTopology.QUADS, ${B}.vertex.DefaultVertexFormat.POSITION_TEX_COLOR);
+            float[][] at = {{-100.0F, -100.0F}, {-100.0F, 100.0F}, {100.0F, 100.0F}, {100.0F, -100.0F}};
+            for (int side = 0; side < 6; side++) {
+                org.joml.Matrix4f pose = side(side);
+                for (int corner = 0; corner < 4; corner++) {
+                    float[] uv = CORNERS[(corner + TURN[side]) % 4];
+                    buffer.addVertex(pose, at[corner][0], -100.0F, at[corner][1]).setUv(uv[0], uv[1]).setColor(-1);
+                }
+            }
+            try (${B}.vertex.MeshData mesh = buffer.buildOrThrow()) {
+                return ${B}.systems.RenderSystem.getDevice().createBuffer(() -> "Skybox", ${P}.buffers.GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
+            }
+        }
+    }
+
+    /** The sun, the whole moon and the eight phases of a moon sheet. */
+    private static ${P}.buffers.GpuBuffer buildBodies() {
+        try (${B}.vertex.ByteBufferBuilder bytes = ${B}.vertex.ByteBufferBuilder.exactlySized(40 * ${B}.vertex.DefaultVertexFormat.POSITION_TEX.getVertexSize())) {
+            ${B}.vertex.BufferBuilder buffer = new ${B}.vertex.BufferBuilder(bytes, ${P}.pipeline.PrimitiveTopology.QUADS, ${B}.vertex.DefaultVertexFormat.POSITION_TEX);
+            quad(buffer, 0.0F, 0.0F, 1.0F, 1.0F);
+            quad(buffer, 1.0F, 1.0F, 0.0F, 0.0F);
+            for (int phase = 0; phase < 8; phase++) {
+                float u = phase % 4 / 4.0F;
+                float v = phase / 4 / 2.0F;
+                quad(buffer, u + 0.25F, v + 0.5F, u, v);
+            }
+            try (${B}.vertex.MeshData mesh = buffer.buildOrThrow()) {
+                return ${B}.systems.RenderSystem.getDevice().createBuffer(() -> "Sun and moon", ${P}.buffers.GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
+            }
+        }
+    }
+
+    private static void quad(${B}.vertex.BufferBuilder buffer, float u0, float v0, float u1, float v1) {
+        buffer.addVertex(-1.0F, 0.0F, -1.0F).setUv(u0, v0);
+        buffer.addVertex(1.0F, 0.0F, -1.0F).setUv(u1, v0);
+        buffer.addVertex(1.0F, 0.0F, 1.0F).setUv(u1, v1);
+        buffer.addVertex(-1.0F, 0.0F, 1.0F).setUv(u0, v1);
+    }`;
+}
+
+const M = "org.spongepowered.asm.mixin";
+const CI = `${M}.injection.callback.CallbackInfo`;
+const head = (method: string) => `    @${M}.injection.Inject(method = "${method}", at = @${M}.injection.At("HEAD"), cancellable = true)`;
+const mixinSource = (env: GenEnv, body: string) => ({
+  id: "DimensionSkyMixin",
+  client: true,
+  code: `package ${env.project.mod.package}.mixin;
+
+/** Generated by MCEdge: custom skyboxes, suns and moons (client.${CLASS}) in place of the game's. */
+@${M}.Mixin(net.minecraft.client.renderer.SkyRenderer.class)
+public abstract class DimensionSkyMixin {
+${body}
+}
+`,
+});
+
+function mixin21(env: GenEnv) {
+  const skies = `${env.project.mod.package}.client.${CLASS}`;
+  return mixinSource(env, `${head("renderSkyDisc")}
+    private void mcedge$skyDisc(float red, float green, float blue, ${CI} info) {
+        if (${skies}.drawBox()) info.cancel();
+    }
+
+${head("renderEndSky")}
+    private void mcedge$endSky(${CI} info) {
+        if (${skies}.drawBox()) info.cancel();
+    }
+
+${head("renderSunriseAndSunset")}
+    private void mcedge$sunrise(com.mojang.blaze3d.vertex.PoseStack pose, net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers, float angle, int color, ${CI} info) {
+        if (${skies}.hasBox()) info.cancel();
+    }
+
+${head("renderDarkDisc")}
+    private void mcedge$darkDisc(${CI} info) {
+        if (${skies}.hasBox()) info.cancel();
+    }
+
+${head("renderSunMoonAndStars")}
+    private void mcedge$bodies(com.mojang.blaze3d.vertex.PoseStack pose, net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers, float time, int phase, float clear, float stars, net.minecraft.client.renderer.FogParameters fog, ${CI} info) {
+        if (${skies}.drawBodies((net.minecraft.client.renderer.SkyRenderer) (Object) this, pose, buffers, time, phase, clear, stars, fog)) info.cancel();
+    }`);
+}
+
+function mixin26(env: GenEnv) {
+  return mixinSource(env, `${head("render")}
+    private void mcedge$sky(com.mojang.renderpearl.api.buffers.GpuBufferSlice fog, net.minecraft.client.renderer.state.level.SkyRenderState state, ${CI} info) {
+        if (${env.project.mod.package}.client.${CLASS}.render(fog, state, (net.minecraft.client.renderer.SkyRenderer) (Object) this)) info.cancel();
+    }`);
+}

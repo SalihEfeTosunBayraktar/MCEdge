@@ -3,13 +3,13 @@
  * project (elements and textures, a dry run writes nothing, a taken name is refused), create_project can start from one.
  *   node tools/mcp-test/starters.ts
  */
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createProject } from "../../src/ir/createProject.ts";
 import { connect, assert } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const parent = mkdtempSync(join(tmpdir(), "mcedge-mcp-starters-"));
+const parent = makeTempDir("mcedge-mcp-starters-");
 const dir = createProject({ parent, name: "Empty", modId: "empty_mod", package: "dev.t.empty", template: "empty" });
 const mcp = await connect(dir);
 try {

@@ -3,16 +3,16 @@
  *   node tools/mcp-test/scenarios-tools.ts            light: no game (list, refusals)
  *   node tools/mcp-test/scenarios-tools.ts <engine>   also starts a server and reloads its data (heavy: Gradle + a server)
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { scenarioTemplate } from "../../src/build/scenarioRun.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const engine = process.argv[2];
 if (engine && existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting a server");
-const dir = join(mkdtempSync(join(tmpdir(), "mcedge-scenarios-")), "hello");
+const dir = join(makeTempDir("mcedge-scenarios-"), "hello");
 cpSync(exampleProject(), dir, { recursive: true });
 const mcp = await connect(dir);
 assert(mcp.tools.includes("list_scenarios") && mcp.tools.includes("reload_data"), "both tools are listed");

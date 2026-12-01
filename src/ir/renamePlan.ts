@@ -1,9 +1,11 @@
-import { typeFields, type Element, type ElementType, type FieldDef } from "../elements/model.ts";
+import { typeFields, type Element, type FieldDef } from "../elements/model.ts";
 import { walkNodes, type ProcedureIR } from "../procedures/model.ts";
 import type { ElementTag } from "../tags/model.ts";
 import { elementKey, type ProjectFolders } from "./folders.ts";
 import { registryIdIssues } from "./registryIds.ts";
+import { texturePaths } from "./textureUse.ts";
 import { findAllReferences, refKey, scan, sourceLabel, type DatapackFile, type ElementRef, type ProjectScanInput, type Reference, type ScanInput } from "./references.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * Renaming an element, computed without touching disk (src/ir/rename.ts writes the result). The scanner of
@@ -37,34 +39,11 @@ export interface RenamePlan {
 }
 
 /** Why `newId` cannot be the element's id, or undefined. */
-export function newIdProblem(input: ScanInput, target: ElementRef, newId: string): string | undefined {
-  if (!NEW_ID.test(newId)) return `"${newId}" is not a valid id: lowercase letters, digits and _, starting with a letter`;
-  if (newId === target.id) return "the new id is the current id";
+export function newIdProblem(input: ScanInput, target: ElementRef, newId: string): UserError | undefined {
+  if (!NEW_ID.test(newId)) return new UserError("error.id.invalid", { id: newId });
+  if (newId === target.id) return new UserError("error.rename.same");
   const clash = Object.entries(input.elements).find(([typeId, list]) => (typeId === "recipe") === (target.type === "recipe") && list.some((e) => e.id === newId));
-  return clash ? `id "${newId}" is already used by ${clash[0]}/${newId}` : undefined;
-}
-
-/** Paths of the textures an element names (texture fields, list rows, GUI widget images), with where. */
-export function texturePaths(type: ElementType | undefined, element: Element): string[] {
-  const found: string[] = [];
-  const visit = (fields: FieldDef[], values: Record<string, unknown>) => {
-    for (const field of fields) {
-      const value = values[field.key];
-      if (field.type === "texture" && typeof value === "string" && value) found.push(value);
-      else if (field.type === "list" && Array.isArray(value)) value.forEach((row) => row && typeof row === "object" && visit(field.fields ?? [], row as Record<string, unknown>));
-      else if (field.type === "map" && field.valueField?.type === "texture" && value && typeof value === "object" && !Array.isArray(value)) {
-        for (const v of Object.values(value)) if (typeof v === "string" && v) found.push(v);
-      } else if (field.type === "gui_layout" && Array.isArray(value)) {
-        for (const w of value as Record<string, unknown>[]) {
-          for (const key of ["image", "hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"]) if (typeof w?.[key] === "string" && w[key]) found.push(w[key] as string);
-          // A state image's states (KUYRUK 186).
-          if (Array.isArray(w?.states)) for (const s of w.states as Record<string, unknown>[]) if (typeof s?.image === "string" && s.image) found.push(s.image);
-        }
-      }
-    }
-  };
-  if (type) visit(typeFields(type), element);
-  return found;
+  return clash ? new UserError("error.rename.taken", { id: newId, other: `${clash[0]}/${newId}` }) : undefined;
 }
 
 /**
@@ -75,9 +54,9 @@ export function texturePaths(type: ElementType | undefined, element: Element): s
  */
 export function planRename(input: ProjectScanInput, target: ElementRef, newId: string): RenamePlan {
   const problem = newIdProblem(input, target, newId);
-  if (problem) throw new Error(problem);
+  if (problem) throw problem;
   const source = input.elements[target.type]?.find((e) => e.id === target.id);
-  if (!source) throw new Error(`no ${target.type} "${target.id}"`);
+  if (!source) throw new UserError("error.element.missing", { type: target.type, id: target.id });
   const { modId } = input;
   const warnings: string[] = [];
 
@@ -143,7 +122,7 @@ export function planRename(input: ProjectScanInput, target: ElementRef, newId: s
   // Ids the generators derive (a bucket, a spawn egg, a wall sign) must not collide with another element's ids.
   const claimsBefore = registryIdIssues(input.project);
   const claimsAfter = registryIdIssues({ ...input.project, elements: clone.elements });
-  if (claimsAfter.length > claimsBefore.length) throw new Error(`"${newId}" collides with an id MCEdge derives: ${claimsAfter[claimsAfter.length - 1].message}`);
+  if (claimsAfter.length > claimsBefore.length) throw new UserError("error.rename.collides", { id: newId, detail: claimsAfter[claimsAfter.length - 1].message });
 
   const changedElements: RenamePlan["changedElements"] = [];
   for (const [typeId, list] of Object.entries(clone.elements)) {
@@ -165,7 +144,7 @@ export function planRename(input: ProjectScanInput, target: ElementRef, newId: s
         const at = parts.findIndex((part, i) => i > 0 && part === modId && parts[i + 1] === target.id);
         const to = at < 0 ? key : [...parts.slice(0, at + 1), newId, ...parts.slice(at + 2)].join(".");
         if (to !== key) {
-          if (to in entries) throw new Error(`translation key "${to}" (${language}) already exists`);
+          if (to in entries) throw new UserError("error.rename.langExists", { key: to, language });
           changed = true;
           renamedKeys.push({ language, from: key, to });
         }
@@ -197,7 +176,7 @@ export function planRename(input: ProjectScanInput, target: ElementRef, newId: s
   const expected = before.filter((r) => !skipped.has(place(r))).map(mapRef);
   const actual = new Set(after.filter((r) => !skipped.has(place(r))).map((r) => `${place(r)}|${refKey(r.to)}|${r.form}`));
   const lost = expected.filter((k) => !actual.has(k));
-  if (lost.length) throw new Error(`rename would lose ${lost.length} of ${expected.length} references; first: ${lost.slice(0, 5).join("; ")}`);
+  if (lost.length) throw new UserError("error.rename.lost", { lost: lost.length, total: expected.length, first: lost.slice(0, 5).join("; ") });
   const adopted = after.filter((r) => r.to.type === target.type && r.to.id === newId && !expected.includes(`${place(r)}|${refKey(r.to)}|${r.form}`));
   if (adopted.length) warnings.push(`${adopted.length} existing reference(s) to "${newId}" that named nothing now point at this element, e.g. ${place(adopted[0])}`);
 

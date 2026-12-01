@@ -6,6 +6,7 @@ import { t, type StringKey } from "../strings.ts";
 import { typeOf } from "../types.ts";
 import { FormGroup, useDialogFocus } from "./ui.tsx";
 import type { ProjectSnapshot } from "../../../shared/api.ts";
+import { reason } from "../ipcError.ts";
 
 /** Places shown per row before "N more places". */
 const PLACES_SHOWN = 4;
@@ -48,7 +49,7 @@ export function ReferencesDialog({ snapshot, target, onClose, onOpen }: {
   const [report, setReport] = useState<ReferenceReport>();
   const [error, setError] = useState("");
   useEffect(() => {
-    api.findReferences(snapshot.dir, target.typeId, target.id).then(setReport, (e: Error) => setError(e.message));
+    api.findReferences(snapshot.dir, target.typeId, target.id).then(setReport, (e: unknown) => setError(reason(e)));
   }, [snapshot, target]);
   const element = findElement(snapshot, target);
   const list = (title: string, items: Row[]) => (

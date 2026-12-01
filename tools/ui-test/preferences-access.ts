@@ -1,7 +1,6 @@
 /**
  * Q254: the preferences are reachable from the top bar, with real clicks and keys.
- * 1. A gear button sits in the header next to the theme switch, with and without an open project; a click opens Preferences.
- * 2. File > Preferences... shows Ctrl+, and opens Preferences (Window > Preferences... stays).
+ * 1. Q352: no gear or theme button in the title bar. 2. Preferences is in the Window menu only (with Ctrl+,), not repeated in File.
  * 3. Ctrl+, opens Preferences anywhere; Help > Keyboard shortcuts lists it.
  * Screenshots in design/254/ (en/tr, dark/light).
  *   node tools/ui-test/preferences-access.ts
@@ -26,29 +25,22 @@ for (const lang of ["en", "tr"]) {
       const app = await launchApp({ project: withProject ? exampleProject() : undefined, theme, language: lang });
       const tag = `${lang}-${theme}-${withProject ? "project" : "welcome"}`;
       try {
-        // The language loads after the first paint: wait until the gear carries this language's name.
-        await app.waitFor(`document.querySelector("[data-testid=top-preferences]")?.getAttribute("aria-label") === ${JSON.stringify(strings["top.preferences"])}`);
-        // 1. The gear: an icon-only button inside the window, right before the theme switch.
-        const gear = await app.eval<{ text: string; icon: boolean; title: string; label: string; next: string; inside: boolean }>(`(() => {
-          const b = document.querySelector("[data-testid=top-preferences]"); const r = b.getBoundingClientRect();
-          return { text: b.textContent.trim(), icon: !!b.querySelector("svg.ico"), title: b.title, label: b.getAttribute("aria-label"),
-            next: b.nextElementSibling?.className ?? "", inside: r.width > 0 && r.right <= innerWidth && r.bottom <= innerHeight }; })()`);
-        assert(gear.text === "" && gear.icon && gear.inside, `${tag}: gear is a visible icon: ${JSON.stringify(gear)}`);
-        assert(gear.label === strings["top.preferences"] && gear.title.includes("Ctrl+,"), `${tag}: gear is named: ${JSON.stringify(gear)}`);
-        assert(gear.next.includes("themebtn"), `${tag}: gear sits next to the theme switch`);
+        // The language loads after the first paint: wait until the menu bar carries this language's names.
+        await app.waitFor(`[...document.querySelectorAll(".menubar .menu")].some((b) => b.textContent === ${JSON.stringify(strings["menu.file"])})`);
+        // 1. Q352: the title bar has no gear and no theme button; Preferences lives in the Window menu only (with Ctrl+,).
+        assert(await app.eval<boolean>(`!document.querySelector("[data-testid=top-preferences], .prefsbtn, .themebtn")`), `${tag}: no gear or theme button in the title bar`);
         await app.shot(`${OUT}/header-${tag}.png`);
-        await app.click("[data-testid=top-preferences]");
-        await app.waitFor(open);
-        if (withProject) await app.shot(`${OUT}/dialog-${lang}-${theme}.png`);
-        await closePrefs(app);
-
-        // 2. File > Preferences... with its shortcut.
+        const itemIn = (menu: string) => `[...document.querySelectorAll(".menulist button")].find((b) => b.textContent.includes(${JSON.stringify(strings["menu.preferences"])}))?.textContent ?? null`;
         await app.click(".menubar .menu", strings["menu.file"]);
-        const item = await app.eval<string | null>(`[...document.querySelectorAll(".menulist button")].find((b) => b.textContent.includes(${JSON.stringify(strings["menu.preferences"])}))?.textContent ?? null`);
-        assert(item?.includes("Ctrl+,"), `${tag}: File menu lists Preferences with Ctrl+, (${item})`);
-        await app.shot(`${OUT}/file-menu-${tag}.png`);
+        assert((await app.eval<string | null>(itemIn("file"))) === null, `${tag}: File menu no longer repeats Preferences`);
+        await app.key("Escape");
+        await app.click(".menubar .menu", strings["menu.window"]);
+        const item = await app.eval<string | null>(itemIn("window"));
+        assert(item?.includes("Ctrl+,"), `${tag}: Window menu lists Preferences with Ctrl+, (${item})`);
+        await app.shot(`${OUT}/window-menu-${tag}.png`);
         await app.click(".menulist button", strings["menu.preferences"]);
         await app.waitFor(open);
+        if (withProject) await app.shot(`${OUT}/dialog-${lang}-${theme}.png`);
         await closePrefs(app);
 
         // 3. Ctrl+, and the shortcut list.

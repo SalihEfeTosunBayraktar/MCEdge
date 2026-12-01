@@ -1,6 +1,6 @@
 #!/bin/bash
 # Q261 runtime: on a dedicated server, the spec's nav_probe procedure (server_ticks trigger) walks the pig summoned at
-# 0 100 0 to 10.5 100 0.5 with entity_navigate_to; entity_navigation_done must be false while it walks ("[nav] walking")
+# 0.5 180 -39.5 to 10.5 180 -39.5 with entity_navigate_to; entity_navigation_done must be false while it walks ("[nav] walking")
 # and true once it arrived ("[nav] arrived"). The pig stands on a stone floor built by the commands (no player needed).
 # Needs the test project built on the engines (build.sh). usage: bash tools/codegen-test/navigation-runtime.sh [engines]
 cd "$(dirname "$0")/../.."

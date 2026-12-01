@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { forgetFonts } from "./fonts/textFont.ts";
 import {
   clientRunKey, clientRunPlayer, codeRunKey, isRunKey, runKey, type AgentTask, type ApprovalRequest, type ClientRunOptions, type CodeProjectInfo, type ApprovalChoice, type EngineInfo, type LiveState, type TaskSource, type Opened, type Preferences, type ProjectSnapshot, type ResourceKind, type StarterCard,
 } from "../../shared/api.ts";
-import { CodeWorkspace } from "./code/CodeWorkspace.tsx";
 import { api } from "./api.ts";
+import { mayLeave } from "./leaving.ts";
 import type { Commands } from "./commands.ts";
 import { BottomPanel, type PanelId } from "./components/BottomPanel.tsx";
 import { ElementEditor } from "./components/ElementEditor.tsx";
@@ -11,6 +12,7 @@ import { ExportDialog } from "./components/ExportDialog.tsx";
 import { NewTaskDialog } from "./components/AgentTasks.tsx";
 import { LocalizationView } from "./components/LocalizationView.tsx";
 import { MenuBar } from "./components/MenuBar.tsx";
+import { useStoredFlag } from "./hooks/useStoredFlag.ts";
 import { CODE_SECTIONS, Rail, type Section } from "./components/Rail.tsx";
 import { GitView } from "./git/GitView.tsx";
 import { ResourcesView } from "./components/ResourcesView.tsx";
@@ -23,6 +25,7 @@ import { Workspace } from "./components/Workspace.tsx";
 import { elementName, findElement, type ElementRef, type EngineBuild } from "./model.ts";
 import { applyPreferences, DEFAULT_PREFERENCES } from "./preferences.ts";
 import { agentFocus } from "./live/timeline.ts";
+import { useNow } from "./live/useNow.ts";
 import { parseScreen, SHOW_FRESH_MS } from "../../../src/live/screen.ts";
 import { PreferencesDialog } from "./components/PreferencesView.tsx";
 import { SetupDialog } from "./components/SetupDialog.tsx";
@@ -30,15 +33,16 @@ import { TourPanel } from "./components/TourPanel.tsx";
 import { hidden } from "./experience.ts";
 import { NewProjectDialog } from "./components/NewProjectDialog.tsx";
 import { StarterDialog } from "./components/StarterGallery.tsx";
-import { SectionName } from "./components/ui.tsx";
+import { NamedByBar, SectionName } from "./components/ui.tsx";
 import { setTypeCatalog } from "./types.ts";
-import { restoreDrafts } from "./textures/drafts.ts";
+import { hasDraft, hasUnsaved, mountedSaver, restoreDrafts } from "./textures/drafts.ts";
 import { t } from "./strings.ts";
 import { NewTextureDialog } from "./textures/NewTextureDialog.tsx";
 import { CreatePackDialog } from "./components/CreatePackDialog.tsx";
-import { DataListsDialog, GradleTaskDialog, ImportZipDialog, RunClientDialog } from "./components/ToolDialogs.tsx";
+import { DataListsDialog, GradleTaskDialog, ImportMcreatorDialog, ImportZipDialog, RunClientDialog } from "./components/ToolDialogs.tsx";
 import { nextPlayer } from "../../../src/build/players.ts";
 import { TextureEditor } from "./textures/TextureEditor.tsx";
+import { appendBuildLine, flushBuildLog, getBuildLines, resetBuildLog } from "./buildLog.ts";
 import { invalidateTexture } from "./hooks/useTexture.ts";
 import { AboutDialog, ConnectAgentDialog, DocsDialog, KeyboardShortcutsDialog, NoticeDialog, type Notice } from "./components/HelpDialogs.tsx";
 import { gameRunning, UpdateDialog } from "./components/Updates.tsx";
@@ -50,13 +54,24 @@ import { reveal } from "./hooks/reveal.ts";
 import { useUnusedTranslations } from "./hooks/useUnusedTranslations.ts";
 import { useAiPanel } from "./hooks/useAiPanel.ts";
 import type { QuickItem } from "../../../src/ir/quickSearch.ts";
-import { EditorTabs, elementTab, parseTab, tabExists, textureTab, type TabKey } from "./components/EditorTabs.tsx";
+import { editorsToClose, MAX_OPEN_EDITORS } from "./openEditorCap.ts";
+import { ContextBar, elementTab, parseTab, SectionEditors, tabExists, tabSection, textureTab, useClosedGroups, type TabKey } from "./components/EditorTabs.tsx";
+import { reason } from "./ipcError.ts";
+
+/** Monaco is big: it loads when the first code project opens. */
+const CodeWorkspace = lazy(() => import("./code/CodeWorkspace.tsx").then((m) => ({ default: m.CodeWorkspace })));
 
 /** Where the theme lived before preferences moved to the user data folder; read once as the starting theme. */
 const LEGACY_THEME_KEY = "mcedge.theme";
 
 export function App() {
+  const [railWide, setRailWide] = useStoredFlag("rail.wide", false);
   const [snapshot, setSnapshot] = useState<ProjectSnapshot>();
+  /**
+   * A snapshot a save or reload of the open project brings back. One that arrives after that project was closed or
+   * another one opened (a save on its way, a reload) is dropped instead of bringing the old project back (Q332).
+   */
+  const takeSnapshot = useCallback((next: ProjectSnapshot) => setSnapshot((current) => (current?.dir === next.dir ? next : current)), []);
   const [openError, setOpenError] = useState(false);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [engineId, setEngineId] = useState("");
@@ -89,7 +104,7 @@ export function App() {
   const [resourceTab, setResourceTab] = useState<ResourceTab>("textures");
   // The starter of the template gallery the New project dialog starts from (Q252).
   const [starter, setStarter] = useState<StarterCard>();
-  const [dialog, setDialog] = useState<"about" | "docs" | "preferences" | "shortcuts" | "updates" | "connectAgent" | "reportBug" | "newProject" | "starters" | "dataLists" | "gradleTask" | "importZip" | "quickOpen" | "runClient">();
+  const [dialog, setDialog] = useState<"about" | "docs" | "preferences" | "shortcuts" | "updates" | "connectAgent" | "reportBug" | "newProject" | "starters" | "dataLists" | "gradleTask" | "importZip" | "importMcreator" | "quickOpen" | "runClient">();
   const [prefsSection, setPrefsSection] = useState<"ai">();
   /** Ctrl+N asked for the New popup; the element list opens it once and clears this. */
   const [newRequest, setNewRequest] = useState(false);
@@ -97,17 +112,19 @@ export function App() {
   /** A plain Gradle mod open in code project mode (then there is no snapshot). */
   const [code, setCode] = useState<CodeProjectInfo>();
   const [codeSection, setCodeSection] = useState<"code" | "git">("code");
-  /** Live co-editing: what an AI agent did over MCP, and a counter of outside reloads (views with drafts remount). */
+  /** Live co-editing: what an AI agent did over MCP. */
   const [live, setLive] = useState<LiveState>({ entries: [] });
-  const [externalRev, setExternalRev] = useState(0);
   /** Tasks for the agent (.mcedge/tasks), the source of a task being created, and a timeline step to show (KUYRUK 146). */
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [newTask, setNewTask] = useState<TaskSource>();
   const [timelineShow, setTimelineShow] = useState<{ session: string; step: number }>();
-  const [now, setNow] = useState(() => Date.now());
   /** Editor tabs (KUYRUK 130): open elements and textures in order, and the history Alt+Left / Alt+Right walk. */
   const [tabs, setTabs] = useState<TabKey[]>([]);
   const history = useRef<{ keys: TabKey[]; at: number; walking: boolean }>({ keys: [], at: -1, walking: false });
+  /** Editors from the least to the most recently shown (Q379); the notice that every editor over the cap is unsaved (shown once per time over). */
+  const recentTabs = useRef<TabKey[]>([]);
+  const capNoted = useRef(false);
+  const [capNote, setCapNote] = useState(false);
   /** "typeId:id" of the element whose editor is mounted. */
   const openedElement = useRef<string>(undefined);
 
@@ -146,14 +163,21 @@ export function App() {
       setEngines(list);
       setEngineId((current) => current || list[0]?.id || "");
     });
-    return api.onBuildEvent((event) =>
+    return api.onBuildEvent((event) => {
+      // Lines go to the log store (batched, capped); only a start or an end changes the root state.
+      if (event.type === "line") {
+        appendBuildLine(event.engineId, event.line);
+        setBuilds((all) => (all[event.engineId] ? all : { ...all, [event.engineId]: { status: "waiting" } }));
+        return;
+      }
+      if (event.type === "start") resetBuildLog(event.engineId);
+      else flushBuildLog();
       setBuilds((all) => {
-        const prev = all[event.engineId] ?? { status: "waiting", lines: [] };
-        if (event.type === "start") return { ...all, [event.engineId]: { status: "running", lines: [] } };
-        if (event.type === "line") return { ...all, [event.engineId]: { ...prev, lines: [...prev.lines, event.line] } };
+        const prev = all[event.engineId] ?? { status: "waiting" };
+        if (event.type === "start") return { ...all, [event.engineId]: { status: "running" } };
         return { ...all, [event.engineId]: { ...prev, status: event.ok ? "ok" : "failed", jar: event.jar, stopped: event.stopped } };
-      }),
-    );
+      });
+    });
   }, []);
 
   const busy = (key: string) => ["running", "waiting"].includes(builds[key]?.status ?? "");
@@ -165,16 +189,20 @@ export function App() {
     .map((key) => clientRunPlayer(key)!);
   const startClient = (options: ClientRunOptions = {}) => {
     if (!snapshot) return;
-    setBuilds((all) => ({ ...all, [clientRunKey(engineId, options.player)]: { status: "waiting", lines: [] } }));
+    resetBuildLog(clientRunKey(engineId, options.player));
+    void api.setEngine(snapshot.dir, engineId, true);
+    setBuilds((all) => ({ ...all, [clientRunKey(engineId, options.player)]: { status: "waiting" } }));
     setPanel("build");
     void api.runClient(snapshot.dir, engineId, options);
   };
   /** Builds start a fresh set of entries but keep the logs of runs still going (client, server, console). */
-  const startBuilds = (ids: string[]) =>
+  const startBuilds = (ids: string[]) => {
+    ids.forEach(resetBuildLog);
     setBuilds((all) => ({
       ...Object.fromEntries(Object.entries(all).filter(([key]) => isRunKey(key) && busy(key))),
-      ...Object.fromEntries(ids.map((id) => [id, { status: "waiting" as const, lines: [] }])),
+      ...Object.fromEntries(ids.map((id) => [id, { status: "waiting" as const }])),
     }));
+  };
   /** Stops a client (or the debug client, which has the Dev client's key) or a server run by its build-event key. */
   const stopRun = (key: string) => {
     if (clientRunPlayer(key)) void api.stopClient(key);
@@ -183,7 +211,9 @@ export function App() {
   const gradle = (mode: "console" | "reload" | "debug" | "server", args: string[] = []) => {
     if (!snapshot) return;
     const key = runKey(engineId, mode === "debug" ? "client" : mode === "server" ? "server" : "gradle");
-    setBuilds((all) => ({ ...all, [key]: { status: "waiting", lines: [] } }));
+    resetBuildLog(key);
+    if (mode === "debug" || mode === "server") void api.setEngine(snapshot.dir, engineId, true);
+    setBuilds((all) => ({ ...all, [key]: { status: "waiting" } }));
     setPanel(mode === "console" || mode === "reload" ? "gradle" : "build");
     void api.runGradle(snapshot.dir, engineId, mode, args);
   };
@@ -192,9 +222,11 @@ export function App() {
     setOpen(undefined);
     setPainting(undefined);
     setSection("resources");
-    setResourceTab(kind === "sound" ? "sounds" : kind === "model" ? "models" : "structures");
+    setResourceTab(kind === "sound" ? "sounds" : kind === "model" ? "models" : kind === "font" ? "fonts" : "structures");
     const result = await api.importResources(snapshot.dir, kind);
     if (!result) return;
+    // A font imported again under its old name is drawn anew (Q359).
+    if (kind === "font") forgetFonts();
     setSnapshot(result.snapshot);
     if (result.warnings.length) setNotice({ title: t("notice.importTitle"), lines: [t("notice.imported", { count: result.imported.length }), ...result.warnings] });
   };
@@ -204,6 +236,24 @@ export function App() {
   useEffect(() => {
     if (projectEngines.length && !projectEngines.some((e) => e.id === engineId)) setEngineId(projectEngines[0].id);
   }, [projectEngines, engineId]);
+  // The engine last selected and run in the project (Q366) comes back when it opens, also after switching projects; a
+  // project with none saved keeps the current one. A saved engine the project no longer targets is ignored.
+  const savedDir = snapshot?.dir;
+  const targetsKey = targets?.join(",") ?? "";
+  useEffect(() => {
+    if (!savedDir || !engines.length) return;
+    let current = true;
+    void api.getEngine(savedDir).then((saved) => {
+      if (current && saved && engines.some((e) => e.id === saved) && (!targets?.length || targets.includes(saved))) setEngineId(saved);
+    });
+    return () => { current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedDir, engines, targetsKey]);
+  /** The user's own choice in the engine menu: remembered for the project. */
+  const chooseEngine = (id: string) => {
+    setEngineId(id);
+    if (savedDir) void api.setEngine(savedDir, id);
+  };
   const load = (opened: Opened) => {
     if (opened.kind === "mcedge") void restoreDrafts(opened.snapshot.dir);
     setCode(opened.kind === "code" ? opened.project : undefined);
@@ -230,21 +280,30 @@ export function App() {
   /** Code project mode: build, run and export go to the Gradle mod's own wrapper. */
   const codeBuild = (then?: (jar?: string) => void) => {
     if (!code) return;
-    setBuilds((all) => ({ ...all, [codeRunKey("build")]: { status: "waiting", lines: [] } }));
+    resetBuildLog(codeRunKey("build"));
+    setBuilds((all) => ({ ...all, [codeRunKey("build")]: { status: "waiting" } }));
     setPanel("build");
     void api.codeBuild(code.dir).then(then);
   };
-  /** Shows a tab's editor (the element or texture it names). */
+  /** Shows a tab's editor (the element or texture it names), in the section the left menu lists it under (Q358). */
   const showTab = (key: TabKey) => {
     const tab = parseTab(key);
     if (!tab) return;
     setBackTo([]);
+    setSection(tabSection(key));
     if (tab.kind === "texture") return (setOpen(undefined), setPainting(tab.path));
     setPainting(undefined);
     setSelected({ typeId: tab.typeId, id: tab.id });
     setOpen({ typeId: tab.typeId, id: tab.id });
   };
   const activeTab = painting ? textureTab(painting) : open ? elementTab(open.typeId, open.id) : undefined;
+  /** Leaves the shown element editor: back to the element it was opened from, else to the list. */
+  const goBack = () => {
+    const previous = backTo.at(-1);
+    setBackTo(backTo.slice(0, -1));
+    if (previous) setSelected(previous);
+    setOpen(previous);
+  };
   /** Closes tabs; closing the shown one shows its right neighbour, else its left one, else the section. */
   const closeTabs = (keys: TabKey[]) => {
     const left = tabs.filter((k) => !keys.includes(k));
@@ -255,6 +314,39 @@ export function App() {
       else (setOpen(undefined), setPainting(undefined), setBackTo([]));
     }
     setTabs(left);
+  };
+  const closeRef = useRef(closeTabs);
+  closeRef.current = closeTabs;
+  const [closedGroups, toggleGroup] = useClosedGroups();
+  /** An element to show in the grid (an open editor's "Show in Mod elements", Q358); the grid clears it. */
+  const [revealElement, setRevealElement] = useState<ElementRef>();
+  /** Shows what an open editor names in its section's list; the editor stays open. */
+  const revealTab = (key: TabKey) => {
+    const tab = parseTab(key);
+    if (!tab) return;
+    setOpen(undefined);
+    setPainting(undefined);
+    setBackTo([]);
+    if (tab.kind === "texture") return (setSection("resources"), setResourceTab("textures"), reveal("textures", tab.path));
+    const ref = { typeId: tab.typeId, id: tab.id };
+    setSection("elements");
+    setSelected(ref);
+    setRevealElement(ref);
+  };
+  /**
+   * Save and close (Q358): an element editor saves as it goes and closing writes what is waiting; a texture with unsaved
+   * strokes (shown, or kept as a draft) is shown and saved through its editor first, and stays open when that fails.
+   */
+  const saveAndClose = async (key: TabKey) => {
+    const tab = parseTab(key);
+    if (tab?.kind === "texture" && snapshot && (painting === tab.path || hasDraft(snapshot.dir, tab.path))) {
+      // A texture shown from its draft is saved once its editor holds the draft's strokes; if that never happens it stays open.
+      const fromDraft = painting !== tab.path;
+      if (fromDraft) showTab(key);
+      const saver = await mountedSaver(snapshot.dir, tab.path, (s) => !fromDraft || s.dirty());
+      if (!saver || (saver.dirty() && !(await saver.save()))) return;
+    }
+    closeRef.current([key]);
   };
   /** Alt+Left / Alt+Right: the previous or next editor shown, skipping ones deleted since. */
   const walk = (step: number) => {
@@ -270,11 +362,28 @@ export function App() {
   // Every editor shown gets a tab and a history entry.
   useEffect(() => {
     if (!activeTab) return;
+    recentTabs.current = [...recentTabs.current.filter((k) => k !== activeTab), activeTab];
     setTabs((all) => (all.includes(activeTab) ? all : [...all, activeTab]));
     const h = history.current;
     if (h.walking) h.walking = false;
     else if (h.keys[h.at] !== activeTab) (h.keys = [...h.keys.slice(0, h.at + 1), activeTab], h.at = h.keys.length - 1);
   }, [activeTab]);
+  // Q379: past the cap the least recently used clean editor closes; unsaved ones stay and say so once.
+  useEffect(() => {
+    if (!snapshot) return;
+    const { close, overCap } = editorsToClose(tabs, recentTabs.current, activeTab, (key) => {
+      const tab = parseTab(key);
+      return tab?.kind === "texture" && hasUnsaved(snapshot.dir, tab.path);
+    });
+    if (close.length) closeRef.current(close);
+    if (tabs.length <= MAX_OPEN_EDITORS) capNoted.current = false;
+    else if (overCap && !capNoted.current) (capNoted.current = true, setCapNote(true));
+  }, [tabs, activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!capNote) return;
+    const timer = setTimeout(() => setCapNote(false), 8000);
+    return () => clearTimeout(timer);
+  }, [capNote]);
   // Tabs of deleted or renamed elements and textures go (the shown one keeps its editor, which reports the deletion).
   useEffect(() => {
     if (snapshot) setTabs((all) => all.filter((k) => k === activeTab || tabExists(snapshot, k)));
@@ -286,6 +395,11 @@ export function App() {
   const projectDirRef = useRef<string>(undefined);
   projectDirRef.current = snapshot?.dir;
 
+  // A project that cannot be opened (a newer schema, an unreadable file) says why instead of failing silently (Q337).
+  const opening = async (open: () => Promise<void>) => {
+    try { await open(); } catch (e) { setNotice({ title: t("notice.openFailed"), lines: [reason(e)] }); }
+  };
+
   const cmd: Commands = {
     hasProject: !!snapshot,
     openAiPanel: () => (setPanel("agents"), setAiFocus((n) => n + 1)),
@@ -295,15 +409,19 @@ export function App() {
     canBuild: (!!snapshot || !!code?.wrapper) && !building,
     canRun: (!!snapshot || !!code?.wrapper) && !building && !running,
     theme,
+    // Leaving the open project first writes what is waiting and asks about unsaved code files (Q333).
     openProject: async () => {
-      const next = await api.openProjectDialog();
-      setOpenError(!next);
+      if (!(await mayLeave())) return;
+      const next = await api.openProjectDialog().catch((e: unknown) => (setNotice({ title: t("notice.openFailed"), lines: [reason(e)] }), undefined));
+      // Cancel (undefined) is no error and clears an older one; null is a folder that is not a project.
+      setOpenError(next === null);
       if (next) load(next);
     },
-    openExample: async () => load(await api.openProject(await api.exampleProjectDir())),
-    openRecent: async (dir) => load(await api.openProject(dir)),
-    closeProject: () => (setSnapshot(undefined), setCode(undefined)),
+    openExample: async () => void (await mayLeave() && await opening(async () => load(await api.openProject(await api.exampleProjectDir())))),
+    openRecent: async (dir) => void (await mayLeave() && await opening(async () => load(await api.openProject(dir)))),
+    closeProject: async () => void (await mayLeave() && (setSnapshot(undefined), setCode(undefined))),
     openProjectFolder: () => { const dir = snapshot?.dir ?? code?.dir; if (dir) void api.openProjectFolder(dir); },
+    openRunFolder: (what) => { if (snapshot && engineId) void api.openRunFolder(snapshot.dir, engineId, what); },
     build: (all) => {
       if (code) return codeBuild();
       if (!snapshot) return;
@@ -321,13 +439,15 @@ export function App() {
     exportJar: () => {
       if (snapshot) return setExporting(true);
       if (!code) return;
-      setBuilds((all) => ({ ...all, [codeRunKey("build")]: { status: "waiting", lines: [] } }));
+      resetBuildLog(codeRunKey("build"));
+    setBuilds((all) => ({ ...all, [codeRunKey("build")]: { status: "waiting" } }));
       setPanel("build");
       void api.codeExport(code.dir).then((file) => file && setNotice({ title: t("code.exportTitle"), lines: [t("code.exported", { path: file })], path: file }));
     },
     run: () => {
       if (code) {
-        setBuilds((all) => ({ ...all, [codeRunKey("client")]: { status: "waiting", lines: [] } }));
+        resetBuildLog(codeRunKey("client"));
+        setBuilds((all) => ({ ...all, [codeRunKey("client")]: { status: "waiting" } }));
         setPanel("build");
         return void api.codeRun(code.dir);
       }
@@ -348,7 +468,7 @@ export function App() {
       const result = await api.exportWorkspace(snapshot.dir);
       if (result) setNotice({ title: t("notice.exportTitle"), lines: [t("notice.exported", { count: result.count })], path: result.file });
     },
-    newProject: () => setDialog("newProject"),
+    newProject: async () => void (await mayLeave() && setDialog("newProject")),
     showPreferences: () => { setPrefsSection(undefined); setDialog("preferences"); },
     showDocs: () => setDialog("docs"),
     showAbout: () => setDialog("about"),
@@ -368,13 +488,16 @@ export function App() {
     closeEditor: activeTab ? () => closeTabs([activeTab]) : undefined,
     back: () => walk(-1),
     forward: () => walk(1),
+    hasRail: !!snapshot || !!code,
+    toggleRail: () => setRailWide(!railWide),
     toggleTheme: () => preferences && setPreferences({ ...preferences, theme: theme === "dark" ? "light" : "dark" }),
     toggleSimpleMode: () => preferences && setPreferences({ ...preferences, mode: preferences.mode === "simple" ? "advanced" : "simple" }),
     go: (next) => (setOpen(undefined), setPainting(undefined), setSection(next)),
     showPanel: setPanel,
     createTexture: () => snapshot && setNewTexture(true),
     createPack: () => snapshot && setPackDialog(true),
-    importProjectZip: () => setDialog("importZip"),
+    importMcreator: async () => void (await mayLeave() && setDialog("importMcreator")),
+    importProjectZip: async () => void (await mayLeave() && setDialog("importZip")),
     showDataLists: () => setDialog("dataLists"),
     cancelTask: () => void api.cancelGradle(),
     clearGradleCaches: async () => {
@@ -383,7 +506,7 @@ export function App() {
         const removed = await api.clearGradleCaches(snapshot.dir);
         setNotice({ title: t("notice.cachesTitle"), lines: removed.length ? [t("notice.cachesCleared", { count: removed.length }), ...removed] : [t("notice.cachesNone")] });
       } catch (e) {
-        setNotice({ title: t("notice.cachesTitle"), lines: [String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")] });
+        setNotice({ title: t("notice.cachesTitle"), lines: [reason(e)] });
       }
     },
     runGradleTask: () => snapshot && setDialog("gradleTask"),
@@ -391,7 +514,7 @@ export function App() {
   };
 
   // App-wide shortcuts (Help > Keyboard shortcuts): F5 run, Shift+F5 stop, Ctrl+B build, Ctrl+Shift+B build all, Ctrl+E export,
-  // Ctrl+N new element, Ctrl+F the section's search, Ctrl+W close the editor (KUYRUK 128), Ctrl+, preferences (Q254). Enter, F2 and Delete belong to the element list.
+  // Ctrl+N new element, Ctrl+F the section's search, Ctrl+W close the editor (KUYRUK 128), Ctrl+, preferences (Q254), Ctrl+\ the left menu (Q352). Enter, F2 and Delete belong to the element list.
   const cmdRef = useRef(cmd);
   cmdRef.current = cmd;
   useEffect(() => {
@@ -400,8 +523,10 @@ export function App() {
       const plain = e.ctrlKey && !e.shiftKey && !e.altKey;
       // Ctrl+N, Ctrl+F and Ctrl+W wait while a dialog is open.
       const free = !document.querySelector(".backdrop");
+      // Ctrl+\ (on a Turkish keyboard AltGr+-, which reports Ctrl+Alt) collapses or expands the left menu.
       const action =
-        e.key === "F5" ? (e.shiftKey ? c.running && c.stop : c.canRun && c.run)
+        e.ctrlKey && !e.shiftKey && !e.metaKey && e.key === "\\" ? free && c.hasRail && c.toggleRail
+        : e.key === "F5" ? (e.shiftKey ? c.running && c.stop : c.canRun && c.run)
         : e.ctrlKey && e.code === "KeyB" ? c.canBuild && (() => c.build(e.shiftKey))
         : plain && e.code === "KeyE" ? c.canBuild && c.exportJar
         : plain && e.code === "KeyN" ? free && c.hasProject && c.newElement
@@ -425,12 +550,16 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Closing the window writes what is waiting and asks about unsaved code files first (Q333).
+  useEffect(() => api.onCloseRequest(() => void mayLeave().then(api.answerClose, () => api.answerClose(true))), []);
   // Live co-editing: files an AI agent (or any program) changes reload the project; the open editor merges them.
   const projectDir = snapshot?.dir;
   const ai = useAiPanel(projectDir);
   useEffect(() => {
     if (!projectDir) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // The project files changed since the last reload: the main process reads only these again (Q303).
+    const pending = new Set<string>();
     void api.liveState(projectDir).then(setLive);
     void api.agentTasks(projectDir).then(setTasks);
     const off = api.onFsChange((change) => {
@@ -440,11 +569,15 @@ export function App() {
       // Every preview of a PNG changed on disk reloads (tiles, Resources, pickers).
       change.paths.filter((p) => p.endsWith(".png")).forEach((p) => invalidateTexture(projectDir, p));
       if (!change.paths.some((p) => !p.startsWith(".mcedge/"))) return;
+      change.paths.filter((p) => !p.startsWith(".mcedge/")).forEach((p) => pending.add(p));
       clearTimeout(timer);
-      timer = setTimeout(() => void api.reloadProject(projectDir).then((next) => (setSnapshot(next), setExternalRev((n) => n + 1))), 120);
+      timer = setTimeout(() => {
+        const paths = [...pending];
+        pending.clear();
+        void api.reloadProject(projectDir, paths).then(takeSnapshot);
+      }, 120);
     });
-    const tick = setInterval(() => setNow(Date.now()), 5000);
-    return () => (off(), clearTimeout(timer), clearInterval(tick));
+    return () => (off(), clearTimeout(timer));
   }, [projectDir]);
   // An agent asks to see a screen (editor_screenshot, KUYRUK 153): switch there, then confirm once it is drawn.
   const handledShow = useRef<string>(undefined);
@@ -497,6 +630,8 @@ export function App() {
     setApprovals((prev) => prev.filter((r) => r.id !== request.id));
     void api.liveAnswerApproval(presenceDir, request.id, answer);
   };
+  // Changes only when a highlight or the agent state flips (20 s, 60 s), not on a clock of its own (Q303).
+  const now = useNow(live);
   const agentAt = live.agent ? Date.parse(live.agent.at) : 0;
   const recentlyChanged = new Set(live.entries.filter((e) => now - Date.parse(e.at) < 20000 && e.target).map((e) => e.target!));
   const agent = snapshot && live.agent ? {
@@ -541,16 +676,18 @@ export function App() {
     // Remounted per language so memoized views pick up the new strings.
     // and per UI mode, so every view drops or brings back what Simple mode hides (Q244).
     <div className="app" key={`${languageCode}:${preferences?.mode ?? "advanced"}`}>
-      <MenuBar cmd={cmd} projectName={snapshot?.project.mod.name ?? code?.name} engines={code ? [] : projectEngines} engineId={engineId} onEngineChange={setEngineId} />
+      <MenuBar cmd={cmd} projectName={snapshot?.project.mod.name ?? code?.name} engines={code ? [] : projectEngines} engineId={engineId} onEngineChange={chooseEngine} />
       {!preferences || typesLoaded !== languageCode ? null : code ? (
         <div className="body">
-          <Rail active={codeSection} sections={CODE_SECTIONS} onSelect={(s) => setCodeSection(s === "git" ? "git" : "code")} />
+          <Rail wide={railWide} onToggle={cmd.toggleRail} active={codeSection} sections={CODE_SECTIONS} onSelect={(s) => setCodeSection(s === "git" ? "git" : "code")} />
           <main className="content">
             <SectionName.Provider value={t(`section.${codeSection}`)}>
             {/* The editor stays mounted while the Git view is shown, so open tabs and unsaved edits survive. */}
             <div className={`codehost ${codeSection === "code" ? "" : "hidden"}`}>
-              <CodeWorkspace key={code.dir} project={code} theme={theme} building={building} running={running}
-                onBuild={() => cmd.build(false)} onRun={cmd.run} onStop={cmd.stop} onExport={cmd.exportJar} />
+              <Suspense fallback={<p className="hint">{t("lazy.code")}</p>}>
+                <CodeWorkspace key={code.dir} project={code} theme={theme} building={building} running={running}
+                  onBuild={() => cmd.build(false)} onRun={cmd.run} onStop={cmd.stop} onExport={cmd.exportJar} />
+              </Suspense>
             </div>
             {codeSection === "git" && <GitView dir={code.dir} onFilesChanged={() => undefined} />}
             </SectionName.Provider>
@@ -562,48 +699,50 @@ export function App() {
           tourOffer={preferences.level === "new" && !preferences.tour ? { onStart: cmd.startTour, onDecline: () => setPreferences({ ...preferences, tour: { status: "skipped" } }) } : undefined} />
       ) : (
         <div className="body">
-          <Rail active={section} onSelect={cmd.go} />
+          <Rail wide={railWide} onToggle={cmd.toggleRail} active={section} onSelect={cmd.go}
+            editors={(s) => (
+              <SectionEditors snapshot={snapshot} section={s} sectionName={t(`section.${s}`)} tabs={tabs} active={activeTab} wide={railWide}
+                closed={closedGroups} onToggleGroup={toggleGroup} onShow={showTab} onClose={closeTabs} onSaveClose={(key) => void saveAndClose(key)} onReveal={revealTab} />
+            )} />
           <main className={`content ${tabs.length ? "withtabs" : ""}`}>
-            {tabs.length > 0 && (
-              <EditorTabs snapshot={snapshot} sectionName={t(`section.${section}`)} tabs={tabs} active={activeTab} onShow={showTab}
-                onShowSection={() => cmd.go(section)} onClose={closeTabs} />
+            {/* An editor has the context bar (Q352); a section view's find bar carries its crumb and main action (Q357). */}
+            {activeTab && (
+              <ContextBar snapshot={snapshot} sectionName={t(`section.${section}`)} active={activeTab}
+                backName={backTo.length && !painting ? backName(snapshot, backTo.at(-1)!) : undefined}
+                onShowSection={() => cmd.go(section)} onBack={goBack} />
             )}
             {painting ? (
-              <TextureEditor key={painting} snapshot={snapshot} path={painting} onSaved={setSnapshot}
+              <TextureEditor key={painting} snapshot={snapshot} path={painting} onSaved={takeSnapshot}
                 onClose={() => (setPainting(undefined), setSection("resources"))} />
             ) : open && (element || openedElement.current === `${open.typeId}:${open.id}`) ? (
-              <ElementEditor key={`${open.typeId}:${open.id}`} snapshot={snapshot} target={open} onSaved={setSnapshot}
+              <ElementEditor key={`${open.typeId}:${open.id}`} snapshot={snapshot} target={open} onSaved={takeSnapshot}
                 coverage={engine?.coverage} engineName={engine?.name ?? ""} engine={engine}
-                backName={backTo.length ? backName(snapshot, backTo.at(-1)!) : undefined}
-                onClose={() => {
-                  const previous = backTo.at(-1);
-                  setBackTo(backTo.slice(0, -1));
-                  if (previous) setSelected(previous);
-                  setOpen(previous);
-                }}
+                onClose={goBack}
                 onOpen={(ref) => (setBackTo([...backTo, open!]), setSelected(ref), setOpen(ref))}
                 onDeleted={(name) => (setOpen(undefined), setNotice({ title: t("editor.deletedTitle"), lines: [t("editor.deletedClosed", { name })] }))}
                 agentFields={focus?.target === `${open.typeId}/${open.id}` ? focus.fields : undefined} onNewTask={setNewTask}
                 reveal={fieldReveal?.target === `${open.typeId}/${open.id}` ? fieldReveal : undefined} />
             ) : (
-              // Every section names itself at the left of its find bar (KUYRUK 122).
+              // Every section is named by the find bar's first crumb (KUYRUK 122, Q352 phase 7, Q357).
               <SectionName.Provider value={t(`section.${section}`)}>
+                <NamedByBar.Provider value={t(`section.${section}`)}>
                 {section === "elements" && (
-                  <Workspace newRequest={newRequest} onNewHandled={() => setNewRequest(false)} snapshot={snapshot} coverage={engine?.coverage} engineName={engine?.name ?? ""} engineId={engineId} selected={selected} usage={usage} onSelect={setSelected} onOpen={setOpen}
-                    onChanged={setSnapshot} onClearUsage={() => setUsage(undefined)} live={recentlyChanged} agentOn={focus?.target}
+                  <Workspace newRequest={newRequest} onNewHandled={() => setNewRequest(false)} reveal={revealElement} onRevealHandled={() => setRevealElement(undefined)} snapshot={snapshot} coverage={engine?.coverage} engineName={engine?.name ?? ""} engineId={engineId} selected={selected} usage={usage} onSelect={setSelected} onOpen={setOpen}
+                    onChanged={takeSnapshot} onClearUsage={() => setUsage(undefined)} live={recentlyChanged} agentOn={focus?.target}
                     onNewTask={setNewTask} />
                 )}
                 {section === "resources" && (
-                  <ResourcesView snapshot={snapshot} onChanged={setSnapshot} onCreate={cmd.createTexture} onEdit={cmd.editTexture}
+                  <ResourcesView snapshot={snapshot} onChanged={takeSnapshot} onCreate={cmd.createTexture} onEdit={cmd.editTexture}
                     tab={resourceTab} onTab={setResourceTab} onImport={cmd.importResources}
                     onSearchUsages={(path) => (setUsage(path), setSection("elements"))} />
                 )}
-                {section === "tags" && <TagsView key={externalRev} snapshot={snapshot} onSaved={setSnapshot} />}
-                {section === "variables" && <VariablesView key={externalRev} snapshot={snapshot} onSaved={setSnapshot} />}
-                {section === "localization" && <LocalizationView key={externalRev} snapshot={snapshot} engineId={engineId} onSaved={setSnapshot}
+                {section === "tags" && <TagsView snapshot={snapshot} onSaved={takeSnapshot} />}
+                {section === "variables" && <VariablesView snapshot={snapshot} onSaved={takeSnapshot} />}
+                {section === "localization" && <LocalizationView snapshot={snapshot} engineId={engineId} onSaved={takeSnapshot}
                   onOpenElement={(ref) => (setSelected(ref), setOpen(ref))} />}
-                {section === "git" && <GitView dir={snapshot.dir} onFilesChanged={() => void api.reloadProject(snapshot.dir).then(setSnapshot)} />}
-                {section === "settings" && <SettingsView key={externalRev} snapshot={snapshot} onSaved={setSnapshot} />}
+                {section === "git" && <GitView dir={snapshot.dir} onFilesChanged={() => void api.reloadProject(snapshot.dir).then(takeSnapshot)} />}
+                {section === "settings" && <SettingsView snapshot={snapshot} onSaved={takeSnapshot} />}
+                </NamedByBar.Provider>
               </SectionName.Provider>
             )}
           </main>
@@ -627,8 +766,8 @@ export function App() {
       )}
       {(snapshot || code) && panel && (
         <BottomPanel panel={panel} issues={[...(snapshot?.issues ?? []), ...unusedTranslations.shown]} ignoredIssues={[...(snapshot?.ignoredIssues ?? []), ...unusedTranslations.ignored]}
-          onProblemFix={snapshot && ((issue) => void api.removeUnusedTranslations(snapshot.dir, issue.path.replace(/^localization\./, ""), engineId || undefined).then(setSnapshot))}
-          onProblemAction={snapshot && ((action) => void api.updateProblems(snapshot.dir, action).then(setSnapshot))} console={!!snapshot}
+          onProblemFix={snapshot && ((issue) => void api.removeUnusedTranslations(snapshot.dir, issue.path.replace(/^localization\./, ""), engineId || undefined).then(takeSnapshot))}
+          onProblemAction={snapshot && ((action) => void api.updateProblems(snapshot.dir, action).then(takeSnapshot))} console={!!snapshot}
           scenariosDir={snapshot?.dir}
           agent={snapshot && { dir: snapshot.dir, live, now, onOpenTarget: openTarget, show: timelineShow, onConnect: () => setDialog("connectAgent"),
             ai: { chat: ai, preferencesRev: preferences?.ai, onPreferences: () => { setPrefsSection("ai"); setDialog("preferences"); }, focusRequest: aiFocus, draft: aiDraft } }}
@@ -651,8 +790,9 @@ export function App() {
       {dialog === "shortcuts" && <KeyboardShortcutsDialog onClose={() => setDialog(undefined)} />}
       {dialog === "updates" && <UpdateDialog check gameRunning={gameRunning(builds)} onClose={() => setDialog(undefined)} />}
       {dialog === "connectAgent" && <ConnectAgentDialog dir={snapshot?.dir ?? code?.dir} onClose={() => setDialog(undefined)} />}
-      {dialog === "reportBug" && <ReportBugDialog engineName={engine?.name ?? ""} buildLines={(Object.values(builds).findLast((b) => b.status === "failed") ?? builds[engineId])?.lines ?? []} onClose={() => setDialog(undefined)} />}
+      {dialog === "reportBug" && <ReportBugDialog engineName={engine?.name ?? ""} buildLines={getBuildLines(Object.entries(builds).findLast(([, b]) => b.status === "failed")?.[0] ?? engineId)} onClose={() => setDialog(undefined)} />}
       {dialog === "dataLists" && <DataListsDialog onClose={() => setDialog(undefined)} />}
+      {dialog === "importMcreator" && <ImportMcreatorDialog language={languageCode ?? "en"} onOpen={async (dir) => (setDialog(undefined), load(await api.openProject(dir)))} onClose={() => setDialog(undefined)} />}
       {dialog === "importZip" && <ImportZipDialog onImported={(opened) => (setDialog(undefined), load(opened))} onClose={() => setDialog(undefined)} />}
       {dialog === "gradleTask" && (
         <GradleTaskDialog engineName={engines.find((e) => e.id === engineId)?.name ?? engineId} onClose={() => setDialog(undefined)}
@@ -663,6 +803,7 @@ export function App() {
           onClose={() => setDialog(undefined)} onRun={(options) => (setDialog(undefined), startClient(options))} />
       )}
       {approvals[0] && <AgentRunDialog request={approvals[0]} more={approvals.length - 1} onAnswer={answerRun} />}
+      {capNote && <div className="capnote" role="status" data-testid="editor-cap-note">{t("ctx.capNote", { max: MAX_OPEN_EDITORS })}</div>}
       {notice && <NoticeDialog notice={notice} onClose={() => setNotice(undefined)} />}
       <StatusBar agent={agent} problems={snapshot?.issues.length ?? 0} builds={builds}
         engineName={code ? `JDK ${code.jdk}` : ""} onOpenPanel={(p) => (snapshot || code) && setPanel(p)}

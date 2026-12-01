@@ -20,9 +20,9 @@ await run(async (app) => {
   assert(await width(app, ".rail") <= 40, `slim rail: ${await width(app, ".rail")}`);
   assert(!(await app.eval<boolean>(`!!document.querySelector(".acol")`)), "no action column");
   assert((await labelWidth(app, ".rtab .rlabel")) <= 1, "rail names are hidden");
-  const buttons = await app.eval<string[]>(`[...document.querySelectorAll(".view .actions .abtn:not(.compact)")].map((b) => b.textContent)`);
-  // Q279: New in the bar, New folder and Unused in the path strip; Edit, Duplicate, Move and Delete selected only with a selection.
-  assert(buttons.length === 3 && !buttons.some((b) => /Rename|Usages|Move/.test(b)), `fewer buttons: ${buttons.join(", ")}`);
+  const buttons = await app.eval<string[]>(`[...document.querySelectorAll(".ctxbar .abtn:not(.compact), .view .findbar .abtn:not(.compact), .selbar .abtn")].filter((b) => !b.closest(".viewpop")).map((b) => b.textContent)`);
+  // Q352 phase 3: New in the context bar, View in the find bar (New folder and Unused moved into the popups); Edit, Duplicate, Move, Details and Delete only with a selection.
+  assert(buttons.length === 2 && !buttons.some((b) => /Rename|Usages|Move/.test(b)), `fewer buttons: ${buttons.join(", ")}`);
   assert(await app.eval<boolean>(`[...document.querySelectorAll(".rtab")].every((b) => b.title)`), "every tab has a tooltip");
   await app.shot(`${OUT}/slim.png`);
 

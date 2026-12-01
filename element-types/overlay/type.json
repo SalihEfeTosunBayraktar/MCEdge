@@ -41,6 +41,10 @@
                   "label": "Ingame"
                 },
                 {
+                  "value": "AboveEntity",
+                  "label": "Above players and entities"
+                },
+                {
                   "value": "MainMenu",
                   "label": "Main Menu"
                 },
@@ -554,6 +558,123 @@
                 }
               ],
               "mcreator": "overlayTarget"
+            },
+            {
+              "key": "worldTarget",
+              "type": "select",
+              "label": "Above",
+              "default": "Players",
+              "options": [
+                {
+                  "value": "Players",
+                  "label": "Players"
+                },
+                {
+                  "value": "Mobs",
+                  "label": "Mobs"
+                },
+                {
+                  "value": "Living",
+                  "label": "Players and mobs"
+                },
+                {
+                  "value": "Entity",
+                  "label": "One entity type"
+                }
+              ],
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
+            },
+            {
+              "key": "worldEntity",
+              "type": "entity",
+              "label": "Entity type",
+              "default": "",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "overlayTarget",
+                    "equals": "AboveEntity"
+                  },
+                  {
+                    "key": "worldTarget",
+                    "equals": "Entity"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "worldScale",
+              "type": "number",
+              "label": "Size",
+              "help": "1: a canvas pixel is as big as a name tag's pixel (0.025 blocks).",
+              "default": 0.5,
+              "min": 0.05,
+              "max": 8,
+              "step": 0.05,
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
+            },
+            {
+              "key": "worldOffset",
+              "type": "number",
+              "label": "Height (blocks over the head or name tag)",
+              "default": 0.1,
+              "min": -8,
+              "max": 16,
+              "step": 0.05,
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
+            },
+            {
+              "key": "worldOverBubble",
+              "type": "boolean",
+              "label": "Over a status bubble",
+              "help": "Moves up while the entity shows a status bubble.",
+              "default": true,
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
+            },
+            {
+              "key": "worldDistance",
+              "type": "number",
+              "label": "View distance (blocks)",
+              "default": 16,
+              "min": 1,
+              "max": 128,
+              "step": 1,
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
+            },
+            {
+              "key": "worldLookAt",
+              "type": "boolean",
+              "label": "Only the entity looked at",
+              "default": false,
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
+            },
+            {
+              "key": "worldShowSelf",
+              "type": "boolean",
+              "label": "Also above yourself (third person)",
+              "default": false,
+              "showIf": {
+                "key": "overlayTarget",
+                "equals": "AboveEntity"
+              }
             },
             {
               "key": "priority",

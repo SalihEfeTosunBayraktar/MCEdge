@@ -48,7 +48,7 @@ export function registerScenarioTools(server: McpServer, root: string, runs: Run
       description: "Run a JSON scenario on a dedicated server of the project and return each step's value (pass/fail where a step has `expect`). "
         + "The engine's project is generated with a test probe (dev builds only, never in export_jar), built, started, and stopped at the end. "
         + "Steps: player (fake player, `ticking` for its tick events), removePlayer, setblock, command, give (`hold`), setSlot, closeMenu, useBlock / useItem / useEntity "
-        + "(right-click as a fake player), call (a procedure by id, `args` by dependency name), set and read of project variables, read of block, blockdata, count, inventory, "
+        + "(right-click as a fake player), input (held movement keys and look), call (a procedure by id, `args` by dependency name), set and read of project variables, read of block, blockdata, count, inventory, "
         + "position, menu, slot and bubble, wait (ticks). Give the scenario inline or as a JSON `file` (absolute or project-relative). Fully described in docs/MCP.md.",
       inputSchema: {
         engine: engineArg,

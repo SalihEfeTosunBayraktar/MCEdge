@@ -17,4 +17,8 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm run build:app
-      - run: node src/cli.ts build examples/hello --no-gradle
+      # The Gradle-free checks; they also build examples/hello for every engine.
+      - run: npm run test:codegen
+        timeout-minutes: 90
+      - run: npm run test:smoke
+        timeout-minutes: 45

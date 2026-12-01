@@ -98,6 +98,17 @@ function withoutAudioContext<T>(make: () => T): T {
 }
 
 /**
+ * Q376: Blockly's inject() reuses the page's div.blocklyWidgetDiv but binds a new keydown listener on it each time, so
+ * every procedure opened left one more listener for the app's lifetime. A hidden widget div from an earlier workspace
+ * is removed first, so inject() makes a fresh one and the old div goes with its listener. A shown one (a field editor
+ * of another workspace is open) is kept.
+ */
+function dropIdleWidgetDiv(): void {
+  const div = document.querySelector<HTMLElement>("div.blocklyWidgetDiv");
+  if (div && div.style.display !== "block") div.remove();
+}
+
+/**
  * Blockly canvas editing a procedure IR. The program is loaded once; edits are converted back to IR after a
  * short pause and reported with onChange, and warnings are placed on the blocks they concern.
  */
@@ -126,6 +137,7 @@ export function ProcedureWorkspace({ initial, onChange, check, onReady, hidden, 
     });
     const variableList = () => ({ locals: variables, globals: choicesRef.current?.allGlobals() ?? [], labels: variableLabels() });
     const theme = () => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    dropIdleWidgetDiv();
     const workspace = withoutAudioContext(() => Blockly.inject(div, {
       toolbox: toolbox({ hidden, personal: personal(), variables: variableList() }),
       theme: workbenchTheme(theme()),

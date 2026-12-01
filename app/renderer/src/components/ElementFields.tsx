@@ -1,4 +1,7 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { fontNameOf, GAME_FONTS } from "../../../../src/resources/fontTypes.ts";
+import { useFontSource, useTextFont } from "../fonts/textFont.ts";
+import { PixelText } from "../gui/PixelText.tsx";
 import vanillaIds from "../../../../config/vanilla-ids.json" with { type: "json" };
 import {
   defaultValues,
@@ -13,9 +16,12 @@ import {
 } from "../../../../src/elements/model.ts";
 import { FACES, type FaceName } from "../../../../src/resources/blockModel.ts";
 import type { Coverage, Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
-import { ModelPreview } from "../models/ModelPreview.tsx";
+import { ModelPreview, StructurePreview } from "../models/Lazy3d.tsx";
+import type { Scale3 } from "../models/blockScale.ts";
+import { scaleApplies } from "../../../../src/elements/blockScale.ts";
 import { ModelTexturesInput } from "../models/ModelTextures.tsx";
-import { BlockFacesCube, faceSources } from "../models/BlockFaces.tsx";
+import { BlockFacesCube } from "../models/Lazy3d.tsx";
+import { faceSources } from "../models/faceSources.ts";
 import { useBlockbench } from "../models/Blockbench.tsx";
 import { ProcedurePicker } from "./ProcedurePicker.tsx";
 import { RegistryPicker } from "./RegistryPicker.tsx";
@@ -44,6 +50,8 @@ export interface FormContext {
   itemDisplay?: string;
   /** A block's model texture slot mapping (customModelTextures), which the model preview draws with. */
   modelTextures?: Record<string, string>;
+  /** A block's scale (Q297), which the model preview draws with and compares to one block. */
+  blockScale?: Scale3;
   /** Opens another element (a procedure a field names) in the editor. */
   openElement?: (typeId: string, id: string) => void;
   /** Creates an empty procedure with a free id made from `base` and returns its id (MCreator's "+" by a procedure field). */
@@ -70,9 +78,14 @@ export function FieldList({ fields, scope, ctx, prefix, coveragePrefix, onChange
   const shown = fields.filter((field) => visible(field.key));
   // A block's face textures sit together on one 3D cube (KUYRUK 187); a lone main texture (custom model) stays a row.
   const faces = shown.filter((field) => field.cubeFace);
+  // A block's scale (Q297): X, Y and Z sit in one row with the link toggle, which is the scaleLinked field.
+  const scales = SCALE_KEYS.map((key) => shown.find((field) => field.key === key));
+  const scaleRow = !prefix && scales.every(Boolean);
   return (
     <>
-      {shown.map((field) => faces.length > 1 && field.cubeFace ? (
+      {shown.map((field) => scaleRow && (SCALE_KEYS as readonly string[]).includes(field.key) ? (
+        field === scales[0] && <ScaleRow key="scale" fields={scales as FieldDef[]} values={scope.values} ctx={ctx} onChange={onChange} errors={ctx.issues} />
+      ) : scaleRow && field.key === "scaleLinked" ? null : faces.length > 1 && field.cubeFace ? (
         field === faces[0] && <CubeFacesRow key="cubefaces" fields={faces} values={scope.values} ctx={ctx} prefix={prefix} coveragePrefix={coveragePrefix} onChange={onChange} />
       ) : (
         <FieldRow key={field.key} field={field} value={scope.values[field.key]} onChange={onChange} ctx={ctx}
@@ -81,6 +94,51 @@ export function FieldList({ fields, scope, ctx, prefix, coveragePrefix, onChange
           scope={isNested(field) ? scope : undefined} visible={isNested(field) ? visible : undefined} />
       ))}
     </>
+  );
+}
+
+const SCALE_KEYS = ["scaleX", "scaleY", "scaleZ"] as const;
+
+/**
+ * The scale of a block as one row: X, Y and Z fields and a link toggle. While linked, a change of one axis sets all three
+ * to the value. The values are the block's scaleX, scaleY, scaleZ and scaleLinked fields (default linked). The toggle
+ * names its mode ("Linked" / "Separate"); a block whose model type the game does not scale says so under the row.
+ */
+function ScaleRow({ fields, values, ctx, onChange, errors }: {
+  fields: FieldDef[];
+  values: Values;
+  ctx: FormContext;
+  onChange: Change;
+  errors: Map<string, string[]>;
+}) {
+  const linked = values.scaleLinked !== false;
+  const problems = fields.flatMap((f) => errors.get(f.key) ?? []).join("; ");
+  const set = (index: number, value: number) => {
+    if (linked) fields.forEach((f) => onChange(f.key, value));
+    else onChange(fields[index].key, value);
+  };
+  return (
+    <div className="frow efrow scalerow" data-field="scaleX">
+      <label title={t("scale.row")}>{t("scale.row")}</label>
+      <div className="fctl">
+        <div className="scaleaxes" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {fields.map((field, i) => (
+            <label key={field.key} className="scaleaxis" data-field={field.key} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <span>{"XYZ"[i]}</span>
+              <NumberInput value={values[field.key] ?? field.default} integer={false} step={field.step} min={field.min} max={field.max} onChange={(v) => set(i, v)} />
+            </label>
+          ))}
+          <button type="button" className={`abtn scalelink${linked ? " on" : ""}`} aria-pressed={linked} data-testid="scale-link"
+            title={t(linked ? "scale.linked" : "scale.unlinked")} onClick={() => onChange("scaleLinked", !linked)}>
+            <Icon name={linked ? "link" : "unlink"} size={14} />{t(linked ? "scale.linkedLabel" : "scale.separateLabel")}
+          </button>
+        </div>
+        {!scaleApplies(values) && <p className="fhelp scalenote" data-testid="scale-note"><Icon name="warn" size={12} />{t("scale.cannot")}</p>}
+        {fields[0].help && <p className="fhelp">{fields[0].help}</p>}
+        {problems && <p className="ferr"><Icon name="warn" size={12} />{problems}</p>}
+      </div>
+      <GenBadge ctx={ctx} path="scaleX" />
+    </div>
   );
 }
 
@@ -153,7 +211,8 @@ function CubeFacesRow({ fields, values, ctx, prefix, coveragePrefix, onChange }:
       <label title={t("cubeFaces.title")}>{t("cubeFaces.title")}</label>
       <div className="fctl cubefaces">
         <div className="cubeside">
-          <BlockFacesCube dir={dir} files={textures} textures={drawn} active={active} names={names} onPick={pick} onHover={setHovered} />
+          <BlockFacesCube dir={dir} files={textures} textures={drawn} active={active} names={names} onPick={pick} onHover={setHovered}
+            scale={prefix ? undefined : ctx.blockScale} />
           {render3d && <p className="fhelp">{t("cubeFaces.help")}</p>}
         </div>
         <div className="cubefields">
@@ -243,6 +302,10 @@ function FieldControl(props: ControlProps) {
       return <input list="ref-sound" value={str} placeholder={t("field.refHint")} spellCheck={false} onChange={(e) => set(e.target.value.trim())} />;
     case "model":
       return <ModelInput value={str} set={set} ctx={ctx} />;
+    case "structure":
+      return <StructureInput value={str} set={set} ctx={ctx} />;
+    case "font":
+      return <FontInput value={str} set={set} ctx={ctx} />;
     case "procedure":
       return <ProcedureInput field={field} value={str} set={set} ctx={ctx} />;
     case "element":
@@ -252,12 +315,12 @@ function FieldControl(props: ControlProps) {
     case "vector":
       return <VectorInput value={value} set={set} />;
     case "recipe_grid":
-      return <RecipeGrid size={field.size ?? 3} value={Array.isArray(value) ? value.map(String) : []} set={set} ctx={ctx} />;
+      return <RecipeGrid size={field.size ?? 3} value={Array.isArray(value) ? value.map(String) : []} set={set} ctx={ctx} potionData={!!field.potionData} />;
     case "item":
     case "block":
     case "entity":
       return <RegistryPicker kind={field.type} value={str} onChange={set} snapshot={ctx.snapshot} minecraft={ctx.engine?.minecraft}
-        allowTags={!!field.allowTags} allowNone={!field.required || !str} />;
+        allowTags={!!field.allowTags} allowNone={!field.required || !str} potionData={!!field.potionData} />;
     case "list":
       return <ListInput {...props} />;
     case "map":
@@ -386,8 +449,48 @@ function ModelInput({ value, set, ctx }: { value: string; set: (v: unknown) => v
       {blockbench.note}
       {json && (
         <ModelPreview dir={ctx.snapshot.dir} modId={ctx.snapshot.project.mod.id} model={value} textures={ctx.snapshot.textures} itemDisplay={ctx.itemDisplay}
-          textureOverrides={ctx.modelTextures} />
+          textureOverrides={ctx.modelTextures} blockScale={ctx.blockScale} />
       )}
+    </>
+  );
+}
+
+/**
+ * Q359: the font of a text: the game's default, a game font, or a font of Resources > Fonts; a sample line shows the
+ * chosen one. A font that is gone stays listed as missing until another is picked (the game draws the default).
+ */
+function FontInput({ value, set, ctx }: { value: string; set: (v: unknown) => void; ctx: FormContext }) {
+  const names = ctx.snapshot.fonts.map(fontNameOf);
+  const known = !value || names.includes(value) || (GAME_FONTS as readonly string[]).includes(value);
+  const font = useTextFont(useFontSource(ctx.snapshot, ctx.engine?.minecraft), value);
+  return (
+    <>
+      <select className="fontpick" value={value} onChange={(e) => set(e.target.value)}>
+        <option value="">{t("font.default")}</option>
+        {!known && <option value={value}>{t("font.missing", { font: value })}</option>}
+        <optgroup label={t("font.gameFonts")}>
+          {GAME_FONTS.map((id) => <option key={id} value={id}>{t("font.game.alt")}</option>)}
+        </optgroup>
+        {names.length > 0 && (
+          <optgroup label={t("font.projectFonts")}>
+            {names.map((n) => <option key={n} value={n}>{n}</option>)}
+          </optgroup>
+        )}
+      </select>
+      {font && <span className="fontsample" style={{ paddingTop: 4 + font.above * 2, paddingBottom: 4 + font.below * 2 }}><PixelText text={t("font.sampleText")} color="#ffffff" zoom={2} font={font} shadow /></span>}
+    </>
+  );
+}
+
+/** Q318: a structure template id ("<modid>:<name>" or "<name>") with the 3D preview of the project's template it names. */
+function StructureInput({ value, set, ctx }: { value: string; set: (v: unknown) => void; ctx: FormContext }) {
+  const { dir, project, structures } = ctx.snapshot;
+  const [ns, ...rest] = value.includes(":") ? value.split(":") : ["", value];
+  const file = (!ns || ns === project.mod.id) && rest.join(":") ? `structures/${rest.join(":")}.nbt` : "";
+  return (
+    <>
+      <input list="ref-structure" value={value} placeholder={t("field.refHint")} spellCheck={false} onChange={(e) => set(e.target.value.trim())} />
+      {file && structures.includes(file) && <StructurePreview dir={dir} path={file} height={220} />}
     </>
   );
 }
@@ -476,12 +579,12 @@ function VectorInput({ value, set }: { value: unknown; set: (v: unknown) => void
 }
 
 /** Crafting grid of inventory slots; each slot opens the item picker (tags allowed, None empties it). */
-function RecipeGrid({ size, value, set, ctx }: { size: number; value: string[]; set: (v: unknown) => void; ctx: FormContext }) {
+function RecipeGrid({ size, value, set, ctx, potionData }: { size: number; value: string[]; set: (v: unknown) => void; ctx: FormContext; potionData: boolean }) {
   const slots = Array.from({ length: size * size }, (_, i) => value[i] ?? "");
   return (
     <div className="recipe-grid" style={{ gridTemplateColumns: `repeat(${size}, 44px)` }}>
       {slots.map((slot, i) => (
-        <RegistryPicker key={i} kind="item" variant="slot" label={t("recipe.slot", { n: i + 1 })} value={slot} allowTags snapshot={ctx.snapshot}
+        <RegistryPicker key={i} kind="item" variant="slot" label={t("recipe.slot", { n: i + 1 })} value={slot} allowTags potionData={potionData} snapshot={ctx.snapshot}
           minecraft={ctx.engine?.minecraft} onChange={(next) => set(slots.map((s, j) => (j === i ? next : s)))} />
       ))}
     </div>
@@ -552,6 +655,27 @@ function ListInput({ field, value, set, ctx, path, coveragePath, scope, visible 
   );
 }
 
+/**
+ * Keyboard of a selectable row (Q338): Delete / Backspace on the focused row removes it and focus moves to a neighbour;
+ * Up / Down move to the previous / next row. Keys typed inside the row's inputs are left to them.
+ */
+export function rowKeys(remove: () => void) {
+  return (e: KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const row = e.currentTarget;
+    const sibling = (dir: "previousElementSibling" | "nextElementSibling") => row[dir] as HTMLElement | null;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      sibling(e.key === "ArrowDown" ? "nextElementSibling" : "previousElementSibling")?.focus();
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      const next = sibling("nextElementSibling") ?? sibling("previousElementSibling");
+      remove();
+      next?.focus();
+    }
+  };
+}
+
 /** Key/value entries: one row per key with its value control; a new key is typed next to Add. */
 function MapInput({ field, value, set, ctx, path }: ControlProps) {
   const entries = Object.entries((value && typeof value === "object" ? value : {}) as Values);
@@ -582,7 +706,9 @@ function MapInput({ field, value, set, ctx, path }: ControlProps) {
       ) : (
         <div className="maprows">
           {entries.map(([key, entry]) => (
-            <div key={key} className={`maprow ${key === selected ? "sel" : ""}`} onClick={() => setSelected(key)}>
+            <div key={key} className={`maprow ${key === selected ? "sel" : ""}`} tabIndex={0} role="group" aria-label={t("map.row", { name: key })}
+              onClick={() => setSelected(key)} onFocus={() => setSelected(key)}
+              onKeyDown={rowKeys(() => (set(Object.fromEntries(entries.filter(([k]) => k !== key))), setSelected(undefined)))}>
               <code className="mapk" title={key}>{key}</code>
               <div className="mapv">
                 <FieldControl field={valueField} value={entry} set={(v) => set({ ...object, [key]: v })} ctx={ctx} path={`${path}.${key}`} coveragePath="" />
@@ -611,9 +737,9 @@ export const RefDatalists = memo(function RefDatalists({ snapshot }: { snapshot:
   const lists = useMemo(() => {
     const fileBase = (path: string) => path.slice(path.lastIndexOf("/") + 1, path.lastIndexOf("."));
     const vanilla = vanillaIds as unknown as Record<string, string[]>;
-    const kinds: readonly string[] = [...REGISTRY_FIELD_TYPES, "sound", "tag", "gui", "advancement", "fluid", "bubble_element", "radial_menu_element"];
+    const kinds: readonly string[] = [...REGISTRY_FIELD_TYPES, "sound", "tag", "gui", "advancement", "fluid", "bubble_element", "hologram_element", "toast_element", "radial_menu_element"];
     // Block programs also complete GUI and advancement ids, which only this mod's elements provide.
-    const own: Record<string, string[]> = { gui: ["gui"], advancement: ["advancement"], fluid: ["fluid"], bubble_element: ["bubble"], radial_menu_element: ["radial_menu"] };
+    const own: Record<string, string[]> = { gui: ["gui"], advancement: ["advancement"], fluid: ["fluid"], bubble_element: ["bubble"], hologram_element: ["hologram"], toast_element: ["toast"], radial_menu_element: ["radial_menu"] };
     const lists = kinds.map((kind) => {
       const providers = kind in REGISTRY_PROVIDERS ? REGISTRY_PROVIDERS[kind as RegistryKind] : own[kind] ?? [];
       const mod = elementsOf(snapshot, providers).map(({ typeId, element }) => ({ value: element.id, label: elementName(typeId, element) }));

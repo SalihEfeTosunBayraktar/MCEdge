@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientRunOptions, Opened } from "../../../shared/api.ts";
+import type { McreatorImport } from "../../../../src/import/mcreator.ts";
 import { isPlayerName, nextPlayer } from "../../../../src/build/players.ts";
 import { api } from "../api.ts";
+import { elementTypes } from "../types.ts";
 import vanillaIds from "../../../../config/vanilla-ids.json" with { type: "json" };
 import { t, type StringKey } from "../strings.ts";
 import { Icon } from "./Icon.tsx";
 import { FormGroup, FormRow, useDialogFocus } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
 
 /** Kinds of config/vanilla-ids.json, in the order the data lists show them. */
 const KINDS = Object.keys(vanillaIds).filter((k) => !k.startsWith("$")) as string[];
@@ -128,6 +131,75 @@ export function RunClientDialog({ engineName, players, serverRunning, onRun, onC
 }
 
 /**
+ * File > Import MCreator workspace (Q313): the .mcreator file and the folder the new project goes in; afterwards what
+ * came over and what was left out, and the new project to open.
+ */
+export function ImportMcreatorDialog({ language, onOpen, onClose }: { language: string; onOpen: (dir: string) => void; onClose: () => void }) {
+  const box = useRef<HTMLFormElement>(null);
+  useDialogFocus(box);
+  const [file, setFile] = useState("");
+  const [parent, setParent] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<McreatorImport>();
+  useEffect(() => void api.newProjectFolder().then(setParent), []);
+  const ok = !busy && file.trim() !== "" && parent.trim() !== "";
+  const run = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setDone(await api.importMcreator(file.trim(), parent.trim(), language));
+    } catch (e) {
+      setError(reason(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="backdrop" onMouseDown={() => !busy && onClose()}>
+      <form ref={box} className="dialog" data-testid="import-mcreator" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
+        onSubmit={(e) => (e.preventDefault(), done ? onOpen(done.dir) : ok && void run())}>
+        <div className="ptitle">{t("mcreator.title")}</div>
+        {done ? (
+          <div className="mcreator-report" data-testid="mcreator-report">
+            <FormGroup title={t("mcreator.imported")}>
+              <p>{Object.entries(done.imported).map(([type, count]) => `${elementTypes().find((e) => e.id === type)?.name ?? type}: ${count}`).concat(`${t("mcreator.textures")}: ${done.textures}`).join(", ")}</p>
+            </FormGroup>
+            <FormGroup title={t("mcreator.leftOut")}>
+              {done.leftOut.length === 0 && <p>{t("mcreator.nothing")}</p>}
+              <ul>{done.leftOut.map((l, i) => <li key={i}><b>{l.element}</b> ({l.type}): {l.what.join("; ")}</li>)}</ul>
+              <p className="hint">{t("mcreator.reportFile", { file: done.report })}</p>
+            </FormGroup>
+          </div>
+        ) : (
+          <FormGroup title={t("mcreator.group")}>
+            <FormRow label={t("mcreator.file")}>
+              <div className="fpair">
+                <input name="file" value={file} spellCheck={false} onChange={(e) => setFile(e.target.value)} />
+                <button type="button" className="abtn" onClick={async () => { const f = await api.pickMcreator(); if (f) setFile(f); }}><Icon name="folder" /><span>{t("export.browse")}</span></button>
+              </div>
+            </FormRow>
+            <FormRow label={t("newProject.folder")}>
+              <div className="fpair">
+                <input name="parent" value={parent} spellCheck={false} onChange={(e) => setParent(e.target.value)} />
+                <button type="button" className="abtn" onClick={async () => { const f = await api.pickFolder(parent); if (f) setParent(f); }}><Icon name="folder" /><span>{t("export.browse")}</span></button>
+              </div>
+            </FormRow>
+            <p className="hint">{t("mcreator.hint")}</p>
+          </FormGroup>
+        )}
+        {error && <p className="error-text" data-testid="import-mcreator-error">{error}</p>}
+        <div className="dlg-buttons">
+          {done
+            ? <button type="submit" className="abtn primary"><Icon name="folder" /><span>{t("mcreator.open")}</span></button>
+            : <button type="submit" className="abtn primary" disabled={!ok}><Icon name="import" /><span>{t("mcreator.import")}</span></button>}
+          <button type="button" className="abtn" disabled={busy} onClick={onClose}><span>{t("dialog.cancel")}</span></button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/**
  * File > Import project from ZIP (KUYRUK 135): a workspace export (File > Export workspace) and the folder it goes in;
  * Import extracts it into a new folder named like the project and opens it.
  */
@@ -145,7 +217,7 @@ export function ImportZipDialog({ onImported, onClose }: { onImported: (opened: 
     try {
       onImported(await api.importProjectZip(zip.trim(), parent.trim()));
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setError(reason(e));
       setBusy(false);
     }
   };

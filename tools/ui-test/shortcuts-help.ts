@@ -8,7 +8,7 @@
  */
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, REPO, run, type App, evidence, expandFolders } from "./cdp.ts";
 
 const theme = (process.argv[2] ?? "dark") as "dark" | "light";
 const lang = process.argv[3] ?? "en";
@@ -89,7 +89,7 @@ await run(async (app) => {
   await app.eval(`document.activeElement?.blur()`);
   await app.key("n", CTRL);
   await app.waitFor(`document.querySelector(".addpop")`);
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.waitFor(`!document.querySelector(".addpop")`);
 
   // 4. Ctrl+F focuses the section's search.
@@ -114,6 +114,8 @@ await run(async (app) => {
   await app.waitFor(`!document.querySelector(".edhead")`);
   // Texture editor.
   await app.eval(`document.querySelectorAll(".rail .rtab")[1].click()`);
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell:not(.draft)")`);
   await app.click(".texcell:not(.draft)", undefined, { double: true });
   await app.waitFor(`document.querySelector(".ptools")`, 10000);

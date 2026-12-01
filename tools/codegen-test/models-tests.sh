@@ -40,6 +40,8 @@ for e in $E; do
   case $e in *26.3) echo '{"pack":{"description":"model test","min_format":121,"max_format":121}}' > $P/pack.mcmeta;;
     *) echo '{"pack":{"description":"model test","pack_format":71}}' > $P/pack.mcmeta;; esac
   {
+    # A fixed time: the test project opens a GUI every 200 ticks of the day, which would cover the scene.
+    echo 'time set noon'
     echo 'tp @a 8.0 100 4.0 0 12'
     i=0
     for item in ruby_scepter ruby_lamp ruby_gem_block ruby_statue ruby_idol ruby_buckler ruby_charm crown_armor_helmet crown_armor_boots; do

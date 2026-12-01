@@ -1,5 +1,8 @@
 // Codegen test project spec: element id -> overrides on the type defaults.
 import commonTags from "../../config/common-tags.json" with { type: "json" };
+import { GLOBAL_TRIGGERS_BY_ID } from "../../src/procedures/triggers.ts";
+import { typeRegistry } from "../../src/elements/registry.ts";
+import { typeFields } from "../../src/elements/model.ts";
 const T = "textures/ruby.png";
 /** Tags the tag probe resolves: the common-tags table (Forge names and their modern tags) and the Forge tags ETR's trade boxes use. */
 export const PROBE_TAGS = [...new Set([...Object.keys(commonTags.vanilla), ...Object.keys(commonTags.modern), ...Object.values(commonTags.modern),
@@ -62,8 +65,90 @@ const slice = (id: string, values: Record<string, unknown>) => ({ id, label: "",
 /** Q203: the slot id onSlotChanged gets, and the change count it keeps in the block's data. */
 const slotDep = { block: "dep_number", fields: { dep: "slot" } };
 const changes = { block: "block_data_number", inputs: { x: dx, y: dy, z: dz, key: "changes" } };
+/**
+ * Q300: one procedure per global trigger added in Q300 (and the six Fabric gained), logging "[trigger] <id>" with every
+ * dependency the trigger provides, and a cancel that never runs, so each listener and its cancel path is generated.
+ */
+export const Q300_TRIGGERS = ["block_multiplace", "bonemeal_used", "bucket_filled", "command_executed", "crop_attempts_growth", "entity_blocks",
+  "entity_change_equipment", "entity_dropxp", "entity_grief", "entity_item_pickup", "entity_pickupxp", "entity_pre_hurt", "entity_sets_attack_target",
+  "entity_spawns", "entity_struck_by_lightning", "entity_switch_hand", "entity_tamed", "entity_ticks", "entity_travels_to_dimension", "entity_uses_totem",
+  "explosion_occurs", "farmland_trampled", "gem_dropped", "gem_expired", "item_destroyed", "minecraft_world_loaded", "minecraft_world_unloaded",
+  "mod_clientload", "player_completes_advancement", "player_critical_hit", "player_fishes_item", "player_in_bed", "player_left_click_air",
+  "player_right_click_empty_hand", "player_useitem_finish", "player_useitem_start", "player_useitem_stop", "player_wakes_up", "player_xp_change",
+  "sapling_glow", "village_siege", "player_xp_level_change", "item_crafted", "item_smelted", "entity_falls", "entity_jumps", "entity_healed"];
+const DEP_TEXT: Record<string, (dep: string) => unknown> = {
+  number: (dep: string) => ({ block: "text_from_number", inputs: { value: { block: "dep_number", fields: { dep } } } }),
+  entity: (dep: string) => ({ block: "entity_type_id", inputs: { entity: { block: "dep_entity", fields: { dep } } } }),
+  itemstack: (dep: string) => ({ block: "text_from_itemstack", inputs: { itemstack: { block: "dep_itemstack", fields: { dep } } } }),
+  blockstate: (dep: string) => ({ block: "block_state_id", inputs: { blockstate: { block: "dep_blockstate", fields: { dep } } } }),
+  damagesource: (dep: string) => ({ block: "entity_type_id", inputs: { entity: { block: "damage_source_entity", fields: { which: "attacker" }, inputs: { damagesource: { block: "dep_damagesource", fields: { dep } } } } } }),
+  text: (dep: string) => ({ block: "dep_text", fields: { dep } }),
+  world: () => ({ block: "world_dimension_id" }),
+};
+const DEP_TYPE: Record<string, string> = { x: "number", y: "number", z: "number", amount: "number", distance: "number", time: "number", entity: "entity", sourceentity: "entity",
+  immediatesourceentity: "entity", itemstack: "itemstack", blockstate: "blockstate", damagesource: "damagesource", command: "text", world: "world" };
+/** The trigger probe program: deps are the trigger's (src/procedures/triggers.ts), in its order. */
+export function triggerProbe(id: string, deps: readonly string[]): Record<string, unknown> {
+  const text = deps.reduce<unknown>((a, dep) => ({ block: "text_join", inputs: { a, b: { block: "text_join", inputs: { a: ` ${dep}=`, b: DEP_TEXT[DEP_TYPE[dep]](dep) } } } }), `[trigger] ${id}`);
+  return { title: `Trigger probe ${id}`, returnType: "none", globalTrigger: id, program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+    { block: "start" },
+    { block: "log", inputs: { text } },
+    { block: "if", inputs: { cond: { block: "logic_compare", fields: { op: "GT" }, inputs: { a: 1, b: 2 } }, then: [{ block: "cancel_event" }] } },
+  ] }] } };
+}
+
+/**
+ * Q301: element hook fields the test project sets, element id -> field keys. Each field gets its own probe procedure
+ * (hookProbeId) logging "[hook] <element>.<field>" with the field's dependencies, returning true or a number when the
+ * field wants one. Hooks that can fire without a player are driven by tools/codegen-test/hooks-runtime.sh.
+ */
+export const Q301_HOOKS: Record<string, Record<string, string[]>> = {
+  item: {
+    hook_item: ["onItemInUseTick", "onItemInInventoryTick", "onEntitySwing", "onDroppedByPlayer", "everyTickWhileUsing", "onItemEntityDestroyed"],
+    hook_bow: ["rangedUseCondition", "onRangedItemUsed", "onStoppedUsing"],
+    hook_blaster: ["onRangedItemUsed"],
+    hook_bag: ["openGUIOnRightClickProcedure"],
+  },
+  tool: {
+    hook_pickaxe: ["additionalDropCondition", "onItemInUseTick", "onEntitySwing", "onDroppedByPlayer", "onItemEntityDestroyed"],
+    hook_multitool: ["additionalDropCondition"],
+  },
+  armor: {
+    hook_armor: ["Helmet", "Body", "Leggings", "Boots"].flatMap((p) => [`on${p}Tick`, `${p[0].toLowerCase()}${p.slice(1)}GlowConditionProcedure`, `${p[0].toLowerCase()}${p.slice(1)}PiglinNeutralProcedure`]),
+  },
+  block: {
+    hook_block: ["luminanceProcedure", "onRedstoneOn", "onRedstoneOff", "onNeighbourBlockChanges", "placingCondition", "emittedRedstonePowerProcedure", "additionalHarvestCondition",
+      "isBonemealTargetCondition", "bonemealSuccessCondition", "onBonemealSuccess"],
+    hook_redstone_block: ["onRedstoneOn", "onRedstoneOff"],
+    hook_chest: ["inventoryAutomationTakeCondition", "inventoryAutomationPlaceCondition"],
+  },
+  potion_effect: {
+    hook_effect: ["onMobHurt", "onMobRemoved", "onExpired"],
+  },
+};
+export const hookProbeId = (element: string, field: string) => `hook_${element}_${field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)}`;
+const HOOK_DEP_TYPE: Record<string, string> = { ...DEP_TYPE, slot: "number" };
+/** The probe program of a hook field: its log line, then the value the field needs (true for logic, 7 for numbers). */
+function hookProbe(typeId: string, element: string, key: string): Record<string, unknown> {
+  const field = typeFields(typeRegistry().byId.get(typeId)!).find((f) => f.key === key)!;
+  const deps = (field.dependencies ?? []).filter((d) => HOOK_DEP_TYPE[d]);
+  const text = deps.reduce<unknown>((a, dep) => ({ block: "text_join", inputs: { a, b: { block: "text_join", inputs: { a: ` ${dep}=`, b: DEP_TEXT[HOOK_DEP_TYPE[dep]](dep) } } } }), `[hook] ${element}.${key}`);
+  const returns = field.returns === "logic" ? "logic" : field.returns === "number" ? "number" : "none";
+  const value = returns === "logic" ? [{ block: "return_logic", inputs: { value: { block: "logic_compare", fields: { op: "LT" }, inputs: { a: 1, b: 2 } } } }]
+    : returns === "number" ? [{ block: "return_number", inputs: { value: 7 } }] : [];
+  return { title: `Hook probe ${element} ${key}`, returnType: returns, program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "log", inputs: { text } }, ...value] }] } };
+}
+const hookProbes = Object.fromEntries(Object.entries(Q301_HOOKS).flatMap(([typeId, elements]) =>
+  Object.entries(elements).flatMap(([element, keys]) => keys.map((key) => [hookProbeId(element, key), hookProbe(typeId, element, key)]))));
+/** The hook fields of an element, each naming its probe. */
+const hooksOf = (typeId: string, element: string) => Object.fromEntries(Q301_HOOKS[typeId][element].map((key) => [key, hookProbeId(element, key)]));
+
+const SKYBOX = { enableCustomSkyboxTextures: true, ...Object.fromEntries(["Up", "Down", "North", "South", "West", "East"].map((face) => [`skyboxTexture${face}`, `textures/sky_${face.toLowerCase()}.png`])) };
+
 export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
   procedure: {
+    ...hookProbes,
+    ...Object.fromEntries(Q300_TRIGGERS.map((id) => [`trigger_${id}`, triggerProbe(id, GLOBAL_TRIGGERS_BY_ID.get(id)!.deps)])),
     // KUYRUK #38: the place trigger on every engine; a dispenser places through BlockItem without a player.
     place_probe: { title: "Place probe", returnType: "none", globalTrigger: "block_place", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
@@ -76,16 +161,16 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     stackcmp_probe: { title: "Stack compare probe", returnType: "none", globalTrigger: "player_use_hoe", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
       { block: "if", inputs: { cond: { block: "compare_itemstacks_full", inputs: { a: { block: "dep_itemstack", fields: { dep: "itemstack" } }, b: { block: "item_empty" } } }, then: [{ block: "log", inputs: { text: "[probe] stack equal" } }] } },
     ] }] } },
-    // Q261: entity_navigate_to / entity_navigation_done. Once per server tick the nearest entity around 0 100 0 (the pig the
-    // runtime script summons) is walked to 10.5 100 0.5; logs "[nav] go", "[nav] walking" (navigation busy) and "[nav] arrived".
+    // Q261: entity_navigate_to / entity_navigation_done. Once per server tick the nearest entity around 0 180 -40 (the pig the
+    // runtime script summons, above the land and away from the mobs of the other probes) is walked to 10.5 180 -39.5; logs "[nav] go", "[nav] walking" (navigation busy) and "[nav] arrived".
     nav_probe: { title: "Navigation probe", returnType: "none", globalTrigger: "server_ticks", program: { format: 1, variables: [{ name: "mob", type: "entity" }], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
-      { block: "local_entity_set", fields: { var: "mob" }, inputs: { value: { block: "world_nearest_entity", inputs: { x: 0.5, y: 100, z: 0.5, range: 40 } } } },
+      { block: "local_entity_set", fields: { var: "mob" }, inputs: { value: { block: "world_nearest_entity", inputs: { x: 0.5, y: 180, z: -39.5, range: 40 } } } },
       { block: "if", inputs: { cond: { block: "entity_exists", inputs: { entity: { block: "local_entity_get", fields: { var: "mob" } } } }, then: [
         { block: "if_else", inputs: { cond: { block: "entity_navigation_done", inputs: { entity: { block: "local_entity_get", fields: { var: "mob" } } } },
-          then: [{ block: "if_else", inputs: { cond: { block: "logic_compare", fields: { op: "GT" }, inputs: { a: { block: "entity_distance_to", inputs: { entity: { block: "local_entity_get", fields: { var: "mob" } }, x: 10.5, y: 100, z: 0.5 } }, b: 1.5 } },
+          then: [{ block: "if_else", inputs: { cond: { block: "logic_compare", fields: { op: "GT" }, inputs: { a: { block: "entity_distance_to", inputs: { entity: { block: "local_entity_get", fields: { var: "mob" } }, x: 10.5, y: 180, z: -39.5 } }, b: 1.5 } },
             then: [
-              { block: "entity_navigate_to", inputs: { entity: { block: "local_entity_get", fields: { var: "mob" } }, x: 10.5, y: 100, z: 0.5, speed: 1 } },
+              { block: "entity_navigate_to", inputs: { entity: { block: "local_entity_get", fields: { var: "mob" } }, x: 10.5, y: 180, z: -39.5, speed: 1 } },
               { block: "log", inputs: { text: "[nav] go" } },
             ],
             else: [{ block: "if", inputs: { cond: { block: "logic_compare", fields: { op: "EQ" }, inputs: { a: { block: "math_arithmetic", fields: { op: "MODULO" }, inputs: { a: { block: "world_time" }, b: 20 } }, b: 0 } }, then: [{ block: "log", inputs: { text: "[nav] arrived" } }] } }] } }],
@@ -164,8 +249,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       { block: "if", inputs: { cond: { block: "logic_operation", fields: { op: "AND" }, inputs: { a: { block: "block_at_is", fields: { block: "minecraft:gold_block" }, inputs: { x: 15, y: 99, z: 15 } }, b: { block: "logic_compare", fields: { op: "EQ" }, inputs: { a: { block: "math_arithmetic", fields: { op: "MODULO" }, inputs: { a: { block: "world_time" }, b: 40 } }, b: 0 } } } }, then: [
         ...structureProbe("house", "probe_house", [0, 100, 0], 8, true),
         ...structureProbe("igloo", "minecraft:igloo/top", [4, 100, 0], 3, false),
-        { block: "log", inputs: { text: joinAll("[struct] misc missing ", fromNumber(sCount("nothing_here")), " range [", { block: "structure_block_id", fields: { air: false }, inputs: { structure: "probe_house", index: 99 } }, "] air0 ",
-          { block: "structure_block_id", fields: { air: true }, inputs: { structure: "probe_house", index: 1 } }) } },
+        { block: "log", inputs: { text: joinAll("[struct] misc missing ", fromNumber(sCount("nothing_here")), " range [", { block: "structure_block_id", fields: { air: false }, inputs: { structure: "wavethree:probe_house", index: 99 } }, "] air0 ",
+          { block: "structure_block_id", fields: { air: true }, inputs: { structure: "wavethree:probe_house", index: 1 } }) } },
       ] } },
     ] }] } },
     // KUYRUK 49: a message the client translates (key and arguments in the component); compile coverage on every engine.
@@ -374,6 +459,23 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       { block: "bubble_show", fields: { bubble: "" }, inputs: { entity: dep, caption: "", duration: 40 } },
       { block: "player_bubble_clear", inputs: { entity: dep } },
     ] }] } },
+    // Q288: the hologram blocks; the runtime probe (hologramprobe/) runs them with a fake player and reads the store.
+    hologram_blocks: { title: "Hologram blocks", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "hologram_place", fields: { hologram: "shop_sign" }, inputs: { name: "shop", x: 2, y: 100, z: 3, duration: 0 } },
+      { block: "hologram_attach", fields: { hologram: "name_tag" }, inputs: { name: "", entity: dep, duration: -1 } },
+      { block: "hologram_set_line", inputs: { name: "shop", line: 4, text: "Closed" } },
+    ] }] } },
+    hologram_clear: { title: "Hologram clear", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "hologram_remove", inputs: { name: "shop" } },
+    ] }] } },
+    // Q289: the toast blocks; the runtime probe (toastprobe/) runs them with a fake player.
+    toast_blocks: { title: "Toast blocks", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "toast_show", fields: { toast: "quest_done" }, inputs: { entity: dep, title: "", text: "3 rubies" } },
+      { block: "toast_show_all", fields: { toast: "server_news" }, inputs: { title: "Restart", text: "" } },
+    ] }] } },
     session_label: { title: "Session label", returnType: "string", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
       { block: "return_text", inputs: { value: { block: "text_join", inputs: { a: { block: "session_data_text", inputs: { session: sessionOf, key: "note" } },
@@ -459,7 +561,7 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ruby_sapling: { name: "Ruby Sapling", plantType: "sapling", texture: T, trees1: "minecraft:oak", trees2: "minecraft:fancy_oak", secondaryTreeChance: 0.2, customBoundingBox: true, boundingBoxes: [{ minX: 2, minY: 0, minZ: 2, maxX: 14, maxY: 12, maxZ: 14, subtract: false }] },
   },
   fluid: {
-    ruby_water: { name: "Ruby Water", textureStill: "textures/ruby_block.png", textureFlowing: "textures/ruby_block.png", textureRenderOverlay: "textures/ruby.png", tintType: "Water", hasFog: true, fogColor: "#AA2233", fogEndDistance: 12, canMultiply: true, spawnParticles: true, dripParticle: "minecraft:dripping_water", luminance: 4, lightOpacity: 2, bucketName: "Bucket of Ruby Water", specialInformation: "Shiny", specialInformationProcedure: "ruby_tooltip", creativeTabs: ["MISC"], onEntityCollides: "entity_log", onTickUpdate: "plain_log", tickRate: 40, flowCondition: "always", beforeReplacingBlock: "plain_log", flammability: 5 },
+    ruby_water: { name: "Ruby Water", density: 1200, textureStill: "textures/ruby_block.png", textureFlowing: "textures/ruby_block.png", textureRenderOverlay: "textures/ruby.png", tintType: "Water", hasFog: true, fogColor: "#AA2233", fogEndDistance: 12, canMultiply: true, spawnParticles: true, dripParticle: "minecraft:dripping_water", luminance: 4, lightOpacity: 2, bucketName: "Bucket of Ruby Water", specialInformation: "Shiny", specialInformationProcedure: "ruby_tooltip", creativeTabs: ["MISC"], onEntityCollides: "entity_log", onTickUpdate: "plain_log", tickRate: 40, flowCondition: "always", beforeReplacingBlock: "plain_log", flammability: 5 },
     ember: { name: "Ember", type: "LAVA", textureStill: "textures/ruby.png", textureFlowing: "textures/ruby.png", tintType: "No tint", generateBucket: true, bucketName: "Ember Bucket", emptySound: "minecraft:block.lava.extinguish", luminosity: 15, luminance: 15, ignitedByLava: true, colorOnMap: "RED", emissiveRendering: true, rarity: "RARE" },
   },
   special_entity: {
@@ -500,6 +602,23 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     same_hover_gui: {
       title: "Same Hover", type: 0, width: 176, height: 166,
       components: [{ kind: "image_button", x: 10, y: 10, width: 16, height: 16, image: "textures/two_state.png", hoverImage: "textures/two_state.png", procedure: "plain_log" }],
+    },
+    // Q346: buttons over slots, under their items (default) or above them; an image with z 1 still goes over an
+    // above button; an invisible button stays a plain renderable. Opened with items by slotlayershot/.
+    slot_layer_gui: {
+      title: "Slot Layer", type: 0, width: 176, height: 166,
+      components: [
+        { kind: "slot", x: 20, y: 20, id: 0 },
+        { kind: "slot", x: 60, y: 20, id: 1 },
+        { kind: "slot", x: 100, y: 20, id: 2 },
+        { kind: "slot", x: 140, y: 20, id: 3 },
+        { kind: "button", name: "under", x: 14, y: 26, width: 30, height: 12, text: "Under", procedure: "plain_log" },
+        { kind: "button", name: "over", x: 54, y: 26, width: 30, height: 12, text: "Over", procedure: "plain_log", slotLayer: "above" },
+        { kind: "image_button", x: 104, y: 24, width: 16, height: 16, image: T, hoverImage: "textures/ruby_apple.png", procedure: "plain_log", slotLayer: "above" },
+        { kind: "button", name: "small_over", x: 134, y: 26, width: 30, height: 12, text: "Small", procedure: "plain_log", textScale: 0.5, condition: "always", slotLayer: "above" },
+        { kind: "image", x: 76, y: 20, width: 8, height: 8, image: T, z: 1 },
+        { kind: "button", x: 8, y: 60, width: 30, height: 12, text: "Hidden", procedure: "plain_log", invisible: true, slotLayer: "above" },
+      ],
     },
     // Q229: playback modes of animated GUI images: hold the last frame from opening, ping-pong on the game clock, and
     // one started by a procedure (the button) that holds its first frame until then.
@@ -579,6 +698,22 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       title: "Watch", type: 1, width: 176, height: 166, onSlotChanged: "slot_changed",
       components: [{ kind: "slot", x: 25, y: 30, id: 0 }, { kind: "slot", x: 61, y: 30, id: 1 }, { kind: "slot", x: 97, y: 30, id: 2 }],
     },
+    // Q353: a furnace-like machine GUI; its JEI/REI page is drawn with it (rv_press): two inputs, a flame and an arrow
+    // (percent state images, animated over the recipe's time there), an output slot, a label and a button left out.
+    rv_press_gui: {
+      title: "Ruby Press", type: 1, width: 176, height: 166,
+      components: [
+        { kind: "label", x: 8, y: 6, text: "Ruby Press", color: "#404040" },
+        { kind: "slot", x: 55, y: 16, id: 0 },
+        { kind: "slot", x: 55, y: 52, id: 1 },
+        { kind: "state_image", name: "flame", x: 57, y: 36, width: 14, height: 14, stateProcedure: "fuel_time", stateValue: "percent",
+          states: [{ image: "textures/rv_flame.png", frame: 0 }, { image: "textures/rv_flame.png", frame: 1 }, { image: "textures/rv_flame.png", frame: 2 }, { image: "textures/rv_flame.png", frame: 3 }] },
+        { kind: "state_image", name: "arrow", x: 79, y: 34, width: 24, height: 16, stateProcedure: "fuel_time", stateValue: "percent",
+          states: [{ image: "textures/rv_arrow_0.png" }, { image: "textures/rv_arrow_1.png" }, { image: "textures/rv_arrow_2.png" }, { image: "textures/rv_arrow_3.png" }] },
+        { kind: "slot", x: 115, y: 34, id: 2, output: true },
+        { kind: "button", x: 130, y: 60, width: 36, height: 16, text: "Go", procedure: "plain_log" },
+      ],
+    },
     plain_screen: {
       type: 0, width: 200, height: 100, doesPauseGame: true, renderBgLayer: false,
       components: [
@@ -588,10 +723,19 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     },
   },
   block: {
+    // Q301: light, redstone (with the neighbour procedure in the same override), placement, power, harvest and bone meal procedures;
+    // redstone on/off alone; a chest whose hoppers ask the insert and extract conditions.
+    hook_block: { texture: "textures/ruby_block.png", name: "Hook Block", canProvidePower: true, isBonemealable: true, ...hooksOf("block", "hook_block") },
+    hook_redstone_block: { texture: "textures/ruby_block.png", name: "Hook Redstone Block", ...hooksOf("block", "hook_redstone_block") },
+    hook_chest: { texture: "textures/ruby_block.png", name: "Hook Chest", hasInventory: true, inventorySize: 3, inventoryInSlotIDs: [{ slot: 0 }], inventoryOutSlotIDs: [{ slot: 0 }], ...hooksOf("block", "hook_chest") },
     // Q229: block textures that play once and hold the last frame, and ping-pong.
     playback_hold_block: { texture: "textures/playback_hold.png", name: "Playback Hold Block" },
     playback_pingpong_block: { texture: "textures/playback_pingpong.png", name: "Playback Ping-pong Block" },
     // KUYRUK 46 B2/B4/B5/B6: waterlogging with the sky light rule, middle-click item, faces hidden between neighbours, post-process flag.
+    // Q327: custom sounds, a vanilla one and a mod one (1.16.5 looks them up in the sound registry).
+    sound_block: { texture: "textures/ruby_block.png", name: "Sound Block", isCustomSoundType: true, breakSound: "minecraft:block.stone.break", fallSound: "wavethree:ruby_chime", hitSound: "minecraft:block.stone.hit", placeSound: "wavethree:ruby_chime", stepSound: "minecraft:block.stone.step" },
+    // Q308: beacon colour, enchanting power and the fluid overlay (Fabric: <Mod>BlockHooks and mixins).
+    parity_block: { texture: "textures/ruby_block.png", name: "Parity Block", displayFluidOverlay: true, beaconColorModifier: "#33CC66", enchantPowerBonus: 2.5, hasTransparency: true, transparencyType: "TRANSLUCENT" },
     legacy_props_block: { texture: "textures/ruby_block.png", name: "Legacy Props Block", rotationMode: 1, isWaterloggable: true, hasCustomOpacity: true, lightOpacity: 0, connectedSides: true, hasPostProcess: true, emissiveRendering: true, creativePickItem: "ruby" },
     ruby_chest: { texture: "textures/ruby_block.png", name: "Ruby Chest", hasInventory: true, guiBoundTo: "ruby_gui", openGUIOnRightClick: true, inventorySize: 9, inventoryStackSize: 32, inventoryInSlotIDs: [{ slot: 0 }, { slot: 1 }], inventoryOutSlotIDs: [{ slot: 2 }],
       // KUYRUK 101: a machine for the recipe viewer integration (generated only with it on: tools/codegen-test/integrations-check.ts).
@@ -599,6 +743,16 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
         { inputs: [{ item: "ruby", count: 2 }, { item: "minecraft:coal", count: 1 }], outputs: [{ item: "gem_a", count: 1 }], time: 100, energy: 400 },
         { inputs: [{ item: "minecraft:diamond", count: 1 }], outputs: [{ item: "gem_b", count: 2 }, { item: "gem_c", count: 1 }], time: 0, energy: 0 },
       ] },
+    // Q353: recipe viewer machines, one drawn with its GUI (slot roles from the output flag and inventoryInSlotIDs) and one plain.
+    rv_press: { texture: "textures/ruby_block.png", name: "Ruby Press", hasInventory: true, guiBoundTo: "rv_press_gui", openGUIOnRightClick: true, inventorySize: 3,
+      inventoryInSlotIDs: [{ slot: 0 }, { slot: 1 }], inventoryOutSlotIDs: [{ slot: 2 }],
+      rvCategory: true, rvRecipes: [
+        { inputs: [{ item: "ruby", count: 1 }, { item: "minecraft:coal", count: 1 }], outputs: [{ item: "gem_a", count: 1 }], time: 200, energy: 0 },
+        { inputs: [{ item: "minecraft:diamond", count: 1 }], outputs: [{ item: "gem_b", count: 2 }], time: 0, energy: 100 },
+      ] },
+    rv_mill: { texture: "textures/ruby_block.png", name: "Ruby Mill", rvCategory: true, rvRecipes: [
+      { inputs: [{ item: "ruby", count: 1 }], outputs: [{ item: "gem_c", count: 3 }], time: 60, energy: 0 },
+    ] },
     ruby_tip_block: { texture: "textures/ruby_block.png", name: "Ruby Tip Block", specialInformation: "hidden", specialInformationProcedure: "ruby_tooltip", onStartToDestroy: "entity_log", onHitByProjectile: "entity_log", onEntityFallsOn: "entity_log" },
     // Project models (KUYRUK #15): JSON with a rotated element and display transforms, OBJ, a .bbmodel converted on build.
     ruby_lamp: { texture: "textures/ruby_block.png", name: "Ruby Lamp", renderType: 2, customModelName: "ruby_lamp", rotationMode: 1, hasTransparency: true, transparencyType: "CUTOUT", luminance: 10,
@@ -613,6 +767,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     // KUYRUK #46: one block carrying the fields the ETR audit found missing (item display, material, ...).
     legacy_match_block: { texture: "textures/ruby_block.png", name: "Legacy Match Block", material: "METAL", itemDisplay: '{"thirdperson_righthand":{"rotation":[10,-45,170],"translation":[0,1.5,-2.75],"scale":[0.375,0.375,0.375]}}' },
     // Energy and a water-only tank with no inventory (KUYRUK #27).
+    // A tank that is shown: isFluidTank needs hasInventory, so ruby_tank above never shows its fluid fields (coverage-check, Q306).
+    cov_tank: { texture: "textures/ruby_block.png", name: "Coverage Tank", hasInventory: true, isFluidTank: true, fluidCapacity: 4000, fluidRestrictions: [{ fluid: "minecraft:water" }] },
     ruby_tank: { texture: "textures/ruby_block.png", name: "Ruby Tank", hasEnergyStorage: true, energyCapacity: 1000, energyMaxReceive: 200, energyMaxExtract: 100, energyInitial: 50, isFluidTank: true, fluidCapacity: 8000, fluidRestrictions: [{ fluid: "minecraft:water" }], onRandomUpdateEvent: "tank_client_probe" },
     // Java model blocks (KUYRUK #21): block entity renderer with animations (one always, one behind a condition).
     ruby_statue: { texture: "textures/ruby_block.png", name: "Ruby Statue", renderType: 4, customModelName: "ruby_beast", rotationMode: 1, animations: [{ animation: "IDLE", speed: 1 }, { animation: "WALK", speed: 2, condition: "always" }] },
@@ -645,6 +801,25 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       boundingBoxes: [{ mx: -16, my: 0, mz: -16, Mx: 16, My: 7, Mz: 0, subtract: false }, { mx: -16, my: 0, mz: 0, Mx: 2, My: 7, Mz: 32, subtract: false },
         { mx: -16, my: 7, mz: -16, Mx: -14, My: 16, Mz: 32, subtract: false }, { mx: -16, my: 7, mz: -16, Mx: 16, My: 9, Mz: -15, subtract: false },
         { mx: -16, my: 7, mz: 31, Mx: 2, My: 12, Mz: 32, subtract: false }] },
+    // Q297 block scale (pivot 8, 0, 8): the lamp model at half size, the lamp on free axes (its turned gem warns), the OBJ gem
+    // stretched, the tall chair model at half size as a one-cell seat (seat surface 8.5 px), the lamp doubled into a multi-block.
+    scaled_lamp: { texture: "textures/ruby_block.png", name: "Scaled Lamp", renderType: 2, customModelName: "ruby_lamp", hasTransparency: true, transparencyType: "CUTOUT",
+      scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5, boundingBoxes: [{ mx: 3, my: 0, mz: 3, Mx: 13, My: 2, Mz: 13, subtract: false }, { mx: 7, my: 2, mz: 7, Mx: 9, My: 10, Mz: 9, subtract: false }, { mx: 5, my: 10, mz: 5, Mx: 11, My: 16, Mz: 11, subtract: false }] },
+    stretched_lamp: { texture: "textures/ruby_block.png", name: "Stretched Lamp", renderType: 2, customModelName: "ruby_lamp", rotationMode: 1, hasTransparency: true, transparencyType: "CUTOUT",
+      scaleX: 1.25, scaleY: 0.75, scaleZ: 0.5, scaleLinked: false, boundingBoxes: [{ mx: 3, my: 0, mz: 3, Mx: 13, My: 2, Mz: 13, subtract: false }, { mx: 7, my: 2, mz: 7, Mx: 9, My: 10, Mz: 9, subtract: false }, { mx: 5, my: 10, mz: 5, Mx: 11, My: 16, Mz: 11, subtract: false }] },
+    scaled_gem: { texture: "textures/ruby_block.png", name: "Scaled Gem", renderType: 3, customModelName: "ruby_gem", hasTransparency: true, transparencyType: "TRANSLUCENT",
+      scaleX: 0.5, scaleY: 2, scaleZ: 0.5, scaleLinked: false, boundingBoxes: [{ mx: 3, my: 1, mz: 3, Mx: 13, My: 15, Mz: 13, subtract: false }] },
+    scaled_chair: { texture: "textures/ruby_block.png", name: "Scaled Chair", renderType: 2, customModelName: "tall_chair", customModelTextures: { 0: "textures/ruby_block.png", particle: "textures/ruby_block.png" },
+      rotationMode: 1, hasTransparency: true, seatable: true, seats: [{ x: 8, y: 17, z: 9, yaw: 180 }], scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5,
+      boundingBoxes: [{ mx: 0, my: 0, mz: 0, Mx: 16, My: 17, Mz: 16, subtract: false }, { mx: 0, my: 17, mz: 0, Mx: 16, My: 32, Mz: 2, subtract: false }] },
+    big_lamp: { texture: "textures/ruby_block.png", name: "Big Lamp", renderType: 2, customModelName: "ruby_lamp", rotationMode: 1, hasTransparency: true, transparencyType: "CUTOUT",
+      multiBlock: true, scaleX: 2, scaleY: 2, scaleZ: 2, boundingBoxes: [{ mx: 3, my: 0, mz: 3, Mx: 13, My: 2, Mz: 13, subtract: false }, { mx: 7, my: 2, mz: 7, Mx: 9, My: 10, Mz: 9, subtract: false }, { mx: 5, my: 10, mz: 5, Mx: 11, My: 16, Mz: 11, subtract: false }] },
+    // Q297 reopened: plain full cubes scale too (one scaled element under the vanilla parent, whole-face uv, cull faces
+    // only on the cell's edge); a cross keeps its size and warns.
+    scaled_brick: { texture: "textures/ruby_block.png", name: "Scaled Brick", renderType: 11, scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 },
+    scaled_leaves: { texture: "textures/ruby_block.png", name: "Scaled Leaves", renderType: 110, scaleX: 0.75, scaleY: 1, scaleZ: 0.5, scaleLinked: false },
+    scaled_cube: { texture: "textures/ruby_block.png", textureTop: "textures/ruby.png", name: "Scaled Cube", renderType: 10, multiBlock: true, scaleX: 1.5, scaleY: 1.5, scaleZ: 1.5 },
+    scaled_cross: { texture: "textures/ruby_block.png", name: "Scaled Cross", renderType: 12, hasTransparency: true, transparencyType: "CUTOUT", scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 },
     ruby_safe: { texture: "textures/ruby_block.png", name: "Ruby Safe", hasInventory: true, guiBoundTo: "ruby_gui", openGUIOnRightClick: true, inventoryDropWhenDestroyed: false, inventoryComparatorPower: false, onRightClicked: "entity_log" },
   },
   game_rule: { snake_probe_rule: { displayName: "Snake probe rule", description: "KUYRUK 46 R1: a name that is not camelCase", category: "PLAYER", type: "Number", defaultValueNumber: 7, ruleName: "snake_probe_rule" }, probe_rule: { displayName: "Probe rule", description: "KUYRUK 37", category: "PLAYER", type: "Number", defaultValueNumber: 5 } },
@@ -716,6 +891,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ] }] } },
   },
   creative_tab: {
+    // Q308: a tab with a search bar (Fabric: CreativeTabSearchMixin).
+    search_tab: { name: "Search Gems", icon: "currency_gem", showSearch: true },
     gem_tab: { name: "Gems", icon: "gem_a", order: [
       { kind: "element", type: "item", id: "gem_c" }, { kind: "section", title: "Gems" }, { kind: "spacer", slots: 2 },
       { kind: "element", type: "item", id: "gem_a" }, { kind: "spacer" }, { kind: "element", type: "armor", id: "ruby_armor" }, { kind: "end" },
@@ -723,6 +900,9 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ] },
   },
   armor: {
+    // Q301: every piece with its tick, glint and piglin procedures.
+    hook_armor: { textureHelmet: T, textureBody: T, textureLeggings: T, textureBoots: T, armorTextureFile: "textures/ruby_block.png", helmetName: "Hook Helmet", bodyName: "Hook Chestplate", leggingsName: "Hook Leggings", bootsName: "Hook Boots",
+      ...hooksOf("armor", "hook_armor") },
     ruby_armor: { creativeTabs: ["COMBAT", "gem_tab"], textureHelmet: T, textureBody: T, textureLeggings: T, textureBoots: T, armorTextureFile: "textures/ruby_block.png", helmetName: "Ruby Helmet", bodyName: "Ruby Chestplate", leggingsName: "Ruby Leggings", bootsName: "Ruby Boots",
       helmetSpecialInformationProcedure: "ruby_tooltip", bootsSpecialInformation: "Plain boots", leggingsSpecialInformationProcedure: "ruby_tooltip" },
     // Custom worn model (models/ruby_crown.java) on every piece, a translucent chestplate, JSON and OBJ item models.
@@ -733,6 +913,9 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       bootsModelName: "ruby_crown", bootsModelPartL: "LeftLeg", bootsModelPartR: "RightLeg", bootsItemRenderType: 2, bootsItemCustomModelName: "ruby_gem" },
   },
   tool: {
+    // Q301: a pickaxe with the item hooks and an extra drop condition; a multitool (own drop test on 1.16.5) with one.
+    hook_pickaxe: { texture: T, name: "Hook Pickaxe", toolType: "Pickaxe", ...hooksOf("tool", "hook_pickaxe") },
+    hook_multitool: { texture: T, name: "Hook Multitool", toolType: "MultiTool", ...hooksOf("tool", "hook_multitool") },
     ruby_shield: { texture: T, name: "Ruby Shield", toolType: "Shield", model: "ruby_lamp", blockingModel: "ruby_gem" },
     ruby_sword: { texture: T, name: "Ruby Sword", toolType: "Sword", model: "ruby_gem", guiTexture: "textures/ruby_apple.png" },
     ruby_buckler: { texture: "textures/ruby_block.png", name: "Ruby Buckler", toolType: "Shield", model: "ruby_imp", blockingModel: "ruby_beast" },
@@ -762,8 +945,28 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     timed_note: { background: "textures/playback_pingpong.png", backgroundMode: "plain", icon: "textures/playback_hold.png", iconSize: 16, caption: "Timed",
       appear: ["fade", "slide_up"], appearTicks: 20, appearEasing: "ease_out", disappear: ["fade", "slide_down", "scale"], disappearTicks: 20, disappearEasing: "ease_in_out", duration: 100 },
   },
+  // Q288: holograms. shop_sign: text, an animated icon, an item and text, upright toward the camera, fading in and out;
+  // name_tag: one line over an entity, always facing the camera, for 200 ticks.
+  hologram: {
+    shop_sign: { lines: [{ kind: "text", text: "Ruby shop" }, { kind: "icon", icon: "textures/bubbles/wave.png", size: 16 }, { kind: "item", item: "minecraft:diamond", size: 20 }, { kind: "text", text: "Open" }],
+      textColor: "#ffd24a", textShadow: true, scale: 1.5, facing: "vertical", offset: 0.5, viewDistance: 48, appear: ["fade", "slide_up"], appearTicks: 10, appearEasing: "ease_out" },
+    name_tag: { lines: [{ kind: "text", text: "Guard" }], facing: "fixed", rotation: 90, textBackground: false, appear: ["scale"], disappear: [], duration: 200 },
+  },
+  // Q289: toasts. quest_done: an animated icon, the passed text fills {text}, a sound, top right; server_news: no icon,
+  // two text rows, the passed title fills {title}, bottom left, popping in for 60 ticks.
+  toast: {
+    quest_done: { title: "Quest done", text: "Reward: {text}", icon: "textures/bubbles/wave.png", iconSize: 16, sound: "minecraft:ui.toast.challenge_complete" },
+    server_news: { title: "News: {title}", text: "The server restarts soon.\nSave your work.", corner: "bottom_left", margin: 8, width: 120, titleColor: "#55ffff",
+      backgroundOpacity: 70, appear: ["scale"], appearEasing: "back", disappear: ["fade", "slide_down"], duration: 60 },
+  },
   // Q227: radial menus. wheel: a list tab with a bubble, a command, a procedure, a submenu, a GUI and a greyed out slice
   // (its condition is false), and a folder tab listing config/wavethree/emotes/ that shows the chosen image as a bubble.
+  potion_effect: {
+    // Q301: hurt and death of a mob with the effect (own listeners on 1.16.5) and its expiry (MCEdge's hook on Fabric).
+    hook_effect: { effectName: "Hook Effect", icon: T, ...hooksOf("potion_effect", "hook_effect") },
+    // Q308: hidden in the HUD and in the inventory screen (Fabric client mixins, NeoForge client extensions).
+    hidden_effect: { effectName: "Hidden Effect", icon: T, renderStatusInHUD: false, renderStatusInInventory: false, isCuredbyHoney: true },
+  },
   radial_menu: {
     wheel: { openKey: "R", openMode: "hold", title: "Actions", keyName: "Open the wheel", appear: ["fade", "slide_up"], appearTicks: 6, appearEasing: "ease_out", background: "textures/bubble_frame.png", backgroundMode: "nine_slice", sliceBorder: 4,
       sliceImage: "", hoverImage: "", centerIcon: true, tabs: [
@@ -813,8 +1016,31 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     fit_hud: { anchor: "top_right", scaleMode: "fit", displayCondition: "always", components: [{ kind: "label", name: "fit_tr", x: 360, y: 4, text: "Fit", color: "#FFFF55" }] },
     fixed_hud: { scaleMode: "fixed", fixedScale: 3, displayCondition: "always", components: [{ kind: "label", name: "fixed_c", x: 200, y: 116, text: "Fixed", color: "#FF55FF" }] },
   },
+  // Q309: a dimension entered through its portal (gold frame, lit by its igniter) with its own sky, clouds and fog.
+  dimension: {
+    ruby_realm: { title: "Ruby Realm", biomesInDimension: [{ biome: "minecraft:plains" }], portalFrame: "minecraft:gold_block", portalTexture: T, portalParticles: "minecraft:flame",
+      portalSound: "minecraft:block.portal.ambient", portalLuminance: 11, portalUseCondition: "always", onPortalTickUpdate: "entity_log",
+      igniterName: "Ruby Key", texture: T, igniterRarity: "RARE", igniterUses: 12, igniterSound: "wavethree:ruby_chime", creativeTabs: ["TOOLS"], specialInformation: "Opens the Ruby Realm", portalMakeCondition: "always", whenPortaTriggerlUsed: "entity_log",
+      skyType: "NORMAL", hasClouds: true, cloudHeight: 160, useCustomEffects: true, airColor: "#aa3344", sunHeightAffectsFog: true, hasFog: true },
+    // Q319: a skybox with a sun and a sheet of moon phases over it, a skybox in place of the End's sky, and only the sun and a whole moon.
+    sky_realm: { title: "Sky Realm", biomesInDimension: [{ biome: "minecraft:plains" }], enablePortal: false, enableIgniter: false, skyType: "NORMAL", ...SKYBOX,
+      enableCustomSunMoonTextures: true, sunTexture: "textures/sky_sun.png", moonTexture: "textures/sky_moon_phases.png" },
+    sky_end: { title: "Sky End", biomesInDimension: [{ biome: "minecraft:plains" }], enablePortal: false, enableIgniter: false, skyType: "END", ...SKYBOX },
+    sky_bodies: { title: "Sky Bodies", biomesInDimension: [{ biome: "minecraft:plains" }], enablePortal: false, enableIgniter: false, skyType: "NORMAL",
+      enableCustomSunMoonTextures: true, sunTexture: "textures/sky_sun.png", moonTexture: "textures/sky_moon.png" },
+  },
   item: {
     ruby: { texture: T, name: "Ruby", creativeTabs: ["MATERIALS"] },
+    // Q308: barter currency (Fabric: PiglinCurrencyMixin), listed in a search tab.
+    currency_gem: { texture: T, name: "Currency Gem", isPiglinCurrency: true, creativeTabs: ["search_tab"] },
+    // Q342: the pattern item of ruby_pattern (1.16.5: a BannerPatternItem; 1.21.5+: a pattern_item tag).
+    ruby_banner_pattern: { texture: T, name: "Ruby Banner Pattern", creativeTabs: ["MISC"], stackSize: 1, providedBannerPatterns: [{ pattern: "ruby_pattern" }] },
+    // Q301: the item hooks (hand and inventory tick share one override); a bow shooting ruby arrows (ammo: ruby) with a charge,
+    // its stop procedure in the same override; a blaster shooting snowballs while held without ammo; a GUI that opens on a condition.
+    hook_item: { texture: T, name: "Hook Item", useDuration: 20, animation: "bow", ...hooksOf("item", "hook_item") },
+    hook_bow: { texture: T, name: "Hook Bow", stackSize: 1, damageCount: 100, animation: "bow", enableRanged: true, projectile: "ruby_arrow", rangedItemChargesPower: true, ...hooksOf("item", "hook_bow") },
+    hook_blaster: { texture: T, name: "Hook Blaster", stackSize: 1, animation: "crossbow", enableRanged: true, projectile: "minecraft:snowball", shootConstantly: true, projectileDisableAmmoCheck: true, ...hooksOf("item", "hook_blaster") },
+    hook_bag: { texture: T, name: "Hook Bag", stackSize: 1, guiBoundTo: "ruby_gui", openGUIOnRightClick: true, inventorySize: 3, ...hooksOf("item", "hook_bag") },
     // Q229: item textures that play once and hold the last frame, and ping-pong.
     playback_hold_item: { texture: "textures/playback_hold.png", name: "Playback Hold Item" },
     playback_pingpong_item: { texture: "textures/playback_pingpong.png", name: "Playback Ping-pong Item" },
@@ -841,5 +1067,85 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ruby_idol: { texture: "textures/ruby_block.png", name: "Ruby Idol", model: "ruby_imp" },
     ruby_bow: { texture: T, name: "Ruby Bow", model: "Ranged item" },
     ruby_launcher: { texture: T, name: "Ruby Launcher", stackSize: 1, onRightClickedInAir: "shoot_ruby", specialInformation: "hidden", specialInformationProcedure: "ruby_tooltip" },
+  },
+  // Q327: smithing without a template (1.21+ omits the key) and with one.
+  recipe: {
+    smithing_plain: { recipeType: "Smithing", smithingInputStack: "minecraft:iron_sword", smithingInputAdditionStack: "minecraft:diamond", smithingReturnStack: "minecraft:diamond_sword" },
+    smithing_templated: { recipeType: "Smithing", smithingInputTemplateStack: "minecraft:stick", smithingInputStack: "minecraft:iron_axe", smithingInputAdditionStack: "minecraft:diamond", smithingReturnStack: "minecraft:diamond_axe" },
+    // Q347: potion ingredients with a potion type (a water bottle, not any potion; a tipped arrow of this mod's potion).
+    potion_water_shapeless: { recipeType: "Crafting", recipeShapeless: true, recipeSlots: ["minecraft:potion{potion:minecraft:water}", "", "", "", "", "", "", "", ""], recipeReturnStack: "minecraft:emerald", recipeRetstackSize: 1 },
+    potion_water_shaped: { recipeType: "Crafting", recipeSlots: ["", "minecraft:potion{potion:minecraft:water}", "", "", "minecraft:stick", "", "", "", ""], recipeReturnStack: "minecraft:diamond", recipeRetstackSize: 1 },
+    potion_water_smelting: { recipeType: "Smelting", smeltingInputStack: "minecraft:potion{potion:minecraft:water}", smeltingReturnStack: "minecraft:glass_bottle", xpReward: 0.1, cookingTime: 100 },
+    potion_brew_cutting: { recipeType: "Stone cutting", stoneCuttingInputStack: "minecraft:tipped_arrow{potion:ruby_brew}", stoneCuttingReturnStack: "minecraft:arrow", recipeRetstackSize: 2 },
+    // Q308: brewing any item into any item (Fabric 1.21.5 through MCEdge's brewing mixins), one with a tag reagent.
+    brew_ruby_bottle: { recipeType: "Brewing", brewingInputStack: "minecraft:glass_bottle", brewingIngredientStack: "ruby", brewingReturnStack: "minecraft:experience_bottle" },
+    brew_coal_potion: { recipeType: "Brewing", brewingInputStack: "minecraft:potion", brewingIngredientStack: "#minecraft:coals", brewingReturnStack: "minecraft:honey_bottle" },
+  },
+  // Q329: one realistic element of every other element type, so the Gradle builds and the server runs load what each type generates.
+  advancement: {
+    ruby_root: { achievementName: "Ruby Beginnings", achievementDescription: "Find your first ruby", achievementIcon: "ruby", background: "textures/ruby_block.png", achievementType: "task", showPopup: true, rewardXP: 10 },
+    ruby_goal: { achievementName: "Ruby Goal", achievementDescription: "A goal under the root", achievementIcon: "ruby_gem_block", parent: "ruby_root", achievementType: "goal", announceToChat: false,
+      rewardXP: 25, rewardFunction: "ruby_reward", rewardLoot: [{ lootTable: "ruby_loot" }], rewardRecipes: [{ recipe: "smithing_plain" }] },
+    ruby_challenge: { achievementName: "Ruby Challenge", achievementDescription: "Hidden until done", achievementIcon: "ruby_lamp", parent: "ruby_goal", achievementType: "challenge", hideIfNotCompleted: true },
+  },
+  armor_trim: { ruby_trim: { name: "Ruby", item: "ruby", armorTextureFile: T } },
+  attribute: {
+    ruby_luck: { name: "Ruby Luck", defaultValue: 2, minValue: 0, maxValue: 20, sentiment: "POSITIVE", addToPlayers: true, entities: [{ entity: "ruby_golem" }] },
+    ruby_curse: { name: "Ruby Curse", defaultValue: 1, minValue: -5, maxValue: 5, sentiment: "NEGATIVE", addToAllEntities: true },
+  },
+  banner_pattern: { ruby_pattern: { name: "Ruby Banner", texture: T, shieldTexture: T, requireItem: true } },
+  biome: {
+    ruby_plains: { name: "Ruby Plains", temperature: 0.8, rainingPossibility: 0.4, airColor: "#aa3344", fogColor: "#cc8899", grassColor: "#88cc44", foliageColor: "#66aa33", waterColor: "#3355ff", waterFogColor: "#112299",
+      groundBlock: "minecraft:grass_block", undergroundBlock: "minecraft:dirt", underwaterBlock: "minecraft:sand", spawnBiome: true, defaultFeatures: ["Caves", "Ores", "ForestGrass"],
+      treesPerChunk: 2, treeType: 0, treeStem: "minecraft:oak_log", treeBranch: "minecraft:oak_leaves", villageType: "plains",
+      spawnEntries: [{ entity: "ruby_sheep", minGroup: 2, maxGroup: 4, weight: 10, spawnType: "creature" }, { entity: "minecraft:zombie", minGroup: 1, maxGroup: 2, weight: 5, spawnType: "monster" }],
+      music: "minecraft:music.overworld.meadow", ambientSound: "minecraft:ambient.cave", moodSound: "minecraft:ambient.cave", moodSoundDelay: 6000, spawnParticles: true, particleToSpawn: "ruby_spark", particlesProbability: 0.02 },
+  },
+  damage_type: { ruby_burn: { exhaustion: 0.2, scaling: "when_caused_by_living_non_player", effects: "burning", normalDeathMessage: "<player> was burnt by rubies",
+    itemDeathMessage: "<player> was burnt by <attacker> using <item>", playerDeathMessage: "<player> was burnt whilst fighting <attacker>" } },
+  enchantment: {
+    ruby_edge: { name: "Ruby Edge", weight: 5, maxLevel: 3, supportedItems: [{ item: "#minecraft:enchantable/sword" }], supportedSlots: "mainhand", incompatibleEnchantments: [{ enchantment: "minecraft:sharpness" }], anvilCost: 4, damageModifier: 2 },
+    ruby_ward: { name: "Ruby Ward", weight: 2, maxLevel: 1, supportedItems: [{ item: "ruby" }, { item: "minecraft:diamond" }], supportedSlots: "any", isTreasureEnchantment: true, isCurse: true, canVillagerTrade: false, canGenerateInLootTables: false },
+  },
+  feature: {
+    ruby_ore: { generationStep: "UNDERGROUND_ORES", restrictionBiomes: [{ biome: "minecraft:plains" }], generateCondition: "always", featurexml:
+      '<xml xmlns="https://developers.google.com/blockly/xml"><block type="feature_container" deletable="false" x="40" y="40"><value name="feature"><block type="feature_ore"><field name="size">8</field><field name="discardOnAirChance">0</field>'
+      + '<value name="target0"><block type="ore_target"><value name="target"><block type="rule_test_block_match"><field name="block">Blocks.STONE</field></block></value><value name="state"><block type="blockstate_selector"><field name="block">CUSTOM:ruby_lamp</field></block></value></block></value></block></value>'
+      + '<next><block type="placement_count"><value name="count"><block type="int_provider_constant"><field name="value">4</field></block></value><next><block type="placement_in_square"><next><block type="placement_height_uniform"><value name="min"><block type="vertical_anchor_absolute"><field name="value">0</field></block></value><value name="max"><block type="vertical_anchor_absolute"><field name="value">64</field></block></value><next><block type="placement_biome_filter"></block></next></block></next></block></next></block></next></block></xml>' },
+    ruby_pillar: { skipPlacement: true, featurexml: '<xml xmlns="https://developers.google.com/blockly/xml"><block type="feature_container" deletable="false" x="40" y="40"><value name="feature"><block type="feature_simple_block"><value name="block"><block type="blockstate_selector"><field name="block">Blocks.GOLD_BLOCK</field></block></value></block></value><next><block type="placement_rarity"><field name="rarity">20</field></block></next></block></xml>' },
+  },
+  function: { ruby_reward: { name: "ruby_reward", namespace: "mod", code: "say Ruby reward\nxp add @s 1 points" } },
+  key_binding: { ruby_key: { triggerKey: "G", keyBindingName: "Ruby action", keyBindingCategoryKey: "gameplay", onKeyPressed: "entity_log", onKeyReleased: "entity_log" } },
+  loot_table: {
+    ruby_loot: { name: "ruby_loot", namespace: "mod", type: "Chest", pools: [
+      { minrolls: 1, maxrolls: 3, hasbonusrolls: true, minbonusrolls: 0, maxbonusrolls: 1, entries: [{ item: "ruby", weight: 5, minCount: 1, maxCount: 3 }, { item: "minecraft:diamond_sword", weight: 1, minEnchantmentLevel: 5, maxEnchantmentLevel: 20 }] },
+      { entries: [{ item: "minecraft:stone", minCount: 2, maxCount: 4 }, { item: "ruby_gem_block" }] },
+    ] },
+    // The block-only options (fortune, silk touch, explosion decay) belong to a block table.
+    ruby_block_drops: { name: "ruby_block_drops", namespace: "mod", type: "Block", pools: [
+      { entries: [{ item: "minecraft:stone", affectedByFortune: true, silkTouchMode: 2, minCount: 2, maxCount: 4, explosionDecay: true }, { item: "ruby_gem_block", silkTouchMode: 1 }] },
+    ] },
+    stone_extra: { name: "stone_extra", namespace: "mod", type: "Block", lootTableToModify: "blocks/stone", pools: [{ entries: [{ item: "ruby", minCount: 1, maxCount: 2 }] }] },
+  },
+  painting: { ruby_painting: { texture: T, title: "Ruby Painting", author: "MCEdge", width: 32, height: 16 } },
+  particle: {
+    ruby_spark: { texture: "textures/ruby_apple.png", renderType: "TRANSLUCENT", scale: 0.5, width: 0.3, height: 0.3, gravity: 0.1, speedFactor: 1.2, angularVelocity: 0.1, maxAge: 40, maxAgeDiff: 10, emissiveRendering: true, canCollide: false,
+      scaleProcedure: "beast_scale", additionalExpiryCondition: "never" },
+    ruby_sparkle: { texture: "textures/spark_strip.png", animate: true, frameDuration: 2, alwaysShow: true, fixedScale: true, maxAge: 20 },
+  },
+  potion_item: { ruby_brew: { potionName: "Ruby Brew", splashName: "Splash Ruby Brew", lingeringName: "Lingering Ruby Brew", arrowName: "Ruby Arrow Brew",
+    effects: [{ effect: "minecraft:speed", duration: 1800, amplifier: 1 }, { effect: "minecraft:regeneration", duration: 900, amplifier: 0, ambient: true, showParticles: false }, { effect: "minecraft:night_vision", infinite: true }] } },
+  structure: {
+    ruby_house: { structure: "wavethree:probe_house", projection: "terrain_matching", ignoredBlocks: [{ block: "minecraft:structure_block" }, { block: "minecraft:air" }], restrictionBiomes: [{ biome: "minecraft:plains" }],
+      spacing: 12, separation: 4, generationStep: "SURFACE_STRUCTURES", terrainAdaptation: "beard_thin", useStartHeight: false, surfaceDetectionType: "WORLD_SURFACE_WG", size: 2, maxDistanceFromCenter: 80,
+      jigsawPools: [{ poolName: "extras", fallbackPool: "minecraft:empty", poolParts: [{ weight: 2, structure: "wavethree:probe_house", projection: "rigid", ignoredBlocks: [] }] }] },
+  },
+  villager_profession: { ruby_smith: { displayName: "Ruby Smith", pointOfInterest: "ruby_lamp", actionSound: "minecraft:entity.villager.work_armorer", hat: "Partial", professionTextureFile: T, zombifiedProfessionTextureFile: T } },
+  villager_trade: {
+    ruby_smith_trades: { villagerProfession: "ruby_smith", trades: [
+      { price1: "ruby", countPrice1: 3, offer: "minecraft:emerald", countOffer: 1, level: 1, maxTrades: 12, xp: 2, priceMultiplier: 0.05 },
+      { price1: "minecraft:emerald", countPrice1: 5, price2: "ruby", countPrice2: 1, offer: "ruby_gem_block", countOffer: 1, level: 2, maxTrades: 4, xp: 10, priceMultiplier: 0.2 },
+    ] },
+    farmer_extra: { villagerProfession: "minecraft:farmer", trades: [{ price1: "ruby", countPrice1: 2, offer: "minecraft:bread", countOffer: 4, level: 1, maxTrades: 8, xp: 1, priceMultiplier: 0.05 }] },
   },
 };

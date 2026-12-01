@@ -16,7 +16,7 @@ JSON plus the engine templates that use it.
 | (folder) | The New element popup groups types in folders (`CATALOG_GROUPS`, `group` in `app/renderer/src/catalog.ts`); a new type not listed there shows in the Other folder until it is added. |
 | `langKey` | Lang key prefix for the element's display name (`block`, `item`, `entity`, ...) or `null`. |
 | `mcreator` | Name of the matching MCreator element type, for importing workspaces. |
-| `pages` | Ordered editor pages: `{ id, title, groups: [{ title, fields: [...] }] }`. |
+| `pages` | Ordered editor pages: `{ id, title, groups: [{ title, fields: [...] }] }`. A group may set `collapsed` (collapsible, starts collapsed) and `section` (groups side by side with the same section title sit under one collapsible heading that starts collapsed). A page with `integrations: true` takes the type's optional-integration groups, collapsed, at its end instead of an Integrations page. |
 
 ## Fields
 
@@ -34,6 +34,7 @@ Common keys: `key` (property name in the element JSON), `type`, `label`, `help`,
 | `model` | model id or path | `modelKinds` |
 | `sound` | sound id (`minecraft:...` or mod) | |
 | `color` | `#rrggbb`, or `""` for the vanilla default | |
+| `font` | a project font's name (Resources > Fonts), a game font id (`minecraft:alt`), or `""` for the default font (Q359) | |
 | `item`, `block`, `entity`, `biome`, `effect`, `enchantment`, `potion`, `particle`, `dimension`, `damage_type`, `villager_profession`, `structure`, `attribute`, `sound` | registry id (vanilla or this mod) | `allowTags` |
 | `tag` | tag id (`#minecraft:logs`) | `tagKind` |
 | `element` | id of an element of this mod (`""` for none); string[] with `multiple` | `elementTypes`, `multiple`, `options`, `allowCustom` |
@@ -169,7 +170,48 @@ player's height when the name tag shows, else 0.05 (Q217), plus `offset`; hidden
 invisible; show and hide animations by client game time. Hooks: forge-1.16.5 RenderNameplateEvent, NeoForge
 RenderLivingEvent.Post, Fabric a client mixin at the end of LivingEntityRenderer.render (1.21.5) / submit (26.3).
 
-Seatable blocks (Q225, `src/generator/seats.ts`, guide: [Seatable blocks](guide/en/06-seats.md)): the block's Seat page.
+Holograms (Q288, `src/generator/holograms.ts`): a `hologram` element is lines of text, icons and item models floating
+at a block or above an entity, designed with a live preview like a bubble; its layout rules are
+`src/elements/hologramLayout.ts`, shared by the generator and the editor canvas. Fields: `lines` (rows: `kind` `text`,
+`icon` or `item`; `text`; `icon`, a project PNG, a strip of square frames with a `.png.mcmeta` animates; `item`, an item
+id drawn as its model like in an inventory slot; `size` in pixels for icons and items, a text line is 10), `textColor`,
+`textShadow`, `textBackground` (a dim box like a name tag), `scale` (1: a pixel is a name tag's font pixel, 0.025
+blocks), `facing` (`billboard` faces the camera, `vertical` turns toward it upright, `fixed` at `rotation` degrees, 0 read
+from the south), `offset` (blocks of the bottom over the block's top or the entity's head), `viewDistance` (blocks), the
+Q228 show / hide fields and `duration` (active time, 0 = until removed). Lines stack top to bottom, centred, 2 pixels
+apart. Text lines get lang keys `hologram.<modid>.<id>.<line number>` so they can be translated. Items do not fade: they
+show while the hologram is more than half visible.
+
+The build writes no Java per hologram: every element becomes an entry of `assets/<modid>/holograms.json`, icons copied
+to `textures/hologram/<id>_<line>.png`. Procedure blocks (category Holograms, all server side): `hologram_place` (field
+`hologram`, registry `hologram_element`; inputs `name`, `x`, `y`, `z`, `duration`: -1 the hologram's own, 0 until
+removed), `hologram_attach` (`name`, `entity`, `duration`; follows the entity and goes when it dies or leaves the
+world), `hologram_set_line` (`name`, `line` 1 = top, `text`; a lang key shows its translation; any line becomes text)
+and `hologram_remove` (`name`; plays the disappear transition). An empty name is the hologram's id; placing a name
+again replaces it. <Mod>Holograms keeps the placed holograms by name on the server and sends each dimension's clients
+its holograms when they change and once a second; <Mod>HologramRender draws them after the entities: forge-1.16.5
+RenderWorldLastEvent, NeoForge 1.21.5 RenderLevelStageEvent (AFTER_ENTITIES), NeoForge 26.3 SubmitCustomGeometryEvent,
+Fabric 1.21.5 WorldRenderEvents.AFTER_ENTITIES, Fabric 26.3 LevelRenderEvents.COLLECT_SUBMITS.
+
+Toasts (Q289, `src/generator/toasts.ts`): a `toast` element is a small notification in a corner of the screen, designed
+with a live preview like a bubble; its box rule is `src/elements/toastLayout.ts`, shared by the generator and the editor
+canvas. Fields: `title`, `text` (multiline, one row per line), `icon` (a project PNG, a strip of square frames with a
+`.png.mcmeta` animates) and `iconSize`, `titleColor`, `textColor`, `backgroundColor`, `backgroundOpacity` (%),
+`borderColor`, `width` (the least width in GUI pixels; a longer line widens the box), `corner` (`top_left`, `top_right`,
+`bottom_left`, `bottom_right`), `margin` (pixels from the edges), the Q228 show / hide fields, `duration` (active time in
+ticks) and `sound` (played to the player, a UI sound). The icon sits left, the title and text rows beside it, both
+centred in the box's height, 6 pixels padding; toasts shown at once stack away from their corner, 2 pixels apart. The
+title and text get lang keys `toast.<modid>.<id>.title` / `.text`.
+
+The build writes no Java per toast: every element becomes an entry of `assets/<modid>/toasts.json`, its icon copied to
+`textures/toast/<id>_icon.png`. Procedure blocks (category Toasts, server side): `toast_show` (field `toast`, registry
+`toast_element`; inputs `entity`, `title`, `text`) and `toast_show_all` (`title`, `text`; every player on the server). A
+passed title or text fills the designed `{title}` / `{text}`, or replaces the designed one when it has none; empty keeps
+the designed one. <Mod>Toasts sends the ToastShow packet (toast id, title, text) to each player; <Mod>ToastRender (client)
+fills the texts, plays the sound and draws the toasts on the HUD: forge-1.16.5 RenderGameOverlayEvent.Post (ALL),
+NeoForge RenderGuiEvent.Post, Fabric 1.21.5 HudRenderCallback, Fabric 26.3 HudElementRegistry.addLast.
+
+Seatable blocks (Q225, `src/generator/seats.ts`, guide: [Seatable blocks](guide/en/06-seats.md)): the Seat group of the block's Extra settings page.
 `seatable` turns it on; `seats` lists the seat points, `x`, `y`, `z` in block pixels from the north-west bottom corner
 (16 = one block) for the block facing north (its model unturned) and `yaw` in degrees from the block's front (0 looks out
 of the north face, 90 east), and `pose`: `sit`, or `lie` (the player lies on its back, head along the yaw, the middle of
@@ -227,8 +269,7 @@ them as textures and as bubble icons `img:<folder>/<name>`. Procedure blocks: `r
 `radial_set_slice` (state `default`, `shown`, `hidden`, `disabled`), `runtime_image_bubble` (`image`, `caption`,
 `duration`); global trigger `radial_slice_chosen`.
 
-Multi-blocks (Q226, `src/generator/multiBlock.ts`, shared rules `src/elements/multiBlock.ts`): `multiBlock` on the
-Bounding boxes page lets a plain block (no base; no facing or `rotationMode` 1/3 without pitch) span every cell its added
+Multi-blocks (Q226, `src/generator/multiBlock.ts`, shared rules `src/elements/multiBlock.ts`): `multiBlock` (Spans several blocks, Extra settings page) lets a plain block (no base; no facing or `rotationMode` 1/3 without pitch) span every cell its added
 boxes cover: boxes may go below 0 and above 16 (a 2x3 sofa is x -16..16, z -16..32). Cells are whole blocks from the
 placed block (the origin), for the block facing north, origin first; at most 64. The block gets a `part` state property
 (0 = the origin, which draws the model; the others use `<id>_part`, an empty model with the block's particle texture)
@@ -246,6 +287,23 @@ gravity are off for a multi-block (warned). The editor's preview on the Bounding
 model, the Seat page's preview shows them too. JSON models with element rotations newer versions allow (any angle,
 `{"x", "y", "z"}`) are written for 1.16.5 and 1.21.5 with whole quarter turns about y baked in and the rest on one axis
 snapped to 22.5 degree steps (warned); 26.x keeps them.
+
+Block scale (Q297, shared rules `src/elements/blockScale.ts`, used by the generator and the editor's preview): `scaleX`,
+`scaleY`, `scaleZ` (0.0625 to 8, default 1; `scaleLinked` only links the editor's three inputs) shrink or grow a plain
+block drawn as a full cube (render type 10, 11 or the tinted 110) or with a project model (render type 2, JSON, or 3,
+OBJ) about the bottom centre of its cell (8, 0, 8 pixels),
+so a shrunk model stays on the floor. `scaledBlock(block)` scales the bounding boxes, the state rows' boxes and the stored
+seats (an automatic seat height follows the scaled boxes), so collision, outline, seats and the cells of a multi-block
+all match the drawn model. The shared project model stays as it is: a JSON model's block model carries its own scaled
+copy of the elements (`scaleModelElements`; corners and turn origins scale, UVs stay; a turned element whose turn plane
+is scaled unevenly is warned, as are corners past -16..32, which the game refuses), and an OBJ model gets a scaled copy
+of its geometry, `custom/<name>_scaled_<x>_<y>_<z>.obj` (`scaleObjText`; normals follow the inverse scale), that every
+loader reads like the shared one. A full cube keeps its vanilla parent (`cube`, `cube_all`, `leaves`) and textures and
+gets one scaled element: every face keeps its texture variable (and the leaves' tint index 0) and the whole texture (uv
+0..16, so the texture shrinks or stretches like a scaled JSON model's rather than being cropped), and a face culls only
+while it still lies on the cell's edge; a scaled cube no longer hides its neighbours' faces (`noOcclusion`). The other
+built-in models (cross, crop, grass block, potted plant), Java models and blocks with a base keep their size: their scale
+is ignored with a warning, and the editor's scale row says so.
 
 Slot events (Q203): `onSlotChanged` runs on the server once each time the stack in one of the GUI's slots changes
 while the screen is open, with the usual GUI dependencies plus `slot` (the slot id; `dep_number` "slot"); a session
@@ -267,17 +325,37 @@ sections (on 1.16.5 they start a new row), and an end that closes no section is 
 Every engine writes the order (1.16.5 `fillItemList`, 1.20+ `displayItems`). A section starts a new row and a spacer
 leaves empty slots on 1.16.5 only, since newer tabs cannot show empty slots. MCP: `read_tab_order`, `write_tab_order`.
 
+### Block extra settings and scale
+
+A block's Extra settings page holds, in order: Scale, Spans several blocks (`multiBlock`), Seat, Advanced, then under one
+"Block features" heading Ticking, Redstone, Light, Bonemeal, Flammability, Energy storage and Fluid tank, then the
+integration groups. Every group starts collapsed. The page replaces the former Seat, Advanced properties and Energy and
+fluid storage pages; field keys and `mcreator` mappings are unchanged. Scale (Q297): `scaleX`, `scaleY`, `scaleZ`
+(number, default 1, 0.0625 to 8) and `scaleLinked` (boolean, default true: the editor sets all three axes together;
+a tool that writes the fields sets each one). The scale applies to the model, boxes, seats and multi-block footprint
+around the bottom centre of the cell. The editor's 3D preview draws the scaled model with a one-block reference cube
+beside it (toggle).
+
 ### Optional mod integrations
 
 An integration is a data file, `config/integrations/<id>.json`: the other mod per engine (`modId`, `version`, Maven
 `repositories`, `gradle` lines as written) and the fields it adds, a group per element type, shown on an Integrations
-page. A project turns it on in mod settings (`mod.integrations: [{ "id", "required" }]`); the generator then adds the
+page (a block shows them on its Extra settings page). A project turns it on in mod settings (`mod.integrations: [{ "id", "required" }]`); the generator then adds the
 other mod to `build.gradle` and to the metadata as an optional or required dependency, and the integration's code
 (`src/generator/integrations/`). The fields stay hidden while it is off. MCP: `list_integrations`, `set_integration`.
 
 `recipe_viewer` (JEI on Forge and NeoForge, REI on Fabric): a block with `rvCategory` gets a recipe category titled
 `rvTitle` (default: its name), the block and `rvCatalysts` as crafting stations, and `rvRecipes` (`inputs` and
 `outputs` as `{ item, count }`, `time` in ticks, `energy` in FE) as its recipes.
+
+Q353: a machine whose block has a GUI (`guiBoundTo`) shows its recipes in that GUI: the GUI's background (panel,
+slot frames, images; no labels or controls) cropped 4 px around the recipe slots and progress widgets, baked to
+`textures/gui/recipe_viewer/<block>.png`; the stacks in the GUI's own slots; its percent state images (`stateValue`
+"percent") animated from the first state to the last over the recipe's `time` (200 ticks when 0) with the GUI screen's
+draw code (JEI: `IGuiHelper.createTickTimer`; REI: the game clock). Slots by role in slot id order: outputs are the
+slots marked `output`, else the block's `inventoryOutSlotIDs`; inputs are the block's `inventoryInSlotIDs` among the
+other slots, else all of them; locked slots are never used. A machine with a recipe needing more slots than that keeps
+the plain page (`src/generator/integrations/recipeViewer.ts`).
 
 ### Living entities
 
@@ -398,7 +476,13 @@ against what the trigger or calling field provides, and missing ones are warned 
   reads, sent server-to-client (to the players in the dimension, or one player) or client-to-server, with
   registration for every loader and version.
 - **Triggers.** A procedure with `globalTrigger` is registered on that game event in `<Mod>Procedures.init`
-  (`src/procedures/triggers.ts`). Element fields of kind `procedure` (item, tool, block events) call the
+  (`src/procedures/triggers.ts`). Every trigger the editor offers is generated on all five engines; client
+  triggers (world loaded/unloaded, client load, left click air, right click empty hand) are registered in the
+  `<Mod>Client` class instead. Where Fabric API has no event, MCEdge generates its own hook
+  (`src/procedures/fabricHooks.ts`): a `procedures/<Id>Events` listener list fired by a `<Id>HookMixin`.
+  `entity_grief` has no common hook on Fabric and is skipped there with a build warning.
+  `tools/codegen-test/triggers-check.ts` checks the trigger table, the editor options, the coverage layers and
+  the generated registrations. Element fields of kind `procedure` (item, tool, block events) call the
   procedure from the generated element class with the dependencies that event provides.
 - **Blockly fields** in other element types (`blockly`) store the same IR and are edited with the same canvas.
   A command's `argsxml` program is compiled as procedure `command:<id>` (`<Id>CommandProgram`) and runs when the

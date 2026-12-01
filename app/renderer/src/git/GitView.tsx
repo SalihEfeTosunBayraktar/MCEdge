@@ -6,6 +6,7 @@ import { ActionButton, DataTable, Dialog, FindBar, FormGroup, FormRow, SidePanel
 import { EmptyState, TabsRow } from "../dock/Dock.tsx";
 import { language, t } from "../strings.ts";
 import { layoutGraph, parseRefs, type GraphEdge, type GraphRow } from "./graph.ts";
+import { reason } from "../ipcError.ts";
 
 interface Props {
   dir: string;
@@ -91,7 +92,7 @@ export function GitView({ dir, onFilesChanged }: Props) {
       setBranches(await api.gitBranches(dir));
       if (changesFiles) onFilesChanged();
     } catch (error) {
-      setOutput({ ok: false, text: String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']+': Error: /, "") });
+      setOutput({ ok: false, text: reason(error) });
     } finally {
       setBusy(false);
     }

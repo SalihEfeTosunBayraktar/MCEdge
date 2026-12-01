@@ -5,11 +5,12 @@ import { Icon } from "./Icon.tsx";
 import type { ElementTag, ProjectSnapshot } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { useAutosave } from "../hooks/useAutosave.ts";
+import { mergeKeyed } from "../live/merge.ts";
 import { elementName, elementsOf } from "../model.ts";
 import { t, type StringKey } from "../strings.ts";
 import { MiniBar, RefDatalists } from "./ElementFields.tsx";
-import { ActionButton, DataTable, FindBar, FindSelect, FormGroup, FormRow, Problems, Separator, useDialogFocus } from "./ui.tsx";
-import { InspectorToggle, ViewShell, type DockSection } from "../dock/Dock.tsx";
+import { ActionButton, ContextLead, DataTable, FindBar, FindSelect, FormGroup, FormRow, Problems, Separator, useDialogFocus } from "./ui.tsx";
+import { DrawerToggle, ViewShell, useDrawer, type DockSection } from "../dock/Dock.tsx";
 import { useRevealQuery } from "../hooks/reveal.ts";
 
 /** Autocomplete list (ElementFields' RefDatalists) per tag type; types without one get this mod's elements only. */
@@ -27,7 +28,8 @@ interface Props {
  * its elements to ("minecraft:logs"). The selected tag and its entries are edited in the side panel.
  */
 export function TagsView({ snapshot, onSaved }: Props) {
-  const [tags, setTags] = useAutosave<ElementTag[]>(snapshot.tags, async (next) => onSaved(await api.saveTags(snapshot.dir, next)));
+  const [tags, setTags] = useAutosave<ElementTag[]>(snapshot.tags, async (next, base) => onSaved(await api.saveTags(snapshot.dir, next, base)),
+    (base, mine, theirs) => mergeKeyed(base, mine, theirs, (tag) => `${tag.type}|${tag.id}`));
   const [query, setQuery] = useState("");
   useRevealQuery("tags", setQuery);
   const [filter, setFilter] = useState<"all" | TagType>("all");
@@ -35,6 +37,7 @@ export function TagsView({ snapshot, onSaved }: Props) {
   const [entry, setEntry] = useState<number>();
   const [newEntry, setNewEntry] = useState("");
   const [common, setCommon] = useState(false);
+  const drawer = useDrawer();
   const modId = snapshot.project.mod.id;
   const q = query.trim().toLowerCase();
   const rows = tags.map((tag, index) => ({ tag, index }))
@@ -57,6 +60,7 @@ export function TagsView({ snapshot, onSaved }: Props) {
     if (q && !`${modId}:tag_${n}`.includes(q)) setQuery("");
     setSelected(tags.length);
     setEntry(undefined);
+    drawer.show();
   };
   /** Tags > Common tags: a picked common tag, added with the ticked entries or merged into the same tag already listed. */
   const addCommon = (tag: ElementTag) => {
@@ -135,12 +139,12 @@ export function TagsView({ snapshot, onSaved }: Props) {
 
   return (
     <section className="view">
+      <ContextLead><ActionButton icon="plus" label={t("tags.add")} tone="primary" onClick={add} /></ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("tags.search")} meta={t("tags.count", { count: tags.length })}
         actions={<>
           <ActionButton icon="tag" label={t("tags.common")} onClick={() => setCommon(true)} />
           {current && <ActionButton icon="trash" label={t("action.deleteSelected")} tone="danger" onClick={remove} />}
-          <ActionButton icon="plus" label={t("tags.add")} tone="primary" onClick={add} />
-          <InspectorToggle />
+          <DrawerToggle open={drawer.open} onToggle={drawer.toggle} />
         </>}>
         <FindSelect icon="filter" label={t("find.filter")} value={filter} onChange={setFilter} options={[
           { value: "all", label: t("tags.allTypes") }, ...TAG_TYPES.map((type) => ({ value: type, label: typeLabel(type) })),
@@ -149,7 +153,7 @@ export function TagsView({ snapshot, onSaved }: Props) {
       {common && <CommonTagsDialog snapshot={snapshot} tags={tags} onAdd={addCommon} onClose={() => setCommon(false)} />}
       <RefDatalists snapshot={snapshot} />
       <datalist id="ref-tag-own">{own.map(({ typeId, element }) => <option key={element.id} value={element.id}>{elementName(typeId, element)}</option>)}</datalist>
-      <ViewShell sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="tagsinsp">
+      <ViewShell sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="tagsinsp" drawer={drawer.open} onCloseDrawer={drawer.close}>
         <DataTable rows={rows} rowKey={(r) => String(r.index)} selected={selected === undefined ? undefined : String(selected)}
           onSelect={(key) => (setSelected(Number(key)), setEntry(undefined))} empty={tags.length ? t("list.noMatch") : t("tags.empty")}
           columns={[

@@ -1,13 +1,15 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { typeFields, withDefaults, type Element, type ElementType } from "../elements/model.ts";
 import { elementJsonSchema, typeRegistry } from "../elements/registry.ts";
+import { writeFileAtomic } from "../fsAtomic.ts";
 import { ROOT } from "../paths.ts";
 import { renameRuleReads, ruleNameOf } from "./gameRules.ts";
 import { NO_FOLDERS, type ProjectFolders } from "./folders.ts";
 import { loadV1Elements, V1_FOLDERS, V1_SCHEMA_FILES } from "./migrate.ts";
 import type { ProblemSettings } from "./problems.ts";
-import type { ModInfo, ModProject, Variable } from "./types.ts";
+import type { LoadIssue, ModInfo, ModProject, Variable } from "./types.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * On-disk layout (one file per element keeps git diffs and merges small):
@@ -69,10 +71,10 @@ export function needsMigration(dir: string): boolean {
 
 export function loadProject(dir: string): ModProject {
   const header = readHeader(dir);
-  if (header.schemaVersion > SCHEMA_VERSION) throw new Error(`project schema ${header.schemaVersion} is newer than this MCEdge supports`);
-  const variablesFile = join(dir, VARIABLES_FILE);
+  if (header.schemaVersion > SCHEMA_VERSION) throw new UserError("error.project.newerSchema", { version: header.schemaVersion });
   const registry = typeRegistry();
-  const raw = header.schemaVersion === 1 ? loadV1Elements(dir) : loadElements(dir, registry.types);
+  const loadIssues: LoadIssue[] = [];
+  const raw = header.schemaVersion === 1 ? loadV1Elements(dir) : loadElements(dir, registry.types, loadIssues);
   const elements: Record<string, Element[]> = {};
   for (const [typeId, list] of Object.entries(raw)) {
     const type = registry.byId.get(typeId);
@@ -82,11 +84,17 @@ export function loadProject(dir: string): ModProject {
     schemaVersion: SCHEMA_VERSION,
     mod: { ...MOD_DEFAULTS, ...header.mod },
     elements,
-    variables: existsSync(variablesFile) ? readJson<{ variables: Variable[] }>(variablesFile).variables : [],
+    variables: loadVariables(dir),
     localization: loadLocalization(dir),
     folders: existsSync(join(dir, FOLDERS_FILE)) ? readJson<ProjectFolders>(join(dir, FOLDERS_FILE)) : NO_FOLDERS,
     ...(existsSync(join(dir, TEXTURE_FOLDERS_FILE)) ? { textureFolders: readJson<ProjectFolders>(join(dir, TEXTURE_FOLDERS_FILE)) } : {}),
+    ...(loadIssues.length ? { loadIssues } : {}),
   };
+}
+
+/** The mod info as loadProject reads it, without reading the elements (Q302: build start needs only this on the main process). */
+export function loadModInfo(dir: string): ModInfo {
+  return { ...MOD_DEFAULTS, ...readHeader(dir).mod };
 }
 
 /** One element of a current-layout project as loadProject reads it (undefined when its file is missing). */
@@ -113,6 +121,12 @@ export function saveProject(dir: string, project: ModProject): void {
 /** Before any partial save, an old-layout project is rewritten as a whole (see the layout note above). */
 function ensureCurrent(dir: string): void {
   if (needsMigration(dir)) saveProject(dir, loadProject(dir));
+}
+
+/** The variables as loadProject reads them. */
+export function loadVariables(dir: string): Variable[] {
+  const file = join(dir, VARIABLES_FILE);
+  return existsSync(file) ? readJson<{ variables: Variable[] }>(file).variables : [];
 }
 
 export function saveModInfo(dir: string, mod: ModInfo): void {
@@ -146,19 +160,19 @@ export function elementFile(dir: string, typeId: string, id: string): string {
 /** Removes one element file. */
 export function deleteElement(dir: string, typeId: string, id: string): void {
   ensureCurrent(dir);
-  if (!/^[a-z0-9_]+$/.test(id)) throw new Error(`bad element id: ${id}`);
+  if (!/^[a-z0-9_]+$/.test(id)) throw new UserError("error.element.badId", { id });
   rmSync(join(dir, "elements", elementType(typeId).folder, `${id}.json`));
 }
 
 export function saveFolders(dir: string, folders: ProjectFolders): void {
   ensureCurrent(dir);
-  writeFileSync(join(dir, FOLDERS_FILE), JSON.stringify(folders, null, 2) + "\n");
+  writeFileAtomic(join(dir, FOLDERS_FILE), JSON.stringify(folders, null, 2) + "\n");
 }
 
 /** Writes texture-folders.json (KUYRUK 177). */
 export function saveTextureFolders(dir: string, folders: ProjectFolders): void {
   ensureCurrent(dir);
-  writeFileSync(join(dir, TEXTURE_FOLDERS_FILE), JSON.stringify(folders, null, 2) + "\n");
+  writeFileAtomic(join(dir, TEXTURE_FOLDERS_FILE), JSON.stringify(folders, null, 2) + "\n");
 }
 
 export function loadProblemSettings(dir: string): ProblemSettings {
@@ -169,7 +183,7 @@ export function loadProblemSettings(dir: string): ProblemSettings {
 /** Writes problems.json; no settings left removes the file. */
 export function saveProblemSettings(dir: string, settings: ProblemSettings): void {
   const file = join(dir, PROBLEMS_FILE);
-  if (Object.keys(settings).length) writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
+  if (Object.keys(settings).length) writeFileAtomic(file, JSON.stringify(settings, null, 2) + "\n");
   else rmSync(file, { force: true });
 }
 
@@ -187,7 +201,7 @@ export function saveLocalization(dir: string, localization: Record<string, Recor
 
 function elementType(typeId: string): ElementType {
   const type = typeRegistry().byId.get(typeId);
-  if (!type) throw new Error(`unknown element type: ${typeId}`);
+  if (!type) throw new UserError("error.element.unknownType", { type: typeId });
   return type;
 }
 
@@ -201,12 +215,24 @@ function writeModInfo(dir: string, mod: ModInfo): void {
 
 function writeElement(dir: string, typeId: string, element: Element): void {
   const type = elementType(typeId);
-  if (!/^[a-z0-9_]+$/.test(element.id)) throw new Error(`bad element id: ${element.id}`);
+  if (!/^[a-z0-9_]+$/.test(element.id)) throw new UserError("error.element.badId", { id: element.id });
   const folder = join(dir, "elements", type.folder);
   mkdirSync(folder, { recursive: true });
   writeElementSchema(dir, type);
   const keyOrder = ["$schema", "id", "title", ...typeFields(type).map((f) => f.key)];
+  keepCorruptCopy(join(folder, `${element.id}.json`));
   writeJson(join(folder, `${element.id}.json`), { $schema: `../../schemas/elements/${type.id}.schema.json`, ...element }, keyOrder);
+}
+
+/** An element file that cannot be parsed (loading skipped it) is copied to <file>.corrupt before a save replaces it, never lost silently (Q324). */
+function keepCorruptCopy(file: string): void {
+  if (!existsSync(file)) return;
+  try {
+    JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    copyFileSync(file, `${file}.corrupt`);
+    console.warn(`${file} was not valid JSON; the old content is kept in ${file}.corrupt`);
+  }
 }
 
 /** Keeps schemas/elements/<type>.schema.json in step with the type definition; untouched when unchanged. */
@@ -217,8 +243,7 @@ function writeElementSchema(dir: string, type: ElementType): boolean {
 /** Writes a text file unless it already holds that text (line endings aside: a CRLF checkout is not a change). */
 function writeIfChanged(path: string, text: string): boolean {
   if (existsSync(path) && readFileSync(path, "utf8").replace(/\r\n/g, "\n") === text.replace(/\r\n/g, "\n")) return false;
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
+  writeFileAtomic(path, text);
   return true;
 }
 
@@ -263,7 +288,7 @@ function writeLocalization(dir: string, localization: Record<string, Record<stri
     const file = join(folder, `${lang}.json`);
     // A language whose keys, order and texts are as on disk is not rewritten, so its line ends and layout stay.
     if (existsSync(file) && sameEntries(file, entries)) continue;
-    writeFileSync(file, JSON.stringify(entries, null, 2) + "\n");
+    writeFileAtomic(file, JSON.stringify(entries, null, 2) + "\n");
   }
 }
 
@@ -290,23 +315,38 @@ function removeV1Files(dir: string): void {
   for (const name of V1_SCHEMA_FILES) rmSync(join(dir, "schemas", name), { force: true });
 }
 
-function loadElements(dir: string, types: ElementType[]): Record<string, Element[]> {
+/**
+ * An element file that cannot be read (a git conflict marker, a half-written file) is skipped and reported in `issues`
+ * with its path and the parse error, so the rest of the project still opens (Q324).
+ */
+function loadElements(dir: string, types: ElementType[], issues: LoadIssue[]): Record<string, Element[]> {
   const result: Record<string, Element[]> = {};
   for (const type of types) {
     const folder = join(dir, "elements", type.folder);
     if (!existsSync(folder)) continue;
-    result[type.id] = readdirSync(folder)
-      .filter((name) => name.endsWith(".json"))
-      .sort()
-      .map((name) => {
-        const { $schema: _, ...element } = readJson<Element & { $schema?: string }>(join(folder, name));
-        return element;
-      });
+    const list: Element[] = [];
+    for (const name of readdirSync(folder).filter((n) => n.endsWith(".json")).sort()) {
+      try {
+        const parsed = readJson<Element & { $schema?: string }>(join(folder, name));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new UserError("error.project.notObject");
+        const { $schema: _, ...element } = parsed;
+        list.push(element);
+      } catch (error) {
+        issues.push({ path: `elements/${type.folder}/${name}`, error: errorText(error, join(folder, name)) });
+      }
+    }
+    result[type.id] = list;
   }
   return result;
 }
 
-function loadLocalization(dir: string): Record<string, Record<string, string>> {
+/** The parse error without the absolute file path readJson put in front (the issue carries the project-relative path). */
+function errorText(error: unknown, file: string): string {
+  const text = (error instanceof Error ? error.message : String(error)).replace(`${file}: `, "").replace(/\s+/g, " ");
+  return text.length > 200 ? `${text.slice(0, 200)}...` : text;
+}
+
+export function loadLocalization(dir: string): Record<string, Record<string, string>> {
   const folder = join(dir, LOCALIZATION_DIR);
   if (!existsSync(folder)) return {};
   return Object.fromEntries(
@@ -316,12 +356,18 @@ function loadLocalization(dir: string): Record<string, Record<string, string>> {
   );
 }
 
+/** Parses a project file; a parse error names the file (the bare JSON error does not). */
 function readJson<T>(path: string): T {
-  return JSON.parse(readFileSync(path, "utf8"));
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new UserError("error.project.badJson", { path, detail: error.message });
+    throw error;
+  }
 }
 
 function writeJson(path: string, value: object, keyOrder: readonly string[]): void {
-  writeFileSync(path, JSON.stringify(ordered(value, keyOrder), null, 2) + "\n");
+  writeFileAtomic(path, JSON.stringify(ordered(value, keyOrder), null, 2) + "\n");
 }
 
 function ordered<T extends object>(value: T, keyOrder: readonly string[]): T {

@@ -26,6 +26,8 @@ export default defineConfig({
   },
   preload: {
     build: {
+      // The sandboxed preload can only require electron: immer (applies the patches of saves, Q286) is bundled in.
+      externalizeDeps: { exclude: ["immer"] },
       rollupOptions: {
         input: { index: resolve(__dirname, "app/preload/index.ts") },
         // CommonJS preload keeps the renderer sandbox enabled.

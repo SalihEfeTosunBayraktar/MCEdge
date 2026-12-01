@@ -7,10 +7,10 @@
  * Full set (every screen) in en dark at 1280x720 (100 % and 150 %); the core set (grid, item page 1, resources, preferences, new
  * project, Problems panel, welcome) at all four views in all four language and theme passes.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyProject, launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = process.env.AUDIT_OUT ?? evidence("design/279/shots");
 const ETR = "C:/MyProjects/AI-Assisted/ETREconomy-MCEdge";
@@ -73,7 +73,7 @@ const closeOverlays = async (app: App) => {
   await app.key("Escape");
   await app.sleep(150);
   await app.eval(`(() => {
-    if (document.querySelector(".addpop")) document.querySelector(".view .actions .abtn.primary")?.click();
+    if (document.querySelector(".addpop")) document.querySelector(".ctxlead .abtn.primary")?.click();
     const dialog = document.querySelector(".dialog");
     if (dialog) [...dialog.querySelectorAll("button")].find((b) => /^(Close|Cancel|Kapat|İptal|Vazgeç)$/.test(b.textContent.trim()))?.click();
   })()`);
@@ -113,9 +113,9 @@ async function editorPages(app: App, stem: string, query: string, views: View[],
     await openElement(app, query);
     await shoot(app, `editor-${stem}-p1`, views);
     if (!allPages) return;
-    const pages = await app.eval<number>(`document.querySelectorAll(".pagetabs .ltab").length`);
+    const pages = await app.eval<number>(`document.querySelectorAll(".pageindex .pgi").length`);
     for (let p = 1; p < pages; p++) {
-      await app.eval(`document.querySelectorAll(".pagetabs .ltab")[${p}].click()`);
+      await app.eval(`document.querySelectorAll(".pageindex .pgi")[${p}].click()`);
       await app.sleep(350);
       await shoot(app, `editor-${stem}-p${p + 1}`, views);
     }
@@ -203,7 +203,7 @@ async function run(pass: Pass, full: boolean) {
     if (full) {
       await step("new element", async () => {
         await home(app);
-        await app.click(".view .actions .abtn.primary");
+        await app.click(".ctxlead .abtn.primary");
         await app.waitFor(`document.querySelector(".addpop")`);
         await shoot(app, "dialog-new-element", wide);
         await app.eval(`[...document.querySelectorAll(".addpop .ptype")].find((b) => /^(Item|Eşya)$/.test(b.querySelector(".pname").textContent))?.click()`);
@@ -232,7 +232,7 @@ async function run(pass: Pass, full: boolean) {
         await closeOverlays(app);
         await app.eval(`document.querySelector('.rail .rtab[data-section="resources"]')?.click()`);
         await app.sleep(500);
-        await app.click(".view .actions .abtn.primary");
+        await app.click(".ctxlead .abtn.primary");
         await app.waitFor(`document.querySelector(".dialog")`);
         await shoot(app, "dialog-new-texture", wide);
         await closeOverlays(app);
@@ -272,7 +272,7 @@ async function run(pass: Pass, full: boolean) {
 
 async function welcome(pass: Pass, views: View[]) {
   current = pass;
-  const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+  const userData = makeTempDir("mcedge-ui-data-");
   writeFileSync(join(userData, "app-state.json"), JSON.stringify({
     exportFolders: {}, preferences: { language: pass.lang, theme: pass.theme, fontScale: 1, uiFont: "", codeFont: "", level: "java", mode: "advanced" },
     recent: [{ dir: pass.dir, name: "ETREconomy", openedAt: new Date().toISOString() }, { dir: "C:\\missing\\old-mod", name: "old-mod", openedAt: "2026-10-01T10:00:00Z" }],

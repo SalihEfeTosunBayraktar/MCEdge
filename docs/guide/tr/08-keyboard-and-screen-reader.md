@@ -15,7 +15,7 @@ MCEdge'deki her işlem klavyeyle yapılabilir; denetimlerin ekran okuyucu için 
 - Öğe kutucukları: **Sol**, **Sağ**, **Yukarı**, **Aşağı**, **Home** ve **End** sonraki kutucuğa geçer ve onu seçer; **Enter** açar, **F2** yeniden adlandırır, **Delete** siler.
 - Tablolar (Ayrıntılar görünümü, etiketler, değişkenler, son projeler, çeviriler): Tab tabloya bir kez gider, **Yukarı** ve **Aşağı** (ve **Page Up**, **Page Down**, **Home**, **End**) seçili satırı değiştirir, **Enter** açar. Çeviri tablosu hücreler arasında dört okla gezer, **Enter** veya **F2** hücreyi düzenler.
 - Seçenek listeleri (seçiciler, parça listeleri): ok tuşları odağı taşır, **Enter** veya **Boşluk** seçer.
-- Sekme şeritleri (düzenleyici sayfaları, alt paneller): **Sol** ve **Sağ** sonraki sekmeye geçer ve gösterir. Açık düzenleyiciler şeridinde oklar yalnız odağı taşır; **Enter** düzenleyiciyi gösterir, **Delete** sekmeyi kapatır.
+- Sekme şeritleri (düzenleyici sayfaları, alt paneller): **Sol** ve **Sağ** sonraki sekmeye geçer ve gösterir. Açık düzenleyiciler sol menüde, bölümlerinin altında türe göre gruplanır: Tab her gruba ve düzenleyiciye gider, grupta **Enter** grubu daraltır ya da genişletir, düzenleyicide **Enter** gösterir, **Delete** kapatır, **Shift+F10** menüsünü açar (kapat, kaydet ve kapat, diğerlerini kapat, grubu ya da tümünü kapat, bölümünde göster).
 
 ## Doku düzenleyici
 

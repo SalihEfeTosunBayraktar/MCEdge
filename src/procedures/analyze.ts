@@ -1,5 +1,5 @@
 import { BLOCKS, BLOCKS_BY_ID } from "./blocks/index.ts";
-import { codeFor, type BlockDef, type CodeArgs, type Loader } from "./blockTypes.ts";
+import { codeFor, javaCodeLoader, javaCodeLoaderMatches, type BlockDef, type CodeArgs, type Loader } from "./blockTypes.ts";
 import { HELPERS, helperCode } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
 import {
@@ -129,8 +129,10 @@ export interface BlockWarning {
   /** IR path of the block ("stacks[0].blocks[2]"). */
   path: string;
   block: string;
-  kind: "missing_dependency" | "not_generated" | "unknown_block" | "unknown_variable" | "unknown_procedure" | "empty_input" | "unattached";
+  kind: "missing_dependency" | "not_generated" | "java_loader" | "unknown_block" | "unknown_variable" | "unknown_procedure" | "empty_input" | "unattached";
   message: string;
+  /** Loader a java_code block is written for, for java_loader. */
+  loader?: string;
   /** Missing dependencies, for missing_dependency. */
   deps?: Dependency[];
 }
@@ -168,6 +170,11 @@ export function analyzeProcedure(ir: ProcedureIR, options: AnalyzeOptions): Anal
     }
     if (engine && !blockGenerated(def, engine.gen, engine.loader)) {
       warnings.push({ path, block: node.block, kind: "not_generated", message: `${engine.name} does not generate this block yet` });
+    }
+    // java_code written for one loader (set, or inferred from its imports, Q305) does nothing on another.
+    if (engine && def.id === "java_code" && node.fields?.gen === engine.gen && !javaCodeLoaderMatches(node.fields, engine.loader)) {
+      const loader = javaCodeLoader(node.fields);
+      warnings.push({ path, block: node.block, kind: "java_loader", loader, message: `Java written for ${loader} does nothing on ${engine.name}` });
     }
     for (const field of def.fields ?? []) {
       const value = String(node.fields?.[field.name] ?? "");

@@ -187,6 +187,42 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
         playersOf(level).remove(player);
     }
 
+    /**
+     * Q376: what the server holds now, summed over its dimensions, for the resource audit: entities, ticking block
+     * entities (and their count per block entity type, Q378), loaded chunks, fake and real players, and the mean tick time (ms) of the last 100 ticks.
+     */
+    static java.util.Map<String, Object> world(net.minecraft.server.MinecraftServer server) throws Exception {
+        int entities = 0, tickers = 0, chunks = 0;
+        java.util.Map<String, Object> tickerTypes = new java.util.TreeMap<>();
+${legacy ? `        int blockEntities = 0;
+        for (${N.Level} level : server.getAllLevels()) {
+            for (Object ignored : level.getAllEntities()) entities++;
+            tickers += level.tickableBlockEntities.size();
+            for (net.minecraft.tileentity.TileEntity ticker : level.tickableBlockEntities)
+                tickerTypes.merge(String.valueOf(net.minecraft.util.registry.Registry.BLOCK_ENTITY_TYPE.getKey(ticker.getType())), 1, (a, b) -> (Integer) a + (Integer) b);
+            blockEntities += level.blockEntityList.size();
+            chunks += level.getChunkSource().getLoadedChunksCount();
+        }` : `        java.lang.reflect.Field tickerList = net.minecraft.world.level.Level.class.getDeclaredField("blockEntityTickers");
+        tickerList.setAccessible(true);
+        for (${N.Level} level : server.getAllLevels()) {
+            for (Object ignored : level.getAllEntities()) entities++;
+            tickers += ((java.util.List<?>) tickerList.get(level)).size();
+            for (Object ticker : (java.util.List<?>) tickerList.get(level))
+                tickerTypes.merge(((net.minecraft.world.level.block.entity.TickingBlockEntity) ticker).getType(), 1, (a, b) -> (Integer) a + (Integer) b);
+            chunks += level.getChunkSource().getLoadedChunksCount();
+        }`}
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("entities", entities);
+        out.put("blockEntityTickers", tickers);
+        out.put("tickerTypes", tickerTypes);
+${legacy ? `        out.put("blockEntities", blockEntities);
+` : ""}        out.put("chunks", chunks);
+        out.put("players", server.getPlayerList().getPlayers().size());
+        out.put("mspt", Math.round(${legacy ? "server.getAverageTickTime()" : "server.getAverageTickTimeNanos() / 1.0e6"} * 100.0) / 100.0);
+        out.put("tick", server.getTickCount());
+        return out;
+    }
+
     /** The block at a position as "namespace:id" and, when it has any, "[property=value,...]". */
     static String block(Object level, int x, int y, int z) {
         ${N.BlockState} state = ((${N.Level}) level).getBlockState(new ${N.BlockPos}(x, y, z));
@@ -251,12 +287,17 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
     }
 
     /** Right-click a block the way a client does (the loader's interaction events fire). */
-    static String useBlock(Object object, int x, int y, int z, String face, String hand) {
+    static String useBlock(Object object, int x, int y, int z, double[] at, String face, String hand, boolean sneak) {
         ${N.Player} player = (${N.Player}) object;
         ${N.Direction} side = ${N.Direction}.byName(face);
         ${N.BlockPos} pos = new ${N.BlockPos}(x, y, z);
-        ${N.Hit} hit = new ${N.Hit}(new ${N.Vec}(x + 0.5, y + 0.5, z + 0.5), side == null ? ${N.Direction}.UP : side, pos, false);
-        return ${N.result(`player.gameMode.useItemOn(player, levelOf(player), player.getItemInHand(hand(hand)), hand(hand), hit)`)};
+        ${N.Hit} hit = new ${N.Hit}(new ${N.Vec}(x + at[0], y + at[1], z + at[2]), side == null ? ${N.Direction}.UP : side, pos, false);
+        player.setShiftKeyDown(sneak);
+        try {
+            return ${N.result(`player.gameMode.useItemOn(player, levelOf(player), player.getItemInHand(hand(hand)), hand(hand), hit)`)};
+        } finally {
+            player.setShiftKeyDown(false);
+        }
     }
 
     static String useItem(Object object, String hand) {
@@ -264,9 +305,24 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
         return ${N.result(`player.gameMode.useItem(player, levelOf(player), player.getItemInHand(hand(hand)), hand(hand))`)};
     }
 
-    static String useEntity(Object object, Object target, String hand) {
+    /** The movement keys a player holds and where it looks, as its client would send them. */
+    static void input(Object object, boolean forward, boolean backward, boolean left, boolean right, Double yaw, Double pitch) {
         ${N.Player} player = (${N.Player}) object;
-        return ${N.result(interact)};
+${legacy ? `        player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F : 0.0F), (forward ? 1.0F : 0.0F) - (backward ? 1.0F : 0.0F), false, false);
+        if (yaw != null) player.yRot = yaw.floatValue();
+        if (pitch != null) player.xRot = pitch.floatValue();` : `        player.setLastClientInput(new net.minecraft.world.entity.player.Input(forward, backward, left, right, false, false, false));
+        if (yaw != null) player.setYRot(yaw.floatValue());
+        if (pitch != null) player.setXRot(pitch.floatValue());`}
+    }
+
+    static String useEntity(Object object, Object target, String hand, boolean sneak) {
+        ${N.Player} player = (${N.Player}) object;
+        player.setShiftKeyDown(sneak);
+        try {
+            return ${N.result(interact)};
+        } finally {
+            player.setShiftKeyDown(false);
+        }
     }
 
     /** The nearest entity of a type (id, "minecraft:" assumed) within a radius of a position. */

@@ -4,13 +4,13 @@ import { asProgram, countBlocks, DEPENDENCIES, isIdentifier, LOCAL_TYPES, type L
 import { inferDependencies } from "../../../../src/procedures/analyze.ts";
 import { procedureLookup, PROGRAM_FIELD } from "../../../../src/procedures/project.ts";
 import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
-import { FieldList, type FormContext } from "../components/ElementFields.tsx";
+import { FieldList, rowKeys, type FormContext } from "../components/ElementFields.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { ActionButton, FormGroup, PanelGrip, Separator, ShortcutsButton, TabList } from "../components/ui.tsx";
 import { elementName } from "../model.ts";
 import { t } from "../strings.ts";
 import { callersOf, compileFor, procEnvOf, procedureWarnings, projectChoices, providedFor } from "./checks.ts";
-import { ProcedureWorkspace, type WorkspaceApi } from "./ProcedureWorkspace.tsx";
+import { ProcedureWorkspace, type WorkspaceApi } from "./LazyWorkspace.tsx";
 
 /** From this many blocks the editor suggests splitting the program: opening, zooming and dragging slow down (KUYRUK 188). */
 const BIG_PROGRAM = 2000;
@@ -200,7 +200,9 @@ function LocalVariables({ variables, onChange }: { variables: LocalVariable[]; o
       {variables.length === 0 ? <p className="listempty">{t("proc.noLocals")}</p> : (
         <div className="maprows">
           {variables.map((v) => (
-            <div key={v.name} className={`maprow ${v.name === selected ? "sel" : ""}`} onClick={() => setSelected(v.name)}>
+            <div key={v.name} className={`maprow ${v.name === selected ? "sel" : ""}`} tabIndex={0} role="group" aria-label={t("proc.localRow", { name: v.name })}
+              onClick={() => setSelected(v.name)} onFocus={() => setSelected(v.name)}
+              onKeyDown={rowKeys(() => (onChange(variables.filter((x) => x.name !== v.name)), setSelected(undefined)))}>
               <RenameInput value={v.name} taken={variables.map((x) => x.name)}
                 onRename={(to) => onChange(variables.map((x) => (x.name === v.name ? { ...x, name: to } : x)), { from: v.name, to })} />
               <span className="dim">{t(`proc.type.${v.type}` as never)}</span>

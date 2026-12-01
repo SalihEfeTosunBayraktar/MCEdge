@@ -6,11 +6,11 @@
  *   node tools/mcp-test/surface.ts [--build]
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 const sh = (cwd: string, ...args: string[]) => {
@@ -258,12 +258,12 @@ try {
   writeFileSync(join(project, "scratch.txt"), "x");
   await mcp.call("git_discard", { paths: ["scratch.txt"] });
   assert(!existsSync(join(project, "scratch.txt")), "git_discard deletes an untracked file");
-  const remote = join(mkdtempSync(join(tmpdir(), "mcedge-remote-")), "remote.git");
+  const remote = join(makeTempDir("mcedge-remote-"), "remote.git");
   spawnSync("git", ["init", "--bare", remote]);
   sh(project, "remote", "add", "origin", remote);
   await mcp.call("git_push");
   assert((await mcp.call("git_status")).upstream?.startsWith("origin/"), "git_push sets the upstream");
-  const other = join(mkdtempSync(join(tmpdir(), "mcedge-clone-")), "clone");
+  const other = join(makeTempDir("mcedge-clone-"), "clone");
   spawnSync("git", ["clone", remote, other]);
   sh(other, "-c", "user.email=a@b.c", "-c", "user.name=Other", "commit", "--allow-empty", "-m", "From another machine");
   sh(other, "push");
@@ -272,7 +272,7 @@ try {
 
   // ---- build and export (heavy) ----
   if (process.argv.includes("--build")) {
-    const folder = mkdtempSync(join(tmpdir(), "mcedge-jars-"));
+    const folder = makeTempDir("mcedge-jars-");
     const [result] = await mcp.call("export_jar", { engines: ["fabric-1.21.5"], folder });
     assert(result.ok && existsSync(result.jar), `export_jar ${result.jar ?? JSON.stringify(result.errors)}`);
   }

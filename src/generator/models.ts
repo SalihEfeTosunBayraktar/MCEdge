@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { scaleObjText, scaleTag, type BlockScale } from "../elements/blockScale.ts";
 import { convertBbmodel } from "../resources/blockbench.ts";
 import { objMaterials } from "../resources/modelTextures.ts";
 import { idClass, jstr } from "./java.ts";
@@ -28,13 +29,17 @@ import type { GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
 export type ModelKind = "json" | "obj";
 const NAME = /^[A-Za-z0-9_]+$/;
 
-interface Usage { kinds: Map<string, ModelKind> }
+interface Usage {
+  kinds: Map<string, ModelKind>;
+  /** Scaled copies of OBJ models (Q297): copy name -> the model it copies and its scale. */
+  scaled: Map<string, { name: string; scale: BlockScale }>;
+}
 const usages = new WeakMap<object, Map<string, Usage>>();
 function usage(env: GenEnv): Usage {
   const perProject = usages.get(env.generated) ?? new Map<string, Usage>();
   usages.set(env.generated, perProject);
   let known = perProject.get(env.engine.id);
-  if (!known) perProject.set(env.engine.id, (known = { kinds: new Map() }));
+  if (!known) perProject.set(env.engine.id, (known = { kinds: new Map(), scaled: new Map() }));
   return known;
 }
 
@@ -54,9 +59,12 @@ export function projectModelKind(env: GenEnv, name: string, kinds: ModelKind[] =
 /**
  * Model id ("<modid>:custom/<name>") of a project model used by an element, recorded for generation. A name that
  * is neither built in nor a project model is warned about and gives undefined, so the caller keeps its built-in
- * model. `kind` narrows the files looked at (a block's model type picks JSON or OBJ).
+ * model. `kind` narrows the files looked at (a block's model type picks JSON or OBJ). An OBJ model with a `scale`
+ * (Q297) gives a scaled copy of its geometry, "<modid>:custom/<name>_scaled_<tag>", written beside the shared model,
+ * so every loader draws it without its own transforms; a JSON model is scaled by the block's own model instead
+ * (customModelElements).
  */
-export function customModel(env: GenEnv, owner: string, name: string, kind?: ModelKind): string | undefined {
+export function customModel(env: GenEnv, owner: string, name: string, kind?: ModelKind, scale?: BlockScale): string | undefined {
   const found = projectModelKind(env, name, kind ? [kind] : ["json", "obj"]);
   if (!found && NAME.test(name) && existsSync(join(modelsDir(env), `${name}.java`))) {
     procedureBuild(env).warnings.push(`${owner}: "${name}" is a Java model (models/${name}.java), which this field cannot use here (a block needs the Java model type); the built-in model is used`);
@@ -67,7 +75,30 @@ export function customModel(env: GenEnv, owner: string, name: string, kind?: Mod
     return undefined;
   }
   usage(env).kinds.set(name, found);
+  if (scale && found === "obj") {
+    const copy = `${name}_scaled_${scaleTag(scale)}`;
+    usage(env).scaled.set(copy, { name, scale });
+    return `${env.modId}:custom/${copy}`;
+  }
   return `${env.modId}:custom/${name}`;
+}
+
+/**
+ * The elements a project JSON model draws, as generated for this game version: its own, else its nearest project
+ * parent's. Undefined when no model of the chain has elements (a vanilla parent draws it). Warnings about the model
+ * itself are given where the shared model is written, not here.
+ */
+export function customModelElements(env: GenEnv, name: string): unknown[] | undefined {
+  const seen = new Set<string>();
+  for (let current = name; projectModelKind(env, current, ["json"]) && !seen.has(current);) {
+    seen.add(current);
+    const model = jsonModel(env, current, { files: [], textures: [], images: [], sources: [], clientInit: [] }, () => {});
+    if (Array.isArray(model.elements)) return model.elements;
+    const parent = typeof model.parent === "string" ? model.parent : "";
+    if (!parent || (parent.includes(":") && !parent.startsWith(`${env.modId}:`))) return undefined;
+    current = parent.replace(new RegExp(`^(${env.modId}:)?(custom/)?`), "");
+  }
+  return undefined;
 }
 
 /**
@@ -97,6 +128,7 @@ export function projectModelOutputs(env: GenEnv): ModelOutputs {
   const warn = (text: string) => procedureBuild(env).warnings.push(text);
   const done = new Set<string>();
   const objModels: string[] = [];
+  const objResults = new Map<string, ObjResult>();
   // JSON models can name other project models as parents; those are written too.
   const queue = [...used.entries()];
   while (queue.length) {
@@ -115,10 +147,20 @@ export function projectModelOutputs(env: GenEnv): ModelOutputs {
       out.files.push({ path: `${path}.json`, json: JSON.stringify(model, null, 2) });
     } else {
       const obj = objModel(env, name, out, warn);
+      objResults.set(name, obj);
       objModels.push(name);
       out.files.push({ path: `${path}.obj`, json: obj.obj }, { path: `${path}.mtl`, json: obj.mtl });
       out.files.push({ path: `${path}.json`, json: JSON.stringify(objModelJson(env, name, obj.textures), null, 2) });
     }
+  }
+  // Scaled OBJ copies (Q297): the shared model's normalized geometry, scaled; its material library is the shared one.
+  for (const [copy, { name, scale }] of usage(env).scaled) {
+    const obj = objResults.get(name);
+    if (!obj) continue;
+    const path = `assets/${env.modId}/models/custom/${copy}`;
+    objModels.push(copy);
+    out.files.push({ path: `${path}.obj`, json: scaleObjText(obj.obj, scale) });
+    out.files.push({ path: `${path}.json`, json: JSON.stringify(objModelJson(env, copy, obj.textures), null, 2) });
   }
   if (objModels.length && env.loader === "fabric") {
     const source = fabricObjLoader(env, objModels);
@@ -153,8 +195,16 @@ function jsonModel(env: GenEnv, name: string, out: ModelOutputs, warn: (t: strin
   if (env.mc !== "26.3" && Array.isArray(model.elements)) model.elements = model.elements.map((el: Record<string, unknown>) => singleAxisElement(el, (t) => warn(`models/${name}.json: ${t}`)));
   const textures = (model.textures ?? {}) as Record<string, unknown>;
   for (const [key, value] of Object.entries(textures)) {
+    const note = (t: string) => warn(`models/${name}.json: ${t}`);
+    // 26.x writes a texture as {sprite, force_translucent}; the sprite is a texture reference like any other (Q370). Older versions read only text.
+    if (value && typeof value === "object" && typeof (value as { sprite?: unknown }).sprite === "string") {
+      const { sprite } = value as { sprite: string };
+      const ref = sprite.startsWith("#") ? sprite : textureRef(env, sprite, out, note);
+      textures[key] = env.mc === "26.3" ? { ...value, sprite: ref } : ref;
+      continue;
+    }
     if (typeof value !== "string" || value.startsWith("#")) continue;
-    textures[key] = textureRef(env, value, out, (t) => warn(`models/${name}.json: ${t}`));
+    textures[key] = textureRef(env, value, out, note);
   }
   return model;
 }
@@ -175,6 +225,33 @@ function textureRef(env: GenEnv, ref: string, out: ModelOutputs, warn: (t: strin
   const to = /^(block|item)\/[a-z0-9_/.-]+$/.test(clean) ? clean : `block/custom/${resourceBase(file)}`;
   out.textures.push({ from: relative(env.projectDir, file).replaceAll("\\", "/"), to });
   return `${env.modId}:${to}`;
+}
+
+/**
+ * Copies the project textures that locked (hand-edited) models name in this mod's namespace: nothing else in a generation
+ * knows about them (Q370). The locked file stays as it is, so a texture goes exactly where the model names it. Returns warnings.
+ */
+export function copyLockedModelTextures(env: GenEnv, outDir: string, lockedFiles: string[]): string[] {
+  const warnings: string[] = [];
+  const assets = `src/main/resources/assets/${env.modId}`;
+  for (const file of lockedFiles) {
+    if (!file.startsWith(`${assets}/models/`) || !file.endsWith(".json")) continue;
+    let textures: Record<string, unknown>;
+    try { textures = (JSON.parse(readFileSync(join(outDir, file), "utf8")) as { textures?: Record<string, unknown> }).textures ?? {}; }
+    catch (e) { warnings.push(`locked ${file}: ${(e as Error).message}`); continue; }
+    for (const value of Object.values(textures)) {
+      const ref = typeof value === "string" ? value : (value as { sprite?: unknown } | null)?.sprite;
+      if (typeof ref !== "string" || !ref.startsWith(`${env.modId}:`)) continue;
+      const path = ref.slice(env.modId.length + 1);
+      const target = join(outDir, assets, "textures", `${path}.png`);
+      if (existsSync(target)) continue;
+      const source = projectTexture(env, path);
+      if (!source) { warnings.push(`locked ${file}: texture "${ref}" is not a project texture`); continue; }
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target);
+    }
+  }
+  return warnings;
 }
 
 const resourceBase = (file: string) => file.replace(/^.*[\\/]/, "").replace(/\.png$/i, "").toLowerCase().replace(/[^a-z0-9_]+/g, "_");

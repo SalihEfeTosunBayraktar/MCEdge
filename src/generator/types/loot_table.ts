@@ -45,7 +45,7 @@ function element(table: Element, env: GenEnv): ElementContext {
   }));
 
   // Added to an existing table: the whole table rolls once more whenever the other one does.
-  const tableId = `${ns}:${str(table.name)}`;
+  const tableId = `${ns}:${str(table.name) || table.id}`;
   const target = str(table.lootTableToModify).trim();
   const targetId = target.includes(":") ? target : `minecraft:${target}`;
   const init: string[] = [];
@@ -72,7 +72,7 @@ function element(table: Element, env: GenEnv): ElementContext {
   }
 
   return {
-    dataPath: `${ns}/${legacy ? "loot_tables" : "loot_table"}/${str(table.name)}`,
+    dataPath: `${ns}/${legacy ? "loot_tables" : "loot_table"}/${str(table.name) || table.id}`,
     json: JSON.stringify(lootJson(env, { type: `minecraft:${TYPES[str(table.type)]}`, pools }), null, 2),
     init,
     files,

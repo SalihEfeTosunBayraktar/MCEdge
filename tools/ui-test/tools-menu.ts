@@ -10,12 +10,12 @@
  * Screenshots go to design/135/ (LIGHT=1 runs it in the light theme). GRADLE=0 skips the Gradle part.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportWorkspace } from "../../src/resources/files.ts";
 import { connect } from "../mcp-test/client.ts";
 import { assert, exampleProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/135");
 const theme = process.env.LIGHT ? "light" : "dark";
@@ -75,6 +75,8 @@ await run(async (app) => {
       await app.waitFor(`(document.querySelector("pre.log")?.textContent ?? "").includes("[mcedge] gradle help")`, 600000); // a cold checkout first downloads the JDK and Gradle
       await app.waitFor(`/BUILD SUCCESSFUL|BUILD FAILED/.test(document.querySelector("pre.log")?.textContent ?? "")`, 300000);
       assert((await log(app)).includes("BUILD SUCCESSFUL"), "gradle help ran");
+      // The task's process ends a moment after that line; a build before it is refused (the engine is busy).
+      await app.waitFor(`/idle/i.test(document.querySelector(".sitem.gradle")?.textContent ?? "")`, 120000);
 
       await app.key("b", 2);
       await app.waitFor(`/Gradle|gradle/.test([...document.querySelectorAll("pre.log")].map((p) => p.textContent).join(""))`, 120000);
@@ -107,7 +109,7 @@ await run(async (app) => {
     }
 
     // ---- ZIP import
-    const zipDir = mkdtempSync(join(tmpdir(), "mcedge-zip-"));
+    const zipDir = makeTempDir("mcedge-zip-");
     const zip = join(zipDir, "hello-workspace.zip");
     exportWorkspace(project, zip);
     const parent = join(zipDir, "imported");

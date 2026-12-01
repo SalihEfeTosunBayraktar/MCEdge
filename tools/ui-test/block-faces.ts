@@ -91,7 +91,7 @@ await run(async (app) => {
     await app.shot(`${OUT}/after-cube-light.png`);
     await app.setTheme("dark");
   }
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 
   // A slab draws its sides with the front texture: a click on a side opens that field; its other side fields say so.
   await open(app, "Ruby Slab");
@@ -112,13 +112,13 @@ await run(async (app) => {
   await saved(app, "slab_demo", "textureFront", "textures/ruby_apple.png");
   assert(stored("slab_demo").textureRight === "", "the right texture stays empty");
   await app.shot(`${OUT}/after-slab-dark.png`);
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 
   // A custom model has no cube faces: the main texture stays a plain row.
   await open(app, "Ruby Model");
   await app.waitFor(`document.querySelector('.frow[data-field="texture"]')`);
   assert(!(await app.eval<boolean>(`!!document.querySelector(".cuberow")`)), "no cube for a custom model");
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 }, { project, width: 1440, height: 900 });
 
 // Turkish names on the faces and the rows.

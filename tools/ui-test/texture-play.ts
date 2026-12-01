@@ -7,7 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePng } from "../../src/generator/png.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, expandFolders } from "./cdp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/194");
@@ -43,6 +43,8 @@ const playing = (app: App) => app.eval<boolean>(`!!document.querySelector(".play
 async function open(app: App) {
 
   await app.eval(`[...document.querySelectorAll(".rtab")].find((b) => /Resources|Kaynaklar/.test(b.textContent)).click()`);
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`[...document.querySelectorAll(".texcell")].some((c) => c.textContent.includes("pulse.png"))`, 10000);
   await app.click(".texcell", "pulse.png", { double: true });
   await app.waitFor(`document.querySelectorAll(".framecell").length === 2`);

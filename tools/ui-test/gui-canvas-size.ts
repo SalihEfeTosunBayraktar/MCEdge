@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, openSection, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, openSection, openBadge, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/gui-editor");
@@ -23,6 +23,8 @@ const CTRL = 2;
 await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "sizegui", { double: true });
+  await app.waitFor(`document.querySelector(".guistage")`);
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".sizectl")`);
   const zoom = await app.eval<number>(`Number(getComputedStyle(document.querySelector(".guistage")).getPropertyValue("--z"))`);
   const values = await app.eval<string[]>(`[...document.querySelectorAll(".sizectl input")].map((e) => e.value)`);
@@ -37,12 +39,14 @@ await run(async (app) => {
   assert(s1.w === 220 * zoom && s1.h === 120 * zoom, `canvas redrawn at once: ${JSON.stringify(s1)}`);
   await app.shot(`${OUT}/canvas-size-typed-dark.png`);
 
-  // Drag the corner: +30, +20 GUI pixels.
+  // Drag the corner: +30, +20 GUI pixels (the popover floats over the canvas corner: close it).
+  if (await app.eval<boolean>(`!!document.querySelector(".dk-badgepop")`)) await app.click(".dk-badgebtn");
   const h = await app.rect(".gcanvashandle");
   const c: [number, number] = [h.x + h.width / 2, h.y + h.height / 2];
   await app.drag(c, [c[0] + 30 * zoom, c[1] + 20 * zoom], 12);
   await waitSaved(app);
   assert(saved().width === 250 && saved().height === 140, `corner drag resized: ${JSON.stringify(saved())}`);
+  await openBadge(app);
   assert((await app.eval<string[]>(`[...document.querySelectorAll(".sizectl input")].map((e) => e.value)`)).join() === "250,140", "the fields follow the drag");
   await app.shot(`${OUT}/canvas-size-dragged-dark.png`);
 
@@ -64,14 +68,17 @@ await run(async (app) => {
   assert(await app.eval<boolean>(`[...document.querySelectorAll(".guiform input")].some((e) => e.value === "220")`), "the Screen tab shows the width");
 
   // Overlays: no size fields, no corner.
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "sizehud", { double: true });
   await app.waitFor(`document.querySelector(".guistage .gwidget")`);
+  await openBadge(app);
   assert(!(await app.eval<boolean>(`!!document.querySelector(".sizectl, .gcanvashandle")`)), "an overlay has no size fields or corner");
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "sizegui", { double: true });
+  await app.waitFor(`document.querySelector(".guistage")`);
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".sizectl")`);
   await app.setTheme("light");
   await app.shot(`${OUT}/canvas-size-light.png`);

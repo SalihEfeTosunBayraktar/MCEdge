@@ -1,8 +1,7 @@
 // Rename (src/ir/renamePlan.ts, src/ir/rename.ts) on a throwaway project: every reference form is rewritten, refusals and
 // failures leave the project unchanged. usage: node tools/codegen-test/rename-check.ts
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { findAllReferences, referencesOf } from "../../src/ir/references.ts";
 import { loadReferenceInput } from "../../src/ir/referenceInput.ts";
@@ -11,8 +10,9 @@ import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
 import { addElement } from "../ui-test/fixtures.ts";
 import { buildRefsProject, fingerprint } from "./refs-fixture.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const root = mkdtempSync(join(tmpdir(), "mcedge-rename-"));
+const root = makeTempDir("mcedge-rename-");
 try {
   const dir = join(root, "p");
   buildRefsProject(dir);

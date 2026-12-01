@@ -2,8 +2,7 @@
 // reaching the procedures that read the rule, on a throwaway project; plus the helper sources of every engine.
 // usage: node tools/codegen-test/game-rules-check.ts
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gameRuleIssues } from "../../src/ir/gameRules.ts";
 import { findAllReferences, referencesOf } from "../../src/ir/references.ts";
@@ -13,10 +12,11 @@ import { loadProject, saveElement } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
 import { HELPERS, helperCode } from "../../src/procedures/helpers.ts";
 import { addElement } from "../ui-test/fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const program = (...blocks: object[]) => ({ format: 1, variables: [], stacks: [{ x: 20, y: 20, blocks: [{ block: "start" }, ...blocks] }] });
 const read = (rule: string) => ({ block: "log", inputs: { text: { block: "text_from_number", inputs: { value: { block: "world_game_rule_number", fields: { rule } } } } } });
-const root = mkdtempSync(join(tmpdir(), "mcedge-rules-"));
+const root = makeTempDir("mcedge-rules-");
 try {
   const dir = join(root, "p");
   mkdirSync(dir, { recursive: true });

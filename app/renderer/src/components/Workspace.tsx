@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useViewState } from "../hooks/useViewState.ts";
 import { addFolder, elementKey, folderName, moveElements, NO_FOLDERS, parentFolder, moveFolder, removeFolder, renameFolder, setFolderColor, setFolderIcon, FOLDER_ICONS, subfolders, type ProjectFolders } from "../../../../src/ir/folders.ts";
 import type { Coverage, ProjectSnapshot, TaskSource } from "../../../shared/api.ts";
@@ -7,9 +8,9 @@ import { duplicateElement } from "../elementActions.ts";
 import { allElements, elementName, elementTexture, findElement, issuesFor, type ElementRef } from "../model.ts";
 import { t } from "../strings.ts";
 import { typeGenerated, typeOf } from "../types.ts";
-import { InspectorToggle, ViewShell } from "../dock/Dock.tsx";
-import { gridSections } from "./GridInspector.tsx";
+import { GridDrawer } from "./GridInspector.tsx";
 import { ELEMENT_DRAG, ElementTile } from "./ElementTile.tsx";
+import { VirtualGrid, type VirtualGridHandle } from "./VirtualGrid.tsx";
 import { DeleteElementDialog } from "./DeleteElementDialog.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { NewElementPopup } from "./NewElementPopup.tsx";
@@ -18,7 +19,8 @@ import { RenameDialog } from "./RenameDialog.tsx";
 import { UnlockCodeDialog } from "./LockedCodeDialog.tsx";
 import type { LockedFileChange } from "../../../../src/generator/lockedCode.ts";
 import { FOLDER_COLORS, COLOR_VALUE } from "../folderColors.ts";
-import { ActionBar, ActionButton, ContextMenu, DataTable, FindBar, FindSelect, Separator, type MenuItem } from "./ui.tsx";
+import { ActionButton, ContextMenu, DataTable, FindBar, FindSelect, SectionName, Separator, type MenuItem } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
 
 /** Drag data of a folder tile (KUYRUK 175); the path being dragged is kept too, as drag-over cannot read the data. */
 const FOLDER_DRAG = "application/x-mcedge-folder";
@@ -65,10 +67,13 @@ interface Props {
   /** Ctrl+N asked for the New popup (KUYRUK 128); cleared through onNewHandled once it is open. */
   newRequest?: boolean;
   onNewHandled?: () => void;
+  /** Show this (selected) element in the list (Q358, an open editor's "Show in Mod elements"): its folder, no search or filter. */
+  reveal?: ElementRef;
+  onRevealHandled?: () => void;
 }
 
 /** Mod elements: the section toolbar (New first, Delete last) over dense, selectable tiles. */
-export function Workspace({ snapshot, coverage, engineName, engineId, selected, usage, onSelect, onOpen, onChanged, onClearUsage, live, agentOn, onNewTask, newRequest, onNewHandled }: Props) {
+export function Workspace({ snapshot, coverage, engineName, engineId, selected, usage, onSelect, onOpen, onChanged, onClearUsage, live, agentOn, onNewTask, newRequest, onNewHandled, reveal, onRevealHandled }: Props) {
   // Kept while an element editor is open, so coming back shows the same list (per project).
   const [filter, setFilter] = useViewState<Filter>(snapshot.dir, "filter", "all");
   const [sort, setSort] = useViewState<Sort>(snapshot.dir, "sort", "type");
@@ -101,6 +106,23 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
   /** Keys of the elements selected with Ctrl or Shift (the primary selection is always among them). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [unused, setUnused] = useViewState<Set<string> | undefined>(snapshot.dir, "unused", undefined);
+  /** The details drawer (Q352): opened from the selection bar. */
+  const [drawer, setDrawer] = useState(false);
+  /** The View popover: filter, sort, layout and Unused. */
+  const [viewOpen, setViewOpen] = useState(false);
+  const viewBox = useRef<HTMLDivElement>(null);
+  /** The find bar's slots (Q357; the context bar's in Q352 phase 3): + New at its left, the folder path after the section crumb. */
+  const [slots, setSlots] = useState<{ lead?: HTMLElement; trail?: HTMLElement }>({});
+  useLayoutEffect(() => setSlots({
+    lead: document.querySelector<HTMLElement>(".content .findbar [data-slot=lead]") ?? undefined,
+    trail: document.querySelector<HTMLElement>(".content .findbar [data-slot=trail]") ?? undefined,
+  }), []);
+  useEffect(() => {
+    if (!viewOpen) return;
+    const down = (e: MouseEvent) => viewBox.current?.contains(e.target as Node) || setViewOpen(false);
+    document.addEventListener("mousedown", down);
+    return () => document.removeEventListener("mousedown", down);
+  }, [viewOpen]);
 
   const state = snapshot.project.folders ?? NO_FOLDERS;
   // Searching and filtering look through every folder; the Details table lists every folder with a Folder column.
@@ -111,7 +133,7 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
       onChanged(await api.saveFolders(snapshot.dir, change(state)));
       setFolderError("");
     } catch (e) {
-      setFolderError((e as Error).message);
+      setFolderError(reason(e));
     }
   };
   const finishNaming = async () => {
@@ -225,26 +247,30 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
    * Arrow keys move the focus (which selects the tile) to the neighbouring tile: Left/Right along the reading order,
    * Up/Down to the tile above or below, Home/End to the first and last (Q248).
    */
+  const grid = useRef<VirtualGridHandle>(null);
   const arrowTiles = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.altKey || e.metaKey || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
-    const all = [...e.currentTarget.querySelectorAll<HTMLElement>(".tile")];
-    const at = all.indexOf((e.target as HTMLElement).closest<HTMLElement>(".tile") as HTMLElement);
-    if (at < 0) return;
-    let next: HTMLElement | undefined;
-    if (e.key === "Home" || e.key === "End") next = e.key === "Home" ? all[0] : all[all.length - 1];
-    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") next = all[at + (e.key === "ArrowLeft" ? -1 : 1)];
-    else {
-      const from = all[at].getBoundingClientRect();
-      const down = e.key === "ArrowDown";
-      const column = (r: DOMRect) => Math.abs(r.left + r.width / 2 - (from.left + from.width / 2));
-      const rows = all.map((tile) => ({ tile, r: tile.getBoundingClientRect() })).filter(({ r }) => (down ? r.top >= from.bottom - 2 : r.bottom <= from.top + 2));
-      // The nearest row in that direction, and in it the tile in the same column.
-      const near = rows.reduce((best, c) => (best === undefined || (down ? c.r.top < best : c.r.top > best) ? c.r.top : best), undefined as number | undefined);
-      next = rows.filter(({ r }) => r.top === near).sort((a, b) => column(a.r) - column(b.r))[0]?.tile;
-    }
-    if (!next) return;
+    const at = Number((e.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell ?? NaN);
+    const total = gridCells;
+    if (Number.isNaN(at) || !grid.current) return;
+    const columns = grid.current.windowed ? grid.current.columns : plainColumns(e.currentTarget);
+    let next: number | undefined;
+    if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = total - 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") next = at + (e.key === "ArrowLeft" ? -1 : 1);
+    else if (e.key === "ArrowUp") next = at - columns;
+    // Down from a column the last row lacks goes to the last tile.
+    else next = at + columns < total ? at + columns : Math.floor(at / columns) < Math.floor((total - 1) / columns) ? total - 1 : undefined;
+    if (next === undefined || next < 0 || next >= total) return;
     e.preventDefault();
-    next.focus();
+    const target = next;
+    const focusCell = () => e.currentTarget.querySelector<HTMLElement>(`[data-cell="${target}"] > *`)?.focus();
+    if (e.currentTarget.querySelector(`[data-cell="${target}"]`)) return focusCell();
+    // The tile is not drawn yet: scroll to it, and focus it once it is.
+    grid.current.scrollTo(target);
+    const box = e.currentTarget;
+    const wait = (tries: number) => requestAnimationFrame(() => (box.querySelector<HTMLElement>(`[data-cell="${target}"] > *`)?.focus() ?? (tries > 0 && wait(tries - 1))));
+    wait(20);
   };
 
   /** Items of the open right-click menu. */
@@ -315,95 +341,119 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
       }).length
     : tiles.length;
   const folderTiles = browsing ? subfolders(state, open) : [];
+  const gridCells = (browsing && open ? 1 : 0) + folderTiles.length + tiles.length;
+  // An open editor asked to be shown in the list (Q358): its folder opens and the search and filters clear.
+  const [revealed, setRevealed] = useState(0);
+  useEffect(() => {
+    if (!reveal) return;
+    setQuery("");
+    setFilter("all");
+    setUnused(undefined);
+    if (usage) onClearUsage();
+    setFolder(state.placement[elementKey(reveal.typeId, reveal.id)] ?? "");
+    setRevealed((n) => n + 1);
+    onRevealHandled?.();
+  }, [reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A selection made elsewhere (an editor tab, quick open) is scrolled to when the list draws only the tiles in view.
+  useEffect(() => {
+    const at = tiles.findIndex((tile) => elementKey(tile.typeId, tile.element.id) === currentKey);
+    if (at >= 0 && view === "tiles") grid.current?.scrollTo(gridCells - tiles.length + at);
+  }, [currentKey, revealed]); // eslint-disable-line react-hooks/exhaustive-deps
   // A selected folder that moved away or is not shown here any more is no longer selected, so Move and Delete never act
   // on a folder the user cannot see (KUYRUK 175, as 142).
   useEffect(() => {
     if (pickedFolder && !folderTiles.includes(pickedFolder)) setPickedFolder(undefined);
   }, [pickedFolder, folderTiles.join("\n")]);
+  const filterName = filter === "all" ? t("workspace.allElements") : filter === "@problems" ? t("workspace.filter.problems")
+    : filter === "@notgenerated" ? t("workspace.filter.notGenerated") : typeOf(filter)?.name ?? filter;
+  // Active filters as removable chips (Q352): the type or problem filter, Unused, and the texture the list is limited to.
+  const chips: { key: string; label: string; title?: string; remove: () => void }[] = [
+    ...(filter !== "all" ? [{ key: "filter", label: filterName, remove: () => setFilter("all") }] : []),
+    ...(unused ? [{ key: "unused", label: `${t("refs.unused")}: ${unused.size}`, title: t("refs.unusedShown", { count: unused.size }), remove: () => setUnused(undefined) }] : []),
+    ...(usage ? [{ key: "usage", label: `${t("workspace.usingTexture")} ${usage}`, remove: onClearUsage }] : []),
+  ];
+  const selection = !!(current || pickedFolder);
   return (
     <section className="view">
+      {slots.lead && createPortal(
+        <>
+          {/* New stays at the left, where its popup opens (Q350); it starts the find bar since Q357. */}
+          <ActionButton icon="plus" label={t("action.new")} tone="primary" pressed={creating} onClick={() => setCreating(!creating)} />
+          {creating && (
+            <NewElementPopup snapshot={snapshot} coverage={coverage} engineName={engineName} onCancel={() => setCreating(false)}
+              onNewFolder={() => (setCreating(false), setNaming({ value: "" }))}
+              onCreated={(next, ref) => (setCreating(false), onChanged(next), onSelect(ref), onOpen(ref))} />
+          )}
+        </>, slots.lead)}
+      {slots.trail && createPortal(
+        <li className="ctxtrail">
+          <CrumbDrop path="" onDrop={dropInto("")}>
+            <button className="linkbtn" onClick={() => setFolder("")}>{snapshot.project.mod.id}</button>
+          </CrumbDrop>
+          {browsing && open.split("/").filter(Boolean).map((part, i, parts) => (
+            <span key={i} className="trailpart"><span className="trailsep">/</span><CrumbDrop path={parts.slice(0, i + 1).join("/")} onDrop={dropInto(parts.slice(0, i + 1).join("/"))}>
+              <button className="linkbtn" onClick={() => setFolder(parts.slice(0, i + 1).join("/"))}>{part}</button>
+            </CrumbDrop></span>
+          ))}
+          {!browsing && <span className="trailpart"><span className="trailsep">/</span><b>{filterName}</b></span>}
+        </li>, slots.trail)}
+      {/* The section is named by the find bar's first crumb. */}
+      <SectionName.Provider value={undefined}>
       <FindBar query={query} onQuery={setQuery} placeholder={t("workspace.search")}
-        meta={t("workspace.count", { count: underOpen, total })}
-        actions={<><ActionButton icon="plus" label={t("action.new")} tone="primary" pressed={creating} onClick={() => setCreating(!creating)} /><InspectorToggle /></>}>
-        <FindSelect icon="filter" label={t("find.filter")} value={filter} onChange={setFilter} options={[
-          { value: "all", label: t("workspace.filter.all") },
-          { value: "@problems", label: t("workspace.filter.problems") },
-          { value: "@notgenerated", label: t("workspace.filter.notGenerated") },
-          ...Object.keys(snapshot.project.elements)
-            .map((typeId) => ({ value: typeId, label: typeOf(typeId)?.name ?? typeId }))
-            .sort((a, b) => a.label.localeCompare(b.label)),
-        ]} />
-        <FindSelect icon="sort" label={t("find.sort")} value={sort} onChange={setSort} options={[
-          { value: "type", label: t("sort.type") },
-          { value: "name", label: t("sort.name") },
-        ]} />
-        <FindSelect icon={view === "details" ? "table" : "tiles"} label={t("find.view")} value={view} onChange={setView} options={[
-          { value: "tiles", label: t("workspace.view.tiles") },
-          { value: "details", label: t("workspace.view.details") },
-        ]} />
-      </FindBar>
-      <ViewShell sections={gridSections(snapshot, current, chosen.length)} inspectorLabel={t("dock.inspector")} inspectorClass="gridinsp">
-      <div className="wsbody">
-        <div className="tarea">
-          <div className="crumbrow">
-            <Icon name="folder" size={14} />
-            <span className="crumb">
-              <CrumbDrop path="" onDrop={dropInto("")}>
-                <button className="linkbtn" onClick={() => setFolder("")}>{snapshot.project.mod.id}</button>
-              </CrumbDrop>
-              {browsing && open.split("/").filter(Boolean).map((part, i, parts) => (
-                <span key={i}> / <CrumbDrop path={parts.slice(0, i + 1).join("/")} onDrop={dropInto(parts.slice(0, i + 1).join("/"))}>
-                  <button className="linkbtn" onClick={() => setFolder(parts.slice(0, i + 1).join("/"))}>{part}</button>
-                </CrumbDrop></span>
-              ))}
-              {!browsing && <> / <b>{filter === "all" ? t("workspace.allElements") : filter === "@problems" ? t("workspace.filter.problems")
-                : filter === "@notgenerated" ? t("workspace.filter.notGenerated") : typeOf(filter)?.name ?? filter}</b></>}
-            </span>
-            {naming && (
-              <input className="foldername" autoFocus value={naming.value} placeholder={t("folders.name")} spellCheck={false}
-                onChange={(e) => setNaming({ ...naming, value: e.target.value })} onBlur={() => void finishNaming()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void finishNaming();
-                  if (e.key === "Escape") setNaming(undefined);
-                }} />
-            )}
-            {folderError && <span className="usage">{folderError}</span>}
-            {unused && <span className="usage" data-testid="unused-note">{t("refs.unusedShown", { count: unused.size })}</span>}
-            {usage && (
-              <span className="usage">
-                {t("workspace.usingTexture")} <code>{usage}</code>
-                <button className="linkbtn" onClick={onClearUsage}>{t("workspace.clearUsage")}</button>
-              </span>
-            )}
-            <span className="selinfo">
-              {t("workspace.selected")}{" "}
-              {several ? <b>{t("workspace.selectedMany", { count: chosen.length })}</b> : currentElement && current ? <><b>{elementName(current.typeId, currentElement)}</b> · {typeOf(current.typeId)?.name}</> : <span>{t("workspace.none")}</span>}
-            </span>
-            <ActionBar>
-              <ActionButton icon="folder" label={t("folders.new")} onClick={() => setNaming({ value: "" })} />
-              <ActionButton icon="warn" label={t("refs.unused")} pressed={!!unused}
-                onClick={() => (unused ? setUnused(undefined) : void api.unusedElements(snapshot.dir).then((report) => setUnused(new Set(report.unused.map((u) => elementKey(u.type, u.id))))))} />
-              {/* The actions of a selection exist only with one (Q279): no row of dimmed buttons on first open. */}
-              {(current || pickedFolder) && (
-                <>
-                  <Separator />
-                  <ActionButton icon="edit" label={t("action.edit")} disabled={several && !pickedFolder}
-                    onClick={() => (pickedFolder ? setNaming({ rename: pickedFolder, value: folderName(pickedFolder) }) : current && onOpen(current))} />
-                  <ActionButton icon="dup" label={t("action.duplicate")} disabled={!current || several} onClick={duplicate} />
-                  <span ref={moveButton} className="movebtn">
-                    <ActionButton icon="folder" label={t("folders.move")} disabled={!pickedFolder && (!current || !state.folders.length)}
-                      onClick={() => {
-                        const r = moveButton.current!.getBoundingClientRect();
-                        setMenu({ x: r.left, y: r.bottom + 2, target: pickedFolder ? { folder: pickedFolder } : { element: current! }, page: "move" });
-                      }} />
-                  </span>
-                  <ActionButton icon="trash" label={t("action.deleteSelected")} tone="danger" disabled={several && !pickedFolder}
-                    onClick={() => (pickedFolder ? (void saveFolders((s) => removeFolder(s, pickedFolder)), setPickedFolder(undefined)) : remove())} />
-                </>
-              )}
-            </ActionBar>
-            {snapshot.needsMigration && <span className="usage" title={t("workspace.migrationHint")}>{t("workspace.migration")}</span>}
+        meta={t("workspace.count", { count: underOpen, total })}>
+        <div className="viewwrap" ref={viewBox}>
+          <button type="button" className={`abtn viewbtn ${viewOpen ? "pressed" : ""}`} aria-haspopup="true" aria-expanded={viewOpen} title={t("grid.viewHint")}
+            onClick={() => setViewOpen(!viewOpen)}
+            onKeyDown={(e) => e.key === "Escape" && viewOpen && (e.stopPropagation(), setViewOpen(false))}>
+            <Icon name="filter" /><span>{t("grid.view")}</span><Icon name="down" size={10} />
+          </button>
+          {/* Kept mounted (hidden while closed): its selects are the view's filter, sort and layout controls. */}
+          <div className="viewpop" role="group" aria-label={t("grid.view")} hidden={!viewOpen}
+            onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setViewOpen(false))}>
+            <FindSelect icon="filter" label={t("find.filter")} value={filter} onChange={setFilter} options={[
+              { value: "all", label: t("workspace.filter.all") },
+              { value: "@problems", label: t("workspace.filter.problems") },
+              { value: "@notgenerated", label: t("workspace.filter.notGenerated") },
+              ...Object.keys(snapshot.project.elements)
+                .map((typeId) => ({ value: typeId, label: typeOf(typeId)?.name ?? typeId }))
+                .sort((a, b) => a.label.localeCompare(b.label)),
+            ]} />
+            <FindSelect icon="sort" label={t("find.sort")} value={sort} onChange={setSort} options={[
+              { value: "type", label: t("sort.type") },
+              { value: "name", label: t("sort.name") },
+            ]} />
+            <FindSelect icon={view === "details" ? "table" : "tiles"} label={t("find.view")} value={view} onChange={setView} options={[
+              { value: "tiles", label: t("workspace.view.tiles") },
+              { value: "details", label: t("workspace.view.details") },
+            ]} />
+            <ActionButton icon="warn" label={t("refs.unused")} pressed={!!unused}
+              onClick={() => (unused ? setUnused(undefined) : void api.unusedElements(snapshot.dir).then((report) => setUnused(new Set(report.unused.map((u) => elementKey(u.type, u.id))))))} />
           </div>
+        </div>
+      </FindBar>
+      </SectionName.Provider>
+      <div className={`wsbody ${drawer ? "drawn" : ""}`}>
+        <div className={`tarea ${selection ? "withsel" : ""}`}>
+          {(chips.length > 0 || naming || folderError || snapshot.needsMigration) && (
+            <div className="chiprow">
+              {chips.map((chip) => (
+                <span key={chip.key} className="chip" data-chip={chip.key} data-testid={chip.key === "unused" ? "unused-note" : undefined} title={chip.title}>
+                  <span>{chip.label}</span>
+                  <button type="button" aria-label={t("grid.chipRemove", { name: chip.label })} onClick={chip.remove}><Icon name="close" size={10} /></button>
+                </span>
+              ))}
+              {naming && (
+                <input className="foldername" autoFocus value={naming.value} placeholder={t("folders.name")} spellCheck={false}
+                  onChange={(e) => setNaming({ ...naming, value: e.target.value })} onBlur={() => void finishNaming()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void finishNaming();
+                    if (e.key === "Escape") setNaming(undefined);
+                  }} />
+              )}
+              {folderError && <span className="usage">{folderError}</span>}
+              {snapshot.needsMigration && <span className="usage" title={t("workspace.migrationHint")}>{t("workspace.migration")}</span>}
+            </div>
+          )}
           {view === "details" ? (
             <div className="elemtable">
               <DataTable rows={tiles} rowKey={({ typeId, element }) => elementKey(typeId, element.id)} resizeKey="elements"
@@ -432,30 +482,59 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
           ) : tiles.length === 0 && !folderTiles.length ? (
             <p className="empty-note">{t("workspace.empty")}</p>
           ) : (
-            <div className="tiles" role="listbox" aria-label={t("section.elements")} onKeyDown={arrowTiles}>
-              {browsing && open && (
-                <FolderTile name={t("folders.up")} target={parentFolder(open)} onSelect={() => undefined} onOpen={() => setFolder(parentFolder(open))}
-                  onDrop={dropInto(parentFolder(open))} />
-              )}
-              {folderTiles.map((path) => (
-                <FolderTile key={path} name={folderName(path)} path={path} target={path} color={state.colors?.[path]} icon={state.icons?.[path]} selected={pickedFolder === path}
-                  onSelect={() => (setPickedFolder(path), onSelect(undefined))}
-                  onOpen={() => (setFolder(path), setPickedFolder(undefined))} onDrop={dropInto(path)}
-                  onMenu={(e) => (setPickedFolder(path), onSelect(undefined), setMenu({ x: e.clientX, y: e.clientY, target: { folder: path }, page: "main" }))} />
-              ))}
-              {tiles.map(({ typeId, element }) => {
-                const ref = { typeId, id: element.id };
-                return (
-                  <ElementTile key={`${typeId}:${element.id}`} snapshot={snapshot} typeId={typeId} element={element}
-                    noCode={typeGenerated(coverage, typeId) === "no"} locked={isLocked(ref)} live={live?.has(`${typeId}/${element.id}`)} agentHere={agentOn === `${typeId}/${element.id}`}
-                    selected={chosen.includes(elementKey(typeId, element.id))} onSelect={(event) => choose(ref, event)} onOpen={() => onOpen(ref)}
-                    onDelete={remove}
-                    onMenu={(e) => (chosen.includes(elementKey(typeId, element.id)) || choose(ref), setMenu({ x: e.clientX, y: e.clientY, target: { element: ref }, page: "main" }))} />
-                );
-              })}
-            </div>
+            <VirtualGrid ref={grid} className="tiles" min={238} gap={6} rowHeight={68} role="listbox" aria-label={t("section.elements")} onKeyDown={arrowTiles}>
+              {[
+                ...(browsing && open ? [(
+                  <FolderTile key="up" name={t("folders.up")} target={parentFolder(open)} onSelect={() => undefined} onOpen={() => setFolder(parentFolder(open))}
+                    onDrop={dropInto(parentFolder(open))} />
+                )] : []),
+                ...folderTiles.map((path) => (
+                  <FolderTile key={path} name={folderName(path)} path={path} target={path} color={state.colors?.[path]} icon={state.icons?.[path]} selected={pickedFolder === path}
+                    onSelect={() => (setPickedFolder(path), onSelect(undefined))}
+                    onOpen={() => (setFolder(path), setPickedFolder(undefined))} onDrop={dropInto(path)}
+                    onMenu={(e) => (setPickedFolder(path), onSelect(undefined), setMenu({ x: e.clientX, y: e.clientY, target: { folder: path }, page: "main" }))} />
+                )),
+                ...tiles.map(({ typeId, element }, i) => {
+                  const ref = { typeId, id: element.id };
+                  return (
+                    <ElementTile key={`${typeId}:${element.id}`} snapshot={snapshot} typeId={typeId} element={element}
+                      noCode={typeGenerated(coverage, typeId) === "no"} locked={isLocked(ref)} live={live?.has(`${typeId}/${element.id}`)} agentHere={agentOn === `${typeId}/${element.id}`}
+                      selected={chosen.includes(elementKey(typeId, element.id))} onSelect={(event) => choose(ref, event)} onOpen={() => onOpen(ref)}
+                      position={{ index: i + 1, size: tiles.length }}
+                      onDelete={remove}
+                      onMenu={(e) => (chosen.includes(elementKey(typeId, element.id)) || choose(ref), setMenu({ x: e.clientX, y: e.clientY, target: { element: ref }, page: "main" }))} />
+                  );
+                }),
+              ]}
+            </VirtualGrid>
           )}
         </div>
+        {/* The actions of a selection float over the list and exist only with one (Q352; Q279 before it). */}
+        {selection && (
+          <div className="selbar" role="toolbar" aria-label={t("grid.selection")} data-testid="selection-bar">
+            <span className="selinfo">
+              {several ? <b>{t("workspace.selectedMany", { count: chosen.length })}</b>
+                : currentElement && current ? <><b>{elementName(current.typeId, currentElement)}</b><small>{typeOf(current.typeId)?.name}</small></>
+                : pickedFolder ? <b>{folderName(pickedFolder)}</b> : null}
+            </span>
+            <Separator />
+            <ActionButton icon="edit" label={t("action.edit")} disabled={several && !pickedFolder}
+              onClick={() => (pickedFolder ? setNaming({ rename: pickedFolder, value: folderName(pickedFolder) }) : current && onOpen(current))} />
+            <ActionButton icon="dup" label={t("action.duplicate")} disabled={!current || several} onClick={duplicate} />
+            <span ref={moveButton} className="movebtn">
+              <ActionButton icon="folder" label={t("folders.move")} disabled={!pickedFolder && (!current || !state.folders.length)}
+                onClick={() => {
+                  const r = moveButton.current!.getBoundingClientRect();
+                  // The bar floats at the bottom: the menu opens above it.
+                  setMenu({ x: r.left, y: r.top - (state.folders.length + 1) * 26 - 16, target: pickedFolder ? { folder: pickedFolder } : { element: current! }, page: "move" });
+                }} />
+            </span>
+            <ActionButton icon="info" label={t("dock.details")} pressed={drawer} disabled={!current} onClick={() => setDrawer(!drawer)} />
+            <ActionButton icon="trash" label={t("action.delete")} tone="danger" disabled={several && !pickedFolder}
+              onClick={() => (pickedFolder ? (void saveFolders((s) => removeFolder(s, pickedFolder)), setPickedFolder(undefined)) : remove())} />
+          </div>
+        )}
+        {drawer && <GridDrawer snapshot={snapshot} target={current} count={chosen.length} onClose={() => setDrawer(false)} />}
         {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(undefined)} />}
         {usagesOf && <ReferencesDialog snapshot={snapshot} target={usagesOf} onClose={() => setUsagesOf(undefined)} onOpen={(ref) => (setUsagesOf(undefined), onSelect(ref), onOpen(ref))} />}
         {renaming && (
@@ -469,14 +548,16 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
         {deleting && (
           <DeleteElementDialog snapshot={snapshot} target={deleting} engineId={engineId} onDone={(next) => (setDeleting(undefined), next && (onChanged(next), onSelect(undefined)))} />
         )}
-        {creating && (
-          <NewElementPopup snapshot={snapshot} coverage={coverage} engineName={engineName} onCancel={() => setCreating(false)}
-            onCreated={(next, ref) => (setCreating(false), onChanged(next), onSelect(ref), onOpen(ref))} />
-        )}
       </div>
-      </ViewShell>
     </section>
   );
+}
+
+/** Tiles per row of the plain (not windowed) grid: the tiles that start at the first one's height. */
+function plainColumns(box: HTMLElement): number {
+  const tiles = [...box.querySelectorAll<HTMLElement>("[data-cell] > *")];
+  const top = tiles[0]?.getBoundingClientRect().top;
+  return Math.max(1, tiles.filter((tile) => tile.getBoundingClientRect().top === top).length);
 }
 
 /** A breadcrumb part that takes dropped elements and folders (KUYRUK 175). */

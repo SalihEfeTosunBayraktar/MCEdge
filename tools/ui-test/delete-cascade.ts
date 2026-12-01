@@ -22,15 +22,12 @@ const json = (file: string) => JSON.parse(readFileSync(join(project, file), "utf
 const rows = (app: App) => app.eval<string[]>(`[...document.querySelectorAll("[data-testid=delete-dependents] label[data-key]")].map((l) => l.dataset.key)`);
 const ticks = (app: App) => app.eval<boolean[]>(`[...document.querySelectorAll("[data-testid=delete-dependents] input[type=checkbox]")].map((i) => i.checked)`);
 const tick = (app: App, key: string) => app.eval(`document.querySelector('[data-testid=delete-dependents] label[data-key="${key}"] input').click()`);
-/** The theme button sits behind the dialog's backdrop, so it is clicked in the page. */
-const theme = async (app: App, to: string) => {
-  await app.eval(`document.documentElement.dataset.theme !== "${to}" && document.querySelector(".themebtn").click()`);
-  await app.waitFor(`document.documentElement.dataset.theme === "${to}"`);
-};
+/** The theme switch (Window menu) is clicked in the page, so the dialog's backdrop does not matter. */
+const theme = (app: App, to: "dark" | "light") => app.setTheme(to);
 const openDialog = async (app: App) => {
   await app.eval(`document.getElementById("target")?.removeAttribute("id"); [...document.querySelectorAll(".tile")].find((t) => t.querySelector("code")?.textContent === "gem")?.setAttribute("id", "target")`);
   await app.click("#target");
-  await app.click(".view .actions .abtn", s["action.deleteSelected"]);
+  await app.click(".selbar .abtn", s["action.delete"]);
   await app.waitFor(`document.querySelector("[data-testid=delete-dependents]")`, 20000);
 };
 

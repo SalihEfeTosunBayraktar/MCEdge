@@ -8,6 +8,7 @@ import type { ProcEnv, Segment } from "../procedures/compile.ts";
 import type { JavaSource } from "../procedures/runtime.ts";
 import { str } from "./java.ts";
 import { readPng, writePng } from "./png.ts";
+import { fontIdOf, fontStyleJava } from "./fonts.ts";
 import type { GenEnv } from "./typeModule.ts";
 
 /**
@@ -86,7 +87,7 @@ export function framesJson(prefix: string, image: BubbleImage | undefined): Reco
 }
 
 /** One entry of bubbles.json "styles": what <Mod>Bubbles.Style reads. */
-function styleJson(bubble: object, background: BubbleImage | undefined, icon: BubbleImage | undefined): Record<string, unknown> {
+function styleJson(bubble: object, background: BubbleImage | undefined, icon: BubbleImage | undefined, font = ""): Record<string, unknown> {
   const layout = bubbleLayout(bubble);
   const values = bubble as Record<string, unknown>;
   return {
@@ -97,7 +98,7 @@ function styleJson(bubble: object, background: BubbleImage | undefined, icon: Bu
     iconX: layout.iconX, iconY: layout.iconY, iconSize: layout.iconSize,
     caption: str(values.caption), color: bubbleColor(values.captionColor), shadow: values.captionShadow === true,
     captionScale: layout.captionScale, scale: layout.scale, offset: layout.offset,
-    timing: timingJson(layout.timing), sound: str(values.sound),
+    timing: timingJson(layout.timing), sound: str(values.sound), font,
   };
 }
 
@@ -131,7 +132,7 @@ export function bubbleOutputs(env: GenEnv, used = false): { images: { to: string
   for (const bubble of elements) {
     // The element's own images, copied to textures/bubble/<id>_<part>.png; an unreadable one is left out.
     const own = (key: "background" | "icon") => (str(bubble[key]) ? read(resolve(projectDir, str(bubble[key])), `bubble/${bubble.id}_${key}`, `bubble/${bubble.id}: ${str(bubble[key])}`) : undefined);
-    styles[bubble.id] = styleJson(bubble, str(bubble.background) ? own("background") : speech, own("icon"));
+    styles[bubble.id] = styleJson(bubble, str(bubble.background) ? own("background") : speech, own("icon"), fontIdOf(env, bubble.captionFont) ?? "");
   }
   // Icons of the old blocks: copied as they are; the animated ones are listed with [frames, ticks per frame].
   const animated: Record<string, Record<string, unknown>> = {};
@@ -167,7 +168,7 @@ if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) ${tick}(net.min
 export const bubbleClientInit = (env: ProcEnv): string[] => (env.loader === "fabric" ? [] : [`${renderClass(env)}.register();`]);
 
 /** Java names of the store per generation. */
-function storeNames(env: ProcEnv) {
+export function storeNames(env: ProcEnv) {
   const legacy = env.gen === "1.16.5";
   const id = (expr: string) => (legacy ? `new net.minecraft.util.ResourceLocation(${expr})` : env.gen === "26.3" ? `net.minecraft.resources.Identifier.parse(${expr})` : `net.minecraft.resources.ResourceLocation.parse(${expr})`);
   return legacy
@@ -190,6 +191,7 @@ export function bubblesSource(env: ProcEnv): JavaSource {
   const network = `${env.pkg}.procedures.${env.modClass}Network`;
   const N = storeNames(env);
   const T = `${env.pkg}.procedures.${env.modClass}Transitions`;
+  const F = fontStyleJava(env.gen);
   return {
     path: `${env.pkg.replaceAll(".", "/")}/procedures/${cls}.java`,
     code: `package ${env.pkg}.procedures;
@@ -210,6 +212,8 @@ public final class ${cls} {
         public final int width, height, slice, backgroundWidth, backgroundHeight;
         public final int iconX, iconY, iconSize, color, duration;
         public final String background, icon, caption, sound;
+        /** The caption's font (Q359). */
+        public final ${F.style} font;
         public final boolean shadow;
         public final float captionScale, scale, offset;
         /** Frames the background and the icon play (Q229: order, times and playback mode of their .png.mcmeta). */
@@ -226,6 +230,8 @@ public final class ${cls} {
             caption = text(o, "caption"); color = number(o, "color", 0xFFFFFF); shadow = o.has("shadow") && o.get("shadow").getAsBoolean();
             captionScale = (float) decimal(o, "captionScale", 1); scale = (float) decimal(o, "scale", 1); offset = (float) decimal(o, "offset", 0);
             timing = new ${T}.Timing(o.has("timing") ? o.getAsJsonObject("timing") : null); duration = timing.active; sound = text(o, "sound");
+            String fontId = text(o, "font");
+            font = ${F.of("fontId")};
         }
 
         private static int number(com.google.gson.JsonObject o, String key, int fallback) {
@@ -486,7 +492,7 @@ public final class ${cls} {
 }
 
 /** Java names of the client renderer per generation. */
-function renderNames(env: ProcEnv) {
+export function renderNames(env: ProcEnv) {
   if (env.gen === "1.16.5") {
     return {
       Pose: "com.mojang.blaze3d.matrix.MatrixStack", Buffers: "net.minecraft.client.renderer.IRenderTypeBuffer", Matrix: "net.minecraft.util.math.vector.Matrix4f",
@@ -504,8 +510,9 @@ function renderNames(env: ProcEnv) {
 }
 
 /** The textured quad and the caption: the only drawing that differs between generations. */
-function drawingMethods(env: ProcEnv): string {
+export function drawingMethods(env: ProcEnv): string {
   const R = renderNames(env);
+  const F = fontStyleJava(env.gen);
   const corners = "        vertex(b, m, x0, y1, z, u0, v1, alpha);\n        vertex(b, m, x1, y1, z, u1, v1, alpha);\n        vertex(b, m, x1, y0, z, u1, v0, alpha);\n        vertex(b, m, x0, y0, z, u0, v0, alpha);";
   // Both windings, so a quad shows whichever way the render type culls.
   const both = `${corners}\n${corners.split("\n").reverse().join("\n")}`;
@@ -524,10 +531,11 @@ ${both}
 ${vertex}
 
     /** \`text\` centred at x, its top at y, \`size\` bubble pixels per font pixel. */
-    private static void text(${R.Pose} pose, ${R.Buffers} buffers, String text, float x, float y, float size, int color, boolean shadow, int background, int light) {
+    private static void text(${R.Pose} pose, ${R.Buffers} buffers, String raw, ${F.style} style, float x, float y, float size, int color, boolean shadow, int background, int light) {
         pose.pushPose();
         pose.translate(x, y, CAPTION_Z);
         pose.scale(size, size, 1.0F);
+        ${F.component} text = ${F.text("raw", "style")};
         net.minecraft.client.gui.FontRenderer font = net.minecraft.client.Minecraft.getInstance().font;
         font.drawInBatch(text, -font.width(text) / 2.0F, 0.0F, color, shadow, pose.last().pose(), buffers, false, background, light);
         pose.popPose();
@@ -544,12 +552,13 @@ ${both}
 ${vertex}
 
     /** \`text\` centred at x, its top at y, \`size\` bubble pixels per font pixel. */
-    private static void text(${R.Pose} pose, ${R.Buffers} buffers, String text, float x, float y, float size, int color, boolean shadow, int background, int light) {
+    private static void text(${R.Pose} pose, ${R.Buffers} buffers, String raw, ${F.style} style, float x, float y, float size, int color, boolean shadow, int background, int light) {
         pose.pushPose();
         pose.translate(x, y, CAPTION_Z);
         pose.scale(size, size, 1.0F);
+        ${F.component} text = ${F.text("raw", "style")};
         net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
-        buffers.submitText(pose, -font.width(text) / 2.0F, 0.0F, net.minecraft.network.chat.Component.literal(text).getVisualOrderText(), shadow, net.minecraft.client.gui.Font.DisplayMode.NORMAL, light, color, background, 0);
+        buffers.submitText(pose, -font.width(text) / 2.0F, 0.0F, text.getVisualOrderText(), shadow, net.minecraft.client.gui.Font.DisplayMode.NORMAL, light, color, background, 0);
         pose.popPose();
     }`;
   }
@@ -562,10 +571,11 @@ ${both}
 ${vertex}
 
     /** \`text\` centred at x, its top at y, \`size\` bubble pixels per font pixel. */
-    private static void text(${R.Pose} pose, ${R.Buffers} buffers, String text, float x, float y, float size, int color, boolean shadow, int background, int light) {
+    private static void text(${R.Pose} pose, ${R.Buffers} buffers, String raw, ${F.style} style, float x, float y, float size, int color, boolean shadow, int background, int light) {
         pose.pushPose();
         pose.translate(x, y, CAPTION_Z);
         pose.scale(size, size, 1.0F);
+        ${F.component} text = ${F.text("raw", "style")};
         net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
         font.drawInBatch(text, -font.width(text) / 2.0F, 0.0F, color, shadow, pose.last().pose(), buffers, net.minecraft.client.gui.Font.DisplayMode.NORMAL, background, light);
         pose.popPose();
@@ -668,7 +678,7 @@ ${hookMethods(env)}
         }
         // The caption: just above the bubble, on a dim background like a name tag; too faint text is skipped.
         float captionSize = CAPTION * style.captionScale;
-        if (!shown.text.isEmpty() && alpha > 12) text(pose, buffers, shown.text, style.width / 2.0F, -10.0F * captionSize, captionSize, alpha << 24 | style.color, style.shadow, Math.round(0x40 * alpha / 255.0F) << 24, light);
+        if (!shown.text.isEmpty() && alpha > 12) text(pose, buffers, shown.text, style.font, style.width / 2.0F, -10.0F * captionSize, captionSize, alpha << 24 | style.color, style.shadow, Math.round(0x40 * alpha / 255.0F) << 24, light);
         pose.popPose();
     }
 

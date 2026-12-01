@@ -24,6 +24,7 @@
     "src",
     "app",
     "electron.vite.config.ts",
-    "vite.cli.config.ts"
+    "vite.cli.config.ts",
+    "vite.generator.config.ts"
   ]
 }

@@ -130,15 +130,15 @@ for (const { lang, theme } of RUNS) {
     const changed = Object.keys(after).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
     assert(changed.length === 1 && JSON.stringify(after[changed[0]]).includes("Typed with the keyboard"), `exactly one field changed and was saved: ${changed.join(",")} = ${JSON.stringify(after[changed[0]])}`);
     note("saved field", `${changed[0]} = ${JSON.stringify(after[changed[0]])} (named "${field.name}")`);
-    // The page tabs of the editor: one tab stop, arrows move, selected state is exposed.
-    const tab = await ax(app, `document.querySelector(".content .pagetabs [aria-selected=true]")`);
-    assert(tab.role === "tab" && tab.state.selected === true, `selected page tab: ${JSON.stringify(tab)}`);
-    note("editor tab", tab);
-    await app.eval(`document.querySelector(".content .pagetabs [aria-selected=true]").focus()`);
-    await app.key("ArrowRight");
-    assert(await app.eval<boolean>(`document.activeElement.getAttribute("role") === "tab" && document.activeElement.getAttribute("aria-selected") === "true" && document.activeElement.tabIndex === 0`), "ArrowRight selects the next page tab (roving tab stop)");
-    await app.key("Home");
-    assert(await app.eval<boolean>(`document.activeElement.getAttribute("aria-selected") === "true" && document.activeElement === document.querySelector(".content .pagetabs [role=tab]")`), "Home selects the first page tab");
+    // The page index of the editor (Q352): plain buttons in a labelled nav, the page at the top of the view is marked, Enter jumps.
+    const entry = await ax(app, `document.querySelector(".content .pageindex [aria-current=location]")`);
+    assert(entry.role === "button" && entry.name.length > 0, `the marked page entry is a named button: ${JSON.stringify(entry)}`);
+    note("editor page index", entry);
+    await app.eval(`document.querySelector(".content .pageindex .pgi").focus()`);
+    await app.key("Tab");
+    assert(await app.eval<boolean>(`document.activeElement === document.querySelectorAll(".content .pageindex .pgi")[1]`), "Tab moves to the next page entry");
+    await app.key("Enter");
+    assert(await app.eval<boolean>(`document.querySelectorAll(".content .pageindex .pgi")[1].getAttribute("aria-current") === "location"`), "Enter jumps to the page and marks it");
 
     // ---- 4. The element list: tiles (arrows move and select, Enter opens), then the table as a grid ----
     await app.key("w", CTRL);

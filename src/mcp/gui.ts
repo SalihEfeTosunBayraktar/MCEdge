@@ -47,6 +47,7 @@ const widget = z.object({
   editHidden: z.boolean().optional().describe("editor only: not drawn on the canvas (a hidden group)"),
   group: z.string().min(1).optional().describe("editor only: named group; the editor selects, moves, aligns, locks, hides and copies a group as one. The generator ignores it"),
   invisible: z.boolean().optional().describe("button: draws nothing, only its area is clickable"),
+  slotLayer: z.enum(["below", "above"]).optional().describe("button, image_button (Q346): below (default) draws the button under the items of slots it overlaps, as the game draws buttons; above draws it over them (images and labels with z > 0 still go over it)"),
   textScale: z.number().min(0.25).max(8).optional().describe("label, button: text size, 1 = the normal font; the generated screen scales the text around its position (a button: its centre)"),
   z: z.number().int().min(-99).max(99).optional().describe("image, state_image, label: drawing order, higher on top, list order among equal ones. Above 0 draws over slots, items and buttons; 0 (default) and below keeps the normal place: images under buttons and items, labels under items"),
   background: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional().describe("label: a box behind the text in this colour (\"\" none), as wide as the text and 8 pixels high plus the padding, scaled with the text"),
@@ -63,6 +64,51 @@ const widget = z.object({
  * The GUI / overlay layout editor for agents. Positions are relative to the GUI's top left (overlays: a 427x240
  * canvas placed on the screen by anchors, src/elements/overlayLayout.ts); docs/ELEMENT-TYPES.md "GUI widgets" lists every key.
  */
+export type Widget = z.infer<typeof widget>;
+export const widgetList = z.array(widget);
+type Layer = { name: string; hidden?: boolean; locked?: boolean };
+
+/** The checks of write_gui_layout, shared with update_element / create_element (Q336): one message per problem. */
+export function guiProblems(root: string, type: "gui" | "overlay", widgets: Widget[], layers: Layer[] | undefined, current: unknown): string[] {
+  const problems: string[] = [];
+  const procedures = new Set((loadProject(root).elements.procedure ?? []).map((p) => p.id));
+  const slots = new Set<number>();
+  widgets.forEach((w, i) => {
+    if (type === "overlay" && w.kind !== "label" && w.kind !== "image" && w.kind !== "state_image") problems.push(`${i}: overlays draw labels, images and state images only`);
+    if (type === "gui" && w.anchor) problems.push(`${i}: anchor is for overlay widgets only`);
+    if (w.kind !== "label" && (w.background || w.backgroundOpacity !== undefined || w.backgroundPadding !== undefined)) problems.push(`${i}: background is for labels only`);
+    if (w.kind !== "label" && w.align) problems.push(`${i}: align is for labels only`);
+    if ((w.opacity !== undefined || w.tint || w.tintStrength !== undefined) && !["image", "image_button", "toggle_button", "state_image"].includes(w.kind)) problems.push(`${i}: opacity, tint and tintStrength are for images, image buttons, toggle buttons and state images only`);
+    if ((w.kind === "image" || w.kind === "image_button") && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
+    if (w.hoverImage && w.kind !== "image_button" && w.kind !== "toggle_button") problems.push(`${i}: hoverImage is for image_button and toggle_button only`);
+    if ((w.onImage || w.onHoverImage) && w.kind !== "toggle_button") problems.push(`${i}: onImage and onHoverImage are for toggle_button only`);
+    if (w.slotLayer && w.kind !== "button" && w.kind !== "image_button") problems.push(`${i}: slotLayer is for button and image_button only`);
+    if (w.pressedImage && w.kind !== "image_button" && w.kind !== "toggle_button") problems.push(`${i}: pressedImage is for image_button and toggle_button only`);
+    if (w.onPressedImage && w.kind !== "toggle_button") problems.push(`${i}: onPressedImage is for toggle_button only`);
+    if (w.stateProcedure && w.kind !== "toggle_button" && w.kind !== "state_image") problems.push(`${i}: stateProcedure is for toggle_button and state_image only`);
+    if ((w.states || w.stateValue || w.updateTicks !== undefined || w.restartAnimation !== undefined || w.previewState !== undefined) && w.kind !== "state_image") problems.push(`${i}: states, stateValue, updateTicks, restartAnimation and previewState are for state_image only`);
+    if (w.animationStart && w.kind !== "image") problems.push(`${i}: animationStart is for image only`);
+    if (w.kind === "state_image" && !w.states?.length) problems.push(`${i}: a state_image needs states`);
+    (w.states ?? []).forEach((s, k) => {
+      if (!existsSync(join(root, s.image))) problems.push(`${i}: state ${k} image "${s.image}" not in the project`);
+      if (s.condition && !procedures.has(s.condition)) problems.push(`${i}: state ${k}: no procedure "${s.condition}"`);
+    });
+    if (w.kind === "toggle_button" && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
+    for (const key of ["hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"] as const) if (w[key] && !existsSync(join(root, w[key]))) problems.push(`${i}: ${key} "${w[key]}" not in the project`);
+    for (const key of ["procedure", "textProcedure", "condition", "lockCondition", "stateProcedure"] as const) if (w[key] && !procedures.has(w[key])) problems.push(`${i}: no procedure "${w[key]}"`);
+    if (w.allowed && w.kind !== "slot") problems.push(`${i}: allowed is for slot only`);
+    (w.allowed ?? []).forEach((r, k) => { if (!/^#?[a-z0-9_.-]+(:[a-z0-9_./-]+)?$/.test(r.item)) problems.push(`${i}: allowed ${k}: "${r.item}" is not an item id or #tag`); });
+    if (w.kind === "slot") {
+      const slot = w.id ?? 0;
+      if (slots.has(slot)) problems.push(`${i}: slot index ${slot} used twice`);
+      slots.add(slot);
+    }
+  });
+  const names = (layers ?? (Array.isArray(current) ? current as { name: string }[] : [])).map((l) => l.name);
+  if (new Set(names).size !== names.length) problems.push("layer names must be unique");
+  return problems;
+}
+
 export function registerGuiTools(server: McpServer, root: string, guard: Guard): void {
   const element = (type: "gui" | "overlay", id: string) => {
     const found = loadProject(root).elements[type]?.find((e) => e.id === id);
@@ -98,42 +144,9 @@ export function registerGuiTools(server: McpServer, root: string, guard: Guard):
     },
     ({ type, id, widgets, layers }) => guard(() => {
       const e = element(type, id);
-      const problems: string[] = [];
-      const procedures = new Set((loadProject(root).elements.procedure ?? []).map((p) => p.id));
-      const slots = new Set<number>();
-      widgets.forEach((w, i) => {
-        if (type === "overlay" && w.kind !== "label" && w.kind !== "image" && w.kind !== "state_image") problems.push(`${i}: overlays draw labels, images and state images only`);
-        if (type === "gui" && w.anchor) problems.push(`${i}: anchor is for overlay widgets only`);
-        if (w.kind !== "label" && (w.background || w.backgroundOpacity !== undefined || w.backgroundPadding !== undefined)) problems.push(`${i}: background is for labels only`);
-        if (w.kind !== "label" && w.align) problems.push(`${i}: align is for labels only`);
-        if ((w.opacity !== undefined || w.tint || w.tintStrength !== undefined) && !["image", "image_button", "toggle_button", "state_image"].includes(w.kind)) problems.push(`${i}: opacity, tint and tintStrength are for images, image buttons, toggle buttons and state images only`);
-        if ((w.kind === "image" || w.kind === "image_button") && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
-        if (w.hoverImage && w.kind !== "image_button" && w.kind !== "toggle_button") problems.push(`${i}: hoverImage is for image_button and toggle_button only`);
-        if ((w.onImage || w.onHoverImage) && w.kind !== "toggle_button") problems.push(`${i}: onImage and onHoverImage are for toggle_button only`);
-        if (w.pressedImage && w.kind !== "image_button" && w.kind !== "toggle_button") problems.push(`${i}: pressedImage is for image_button and toggle_button only`);
-        if (w.onPressedImage && w.kind !== "toggle_button") problems.push(`${i}: onPressedImage is for toggle_button only`);
-        if (w.stateProcedure && w.kind !== "toggle_button" && w.kind !== "state_image") problems.push(`${i}: stateProcedure is for toggle_button and state_image only`);
-        if ((w.states || w.stateValue || w.updateTicks !== undefined || w.restartAnimation !== undefined || w.previewState !== undefined) && w.kind !== "state_image") problems.push(`${i}: states, stateValue, updateTicks, restartAnimation and previewState are for state_image only`);
-        if (w.animationStart && w.kind !== "image") problems.push(`${i}: animationStart is for image only`);
-        if (w.kind === "state_image" && !w.states?.length) problems.push(`${i}: a state_image needs states`);
-        (w.states ?? []).forEach((s, k) => {
-          if (!existsSync(join(root, s.image))) problems.push(`${i}: state ${k} image "${s.image}" not in the project`);
-          if (s.condition && !procedures.has(s.condition)) problems.push(`${i}: state ${k}: no procedure "${s.condition}"`);
-        });
-        if (w.kind === "toggle_button" && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
-        for (const key of ["hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"] as const) if (w[key] && !existsSync(join(root, w[key]))) problems.push(`${i}: ${key} "${w[key]}" not in the project`);
-        for (const key of ["procedure", "textProcedure", "condition", "lockCondition", "stateProcedure"] as const) if (w[key] && !procedures.has(w[key])) problems.push(`${i}: no procedure "${w[key]}"`);
-        if (w.allowed && w.kind !== "slot") problems.push(`${i}: allowed is for slot only`);
-        (w.allowed ?? []).forEach((r, k) => { if (!/^#?[a-z0-9_.-]+(:[a-z0-9_./-]+)?$/.test(r.item)) problems.push(`${i}: allowed ${k}: "${r.item}" is not an item id or #tag`); });
-        if (w.kind === "slot") {
-          const slot = w.id ?? 0;
-          if (slots.has(slot)) problems.push(`${i}: slot index ${slot} used twice`);
-          slots.add(slot);
-        }
-      });
-      const names = (layers ?? (Array.isArray(e.layers) ? e.layers as { name: string }[] : [])).map((l) => l.name);
-      if (new Set(names).size !== names.length) problems.push("layer names must be unique");
+      const problems = guiProblems(root, type, widgets, layers, e.layers);
       if (problems.length) throw new Error(problems.join("\n"));
+      const names = (layers ?? (Array.isArray(e.layers) ? e.layers as { name: string }[] : [])).map((l) => l.name);
       const rank = (w: { layer?: string }) => Math.max(0, names.indexOf(w.layer ?? ""));
       const ordered = widgets.map((w, i) => ({ w, i })).sort((a, b) => rank(a.w) - rank(b.w) || a.i - b.i).map((x) => x.w);
       saveElement(root, type, { ...e, components: ordered, ...(layers ? { layers } : {}) });

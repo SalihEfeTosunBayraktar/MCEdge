@@ -8,7 +8,7 @@
  *   node tools/ui-test/layout-q284.ts [--quick]
  */
 import { mkdirSync } from "node:fs";
-import { assert, copyProject, exampleProject, launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { assert, copyProject, exampleProject, launchApp, REPO, type App, evidence, expandFolders } from "./cdp.ts";
 
 const OUT = evidence("design/284/after");
 const quick = process.argv.includes("--quick");
@@ -59,14 +59,14 @@ const go = async (app: App, section: string) => {
   await app.waitFor(`document.querySelector(".view")`, 15000);
   await app.sleep(700);
 };
-/** The inspector of the view is there (open) or its 38 px strip is (narrow windows); opening it from the strip works. */
-const inspector = (app: App) => app.eval<boolean>(`!!document.querySelector(".dk-view .dk-insp, .dk-view .dk-strip")`);
+/** The details drawer of the view is open (Q352 phase 7: the inspector column became a drawer over the list). */
+const inspector = (app: App) => app.eval<boolean>(`!!document.querySelector(".view .griddrawer")`);
 const openInspector = async (app: App) => {
-  if (await app.eval<boolean>(`!!document.querySelector(".dk-view .dk-strip")`)) await app.click(".dk-view .dk-strip .dkstripbtn");
-  await app.waitFor(`document.querySelector(".dk-view .dk-insp")`, 5000);
+  if (!(await inspector(app))) await app.eval(`[...document.querySelectorAll(".view > .findbar .abtn")].find((b) => /^(Details|Ayrıntılar)$/.test(b.textContent.trim()))?.click()`);
+  await app.waitFor(`document.querySelector(".view .griddrawer")`, 5000);
 };
 const closeInspector = async (app: App) => {
-  await app.eval(`[...document.querySelectorAll(".view > .findbar .abtn")].find((b) => /^(Hide the inspector|Denetçiyi gizle)/.test(b.title))?.click()`);
+  await app.eval(`document.querySelector(".view .griddrawer header .abtn")?.click()`);
   await app.sleep(250);
 };
 const bar = (app: App, label: string) => app.eval<number>(`document.querySelector(".view > .findbar")?.getBoundingClientRect().height ?? 0`).then((h) => assert(Math.abs(h - 40) < 0.5, `${label}: the bar is 40 px, was ${h}`));
@@ -81,16 +81,16 @@ async function pass(lang: "en" | "tr", theme: "dark" | "light", mode: "advanced"
     await app.waitFor(`document.querySelector(".tiles .tile")`, 60000);
     await app.sleep(800);
 
-    // 1. Tags: the bar carries Common tags and New tag; the selected tag is edited in the inspector.
+    // 1. Tags: New tag is in the context bar, Common tags in the find bar; the selected tag is edited in the details drawer (Q352 phase 7).
     await go(app, "tags");
-    await app.click(".view > .findbar .abtn.primary");
-    await app.waitFor(`document.querySelector(".tagsinsp, .dk-strip")`, 5000);
+    await app.click(".ctxlead .abtn.primary");
+    await app.waitFor(`document.querySelector(".griddrawer.tagsinsp")`, 5000);
     await app.sleep(400);
     await shoot(c, "tags", async () => {
       await bar(app, "tags");
       await noSecondRow(app, "tags");
-      assert(await inspector(app), "tags: the inspector replaces the side panel");
-      assert(await app.eval<boolean>(`!document.querySelector(".view > .split > .panel, .view .panel")`), "tags: no 372 px side panel");
+      assert(await inspector(app), "tags: the details are a drawer");
+      assert(await app.eval<boolean>(`!document.querySelector(".view > .split > .panel, .view .panel, .view .dk-insp, .view .dk-strip")`), "tags: no side panel or inspector column");
     });
     await view(app, 1.5);
     await openInspector(app);
@@ -110,17 +110,19 @@ async function pass(lang: "en" | "tr", theme: "dark" | "light", mode: "advanced"
     // 2. Variables (hidden in Simple mode).
     if (mode === "advanced") {
       await go(app, "variables");
-      await app.click(".view > .findbar .abtn.primary");
+      await app.click(".ctxlead .abtn.primary");
       await app.sleep(500);
       await shoot(c, "variables", async () => {
         await bar(app, "variables");
         await noSecondRow(app, "variables");
-        assert(await inspector(app), "variables: the inspector replaces the side panel");
+        assert(await inspector(app), "variables: the details are a drawer");
       });
     }
 
     // 3. Resources: five tabs; the selection's actions sit in the tabs row.
     await go(app, "resources");
+    await app.waitFor(`document.querySelector(".gfold")`, 30000);
+    await expandFolders(app);
     await app.waitFor(`document.querySelector(".texcell")`, 15000);
     await app.click(".texcell:not(.draft)");
     await app.sleep(300);

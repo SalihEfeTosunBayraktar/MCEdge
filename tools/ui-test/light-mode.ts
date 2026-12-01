@@ -10,12 +10,12 @@
  * Screenshots in design/250/ (en/tr, dark/light).
  *   node tools/ui-test/light-mode.ts
  */
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { memoryLimits, readPerformancePrefs, suggestLight } from "../../src/performance.ts";
 import { assert, exampleProject, launchApp, REPO, type App, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/250");
 const saved = (userData: string) => (JSON.parse(readFileSync(join(userData, "app-state.json"), "utf8")) as { preferences: Record<string, any> }).preferences;
@@ -42,7 +42,7 @@ for (const lang of ["en", "tr"]) {
   for (const theme of ["dark", "light"] as const) {
     const project = exampleProject();
     addElement(project, "block", "cube_demo", { name: "Ruby Cube", texture: "textures/ruby_block.png", textureTop: "textures/ruby_apple.png" });
-    const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+    const userData = makeTempDir("mcedge-ui-data-");
     const app = await launchApp({ project, theme, language: lang, level: null, userData });
     try {
       // 1. The setup.

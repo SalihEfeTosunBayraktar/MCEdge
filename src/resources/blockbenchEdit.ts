@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { projectTexturePath } from "./blockModel.ts";
+import { projectPngs } from "./projectPngs.ts";
 
 /**
  * Edit in Blockbench (KUYRUK 171): a project JSON model is copied with its textures into a work folder laid out like
@@ -31,23 +32,6 @@ export interface BlockbenchSession {
 
 const hash = (file: string) => createHash("sha1").update(readFileSync(file)).digest("hex");
 const slash = (path: string) => path.replaceAll("\\", "/");
-
-/** Every PNG under textures/ and models/ of the project, project-relative. */
-function projectPngs(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (rel: string) => {
-    const abs = join(dir, rel);
-    if (!existsSync(abs)) return;
-    for (const entry of readdirSync(abs, { withFileTypes: true })) {
-      const path = `${rel}/${entry.name}`;
-      if (entry.isDirectory()) walk(path);
-      else if (entry.name.toLowerCase().endsWith(".png")) out.push(path);
-    }
-  };
-  walk("textures");
-  walk("models");
-  return out;
-}
 
 /** "modid:block/x" -> ["modid", "block/x"]; a reference without a namespace is the mod's. */
 const splitRef = (ref: string, modId: string): [string, string] => {

@@ -1,4 +1,5 @@
-import { pascal, str } from "../java.ts";
+import { str } from "../java.ts";
+import { customStub, pascal } from "../customStub.ts";
 import type { GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
 
 /**
@@ -9,16 +10,6 @@ import type { GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
 
 const PACKAGE = /^\s*package\s+([\w.]+)\s*;/m;
 const TYPE = /^(?:public\s+|abstract\s+|final\s+|sealed\s+|non-sealed\s+)*(?:class|interface|enum|record|@interface)\s+(\w+)/m;
-
-export function customStub(packageName: string, className: string): string {
-  return `package ${packageName};
-
-/** Custom code of this mod. MCEdge copies this file into the build as it is. */
-public final class ${className} {
-    private ${className}() {}
-}
-`;
-}
 
 function source(env: GenEnv, id: string, code: string): JavaSourceFile {
   const fallbackPackage = `${env.project.mod.package}.custom`;

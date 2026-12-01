@@ -3,10 +3,9 @@
  * minimum height, the arrow keys move it while it has the focus, the size survives a restart of the app and a double
  * click restores the default split. Args: theme. Screenshots go to design/235/.
  */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { assert, exampleProject, launchApp, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const theme = (process.argv[2] ?? "dark") as "dark" | "light";
 const project = exampleProject();
@@ -23,7 +22,7 @@ const dragBy = async (app: App, dy: number) => {
 };
 
 // Our own profile folder, so it outlives the first app run (launchApp removes the folders it makes).
-const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-split-"));
+const userData = makeTempDir("mcedge-ui-split-");
 let app = await launchApp({ project, theme, userData });
 try {
   await app.click(".rtab", "Version control");

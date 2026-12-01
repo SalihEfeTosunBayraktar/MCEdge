@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import vanillaIds from "../../config/vanilla-ids.json" with { type: "json" };
+import { VANILLA_POTIONS } from "../elements/itemData.ts";
 
 /**
  * Vanilla items, blocks and entities for the item and block picker (KUYRUK 127). MCEdge ships no Minecraft art; the
@@ -24,6 +25,8 @@ export interface VanillaCatalog {
   tags: string[];
   /** In-game names by id in the asked language (English when that language is not downloaded); missing ids have none. */
   names: Record<string, string>;
+  /** Item catalogs: in-game names of potion types ("minecraft:water" is "Water Bottle"), for potion ingredients (Q347). */
+  potionNames?: Record<string, string>;
 }
 
 const gradleHome = () => process.env.GRADLE_USER_HOME ?? join(homedir(), ".gradle");
@@ -150,7 +153,14 @@ export function vanillaCatalog(kind: PickerKind, minecraft?: string, language = 
     const name = prefixes.map((p) => lang[`${p}.minecraft.${path}`]).find(Boolean);
     if (name) names[id] = name;
   }
-  const catalog = { jar: jar?.file, minecraft: jar?.minecraft, ids: [...ids].sort(), tags, names };
+  const potionNames: Record<string, string> = {};
+  if (kind === "item") {
+    for (const id of VANILLA_POTIONS) {
+      const name = lang[`item.minecraft.potion.effect.${id.slice("minecraft:".length)}`];
+      if (name) potionNames[id] = name;
+    }
+  }
+  const catalog = { jar: jar?.file, minecraft: jar?.minecraft, ids: [...ids].sort(), tags, names, ...(kind === "item" ? { potionNames } : {}) };
   catalogs.set(key, catalog);
   return catalog;
 }
@@ -230,6 +240,13 @@ function texturesFor(kind: PickerKind, path: string, index: Map<string, Entry>, 
  * PNG data URLs of vanilla ids ("minecraft:apple"), null where the jar has no picture for it (or there is no jar).
  * Animated textures are strips; the picker shows their first frame.
  */
+/** The game's enchanting table font (minecraft:alt, Q359) as a PNG data URL; null without a client jar. */
+export function vanillaAltFont(minecraft?: string): string | null {
+  const jar = clientJar(minecraft);
+  const entry = jar && zipIndex(jar.file).get("assets/minecraft/textures/font/ascii_sga.png");
+  return jar && entry ? `data:image/png;base64,${readEntry(jar.file, entry).toString("base64")}` : null;
+}
+
 export function vanillaIcons(kind: PickerKind, ids: string[], minecraft?: string): Record<string, string | null> {
   const jar = clientJar(minecraft);
   const out: Record<string, string | null> = {};

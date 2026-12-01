@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cachedModDependencies } from "../../src/build/modDependencies.ts";
 import { listEngines } from "../../src/engines/registry.ts";
-import { assert, exampleProject, run, evidence } from "./cdp.ts";
+import { assert, exampleProject, openDetails, run, evidence } from "./cdp.ts";
 
 const theme = (process.argv[2] ?? "dark") as "dark" | "light";
 const lang = process.argv[3] ?? "en";
@@ -29,6 +29,7 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".view [role=tab]")`);
   await app.eval(`document.querySelectorAll(".view [role=tab]")[1].click()`);
   await app.waitFor(`document.querySelector(".view .grid tbody tr")`);
+  await openDetails(app);
 
   // 1. Every engine is listed for the selected dependency, with the cached status, version, via and file.
   for (const modId of ["geckolib", "jei", "architectury"]) {

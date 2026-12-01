@@ -824,6 +824,163 @@
               }
             },
             {
+              "key": "seats",
+              "type": "list",
+              "label": "Seats",
+              "help": "One row per passenger, the driver first. In blocks from the feet, turned with the entity: X to its right, Y up (the seat surface), Z forward. Empty: one passenger at the default place.",
+              "default": [],
+              "fields": [
+                {
+                  "key": "x",
+                  "type": "number",
+                  "label": "X",
+                  "default": 0,
+                  "min": -16,
+                  "max": 16,
+                  "step": 0.05
+                },
+                {
+                  "key": "y",
+                  "type": "number",
+                  "label": "Height (Y)",
+                  "default": 1,
+                  "min": -16,
+                  "max": 16,
+                  "step": 0.05
+                },
+                {
+                  "key": "z",
+                  "type": "number",
+                  "label": "Z",
+                  "default": 0,
+                  "min": -16,
+                  "max": 16,
+                  "step": 0.05
+                }
+              ],
+              "showIf": {
+                "key": "ridable",
+                "equals": true
+              }
+            },
+            {
+              "key": "vehicle",
+              "type": "boolean",
+              "label": "Is a vehicle",
+              "default": false,
+              "help": "Misc category instead of the spawn category (stays in Peaceful), no AI of its own, never despawns.",
+              "showIf": {
+                "key": "ridable",
+                "equals": true
+              }
+            },
+            {
+              "key": "flight",
+              "type": "boolean",
+              "label": "Flies like a plane",
+              "default": false,
+              "help": "The driver's forward and backward keys are the throttle, the look direction steers. Below the stall speed the plane sinks or rolls on the ground.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "flightSpeed",
+              "type": "number",
+              "label": "Top flight speed (blocks per second)",
+              "default": 20,
+              "min": 1,
+              "max": 100,
+              "step": 0.5,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "flight",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "stallSpeed",
+              "type": "number",
+              "label": "Stall speed (blocks per second)",
+              "default": 8,
+              "min": 0.5,
+              "max": 100,
+              "step": 0.5,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "flight",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "fuel",
+              "type": "list",
+              "label": "Fuel",
+              "help": "Items that drive the vehicle, taken from its inventory (Bound GUI), or loaded by right-clicking with them when it has none. Empty: no fuel is needed.",
+              "default": [],
+              "fields": [
+                {
+                  "key": "item",
+                  "type": "item",
+                  "label": "Item or block",
+                  "default": "",
+                  "allowTags": true
+                },
+                {
+                  "key": "seconds",
+                  "type": "integer",
+                  "label": "Seconds per item",
+                  "default": 60,
+                  "min": 1,
+                  "max": 36000,
+                  "step": 1
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
               "key": "waterMob",
               "type": "boolean",
               "label": "Water entity",

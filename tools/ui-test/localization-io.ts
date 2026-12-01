@@ -4,18 +4,18 @@
  * ETREconomy-MCEdge a CSV round trip changes no byte of the language files, over the app and over MCP.
  *   node tools/ui-test/localization-io.ts [en|tr] [dark|light]
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { connect } from "../mcp-test/client.ts";
 import { assert, copyProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const language = process.argv[2] ?? "en";
 const theme = (process.argv[3] ?? "dark") as "dark" | "light";
 const OUT = evidence("design/localization");
 const etr = [resolve(REPO, "..", "ETREconomy-MCEdge"), resolve(REPO, "..", "..", "ETREconomy-MCEdge")].find(existsSync)!;
 const project = copyProject(etr, "etr");
-const out = mkdtempSync(join(tmpdir(), "mcedge-loc-io-"));
+const out = makeTempDir("mcedge-loc-io-");
 const locDir = join(project, "localization");
 const snapshot = () => Object.fromEntries(readdirSync(locDir).map((f) => [f, readFileSync(join(locDir, f))]));
 const same = (a: Record<string, Buffer>, b: Record<string, Buffer>) =>

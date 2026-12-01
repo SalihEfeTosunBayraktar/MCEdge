@@ -4,13 +4,13 @@
 // radial_menus.json carry timing and frame lists (playback modes of bubble and radial icons).
 // usage: node tools/codegen-test/make.ts && node tools/codegen-test/transitions-check.ts
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ease, timelineAt, timelineLengths, timingJson, timingOf, transitionState, upgradeTimingFields } from "../../src/elements/transitions.ts";
 import { withDefaults } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { loadElement } from "../../src/ir/storage.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-6, `${what}: ${a} vs ${b}`);
 
@@ -57,7 +57,7 @@ assert.deepEqual([upgraded.appear, upgraded.appearTicks, upgraded.appearEasing, 
 assert.equal(upgradeTimingFields({ appear: ["scale"], animation: "fade" }).appear?.[0], "scale", "new fields win");
 
 // A bubble file saved before Q228 loads with the new fields (what the editor shows), a radial menu too.
-const project = mkdtempSync(join(tmpdir(), "mcedge-transitions-"));
+const project = makeTempDir("mcedge-transitions-");
 try {
   writeFileSync(join(project, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "old", name: "Old", version: "1", package: "dev.old", authors: [], description: "", license: "MIT", website: "", credits: "", logo: "", dependencies: [] } }));
   mkdirSync(join(project, "elements", "bubbles"), { recursive: true });

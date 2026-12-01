@@ -3,14 +3,14 @@
  * export_workspace, and that run_server / debug_client / gradle_task are offered. Uses a copy of the example.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
-const files = mkdtempSync(join(tmpdir(), "mcedge-mcp-files-"));
+const files = makeTempDir("mcedge-mcp-files-");
 writeFileSync(join(files, "Bell.ogg"), "OggS fixture");
 writeFileSync(join(files, "tower.nbt"), Buffer.from([0x1f, 0x8b, 8, 0]));
 const png = readFileSync(join(project, "textures", "ruby.png")).toString("base64");

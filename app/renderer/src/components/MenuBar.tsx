@@ -16,7 +16,7 @@ interface Props {
   onEngineChange: (id: string) => void;
 }
 
-/** Brand, the MCreator-style menus, the open workspace and the theme switch. */
+/** Brand, the MCreator-style menus, the open workspace, the Run split button and the engine picker. */
 export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }: Props) {
   const [open, setOpen] = useState<string>();
   /** The menu button that is the menu bar's one tab stop (arrows move it); the top buttons by menu id. */
@@ -50,6 +50,7 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         { label: `${t("menu.openRecent")} >`, keepOpen: true, onClick: () => setRecentPage(true) },
         { ...k("menu.openExample"), onClick: cmd.openExample },
         { ...k("menu.importZip"), onClick: cmd.importProjectZip },
+        { ...k("menu.importMcreator"), onClick: cmd.importMcreator },
         sep,
         { ...k("menu.closeEditor"), shortcut: "Ctrl+W", onClick: cmd.closeEditor },
         { ...k("menu.closeProject"), onClick: when(p || cmd.codeMode, cmd.closeProject) },
@@ -57,8 +58,6 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         sep,
         { ...k("menu.exportJar"), shortcut: "Ctrl+E", onClick: when(cmd.canBuild, cmd.exportJar) },
         { ...k("menu.exportWorkspace"), onClick: when(p, cmd.exportWorkspace) },
-        sep,
-        { ...k("menu.preferences"), shortcut: "Ctrl+,", onClick: cmd.showPreferences },
       ],
     },
     {
@@ -83,6 +82,7 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         { ...k("menu.importSounds"), onClick: when(p, () => cmd.importResources("sound")) },
         { ...k("menu.importModel"), onClick: when(p, () => cmd.importResources("model")) },
         { ...k("menu.importStructure"), onClick: when(p, () => cmd.importResources("structure")) },
+        { ...k("menu.importFont"), onClick: when(p, () => cmd.importResources("font")) },
       ],
     },
     {
@@ -91,6 +91,8 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         { ...k("top.stop"), shortcut: "Shift+F5", onClick: when(cmd.running, cmd.stop) },
         { ...k("menu.runAnotherClient"), onClick: when(p && !cmd.building, cmd.runAnotherClient) },
         { ...k("menu.joinServer"), onClick: when(p && !cmd.building && cmd.serverRunning, cmd.joinServer) },
+        { ...k("menu.openClientFolder"), testId: "menu-client-folder", onClick: when(p, () => cmd.openRunFolder("run")) },
+        { ...k("menu.openWorldsFolder"), testId: "menu-worlds-folder", onClick: when(p, () => cmd.openRunFolder("saves")) },
         sep,
         { ...k("top.build"), shortcut: "Ctrl+B", onClick: when(cmd.canBuild, () => cmd.build(false)) },
         { ...k("top.buildAll"), shortcut: "Ctrl+Shift+B", onClick: when(cmd.canBuild, () => cmd.build(true)) },
@@ -118,7 +120,9 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
     {
       id: "window", label: t("menu.window"), items: [
         { ...k("menu.preferences"), shortcut: "Ctrl+,", onClick: cmd.showPreferences },
+        { ...k("top.theme"), onClick: cmd.toggleTheme },
         { ...k("menu.simpleMode"), checked: simpleMode(), onClick: cmd.toggleSimpleMode },
+        { ...k("menu.toggleRail"), shortcut: "Ctrl+\\", onClick: when(cmd.hasRail, cmd.toggleRail) },
         sep,
         { ...k("menu.back"), shortcut: "Alt+Left", onClick: when(p, cmd.back) },
         { ...k("menu.forward"), shortcut: "Alt+Right", onClick: when(p, cmd.forward) },
@@ -141,6 +145,21 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         { ...k("menu.about"), onClick: cmd.showAbout },
       ],
     },
+  ];
+
+  /** The split Run button's menu: what the three icon buttons did, plus the build-all, server and export entries. */
+  const runItems: MenuItem[] = [
+    { ...k("top.build"), testId: "top-build", shortcut: "Ctrl+B", onClick: when(cmd.canBuild, () => cmd.build(false)) },
+    { ...k("top.buildAll"), shortcut: "Ctrl+Shift+B", onClick: when(cmd.canBuild, () => cmd.build(true)) },
+    sep,
+    { ...k("menu.runAnotherClient"), testId: "top-run-another", onClick: when(p && !cmd.building, cmd.runAnotherClient) },
+    cmd.serverRunning
+      ? { ...k("menu.stopServer"), onClick: cmd.stopServer }
+      : { ...k("menu.runServer"), onClick: when(p && !cmd.building, cmd.runServer) },
+    { ...k("menu.openClientFolder"), testId: "top-client-folder", onClick: when(p, () => cmd.openRunFolder("run")) },
+    { ...k("menu.openWorldsFolder"), testId: "top-worlds-folder", onClick: when(p, () => cmd.openRunFolder("saves")) },
+    sep,
+    { ...k("menu.exportJar"), shortcut: "Ctrl+E", onClick: when(cmd.canBuild, cmd.exportJar) },
   ];
 
   const ids = menus.map((m) => m.id);
@@ -217,18 +236,19 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         <div className="wsname">
           <span className="wsdot" /><span className="wsn" title={projectName}>{projectName}</span>
           {cmd.codeMode && <span className="dim">{t("code.mode")}</span>}
-          <div className="tbtns">
-            <button className="tbtn" title={`${t("top.build")} (Ctrl+B)`} aria-label={t("top.build")} data-testid="top-build"
-              disabled={!cmd.canBuild} onClick={() => cmd.build(false)}><Icon name="hammer" /></button>
-            <button className={`tbtn ${cmd.running ? "danger" : "go"}`} data-testid="top-run" aria-label={t(cmd.running ? "top.stop" : "top.run")}
+          <div className="runsplit">
+            <button className={`runbtn ${cmd.running ? "danger" : "go"}`} data-testid="top-run"
               title={cmd.running ? `${t("top.stop")} (Shift+F5)` : `${t("top.run")} (F5)`}
               disabled={cmd.running ? false : !cmd.canRun} onClick={cmd.running ? cmd.stop : cmd.run}>
               <Icon name={cmd.running ? "stop" : "play"} />
+              <span>{t(cmd.running ? "top.stopLabel" : "top.runLabel")}</span>
             </button>
-            {p && !hidden("menu", "menu.runAnotherClient") && (
-              <button className="tbtn" data-testid="top-run-another" title={t("top.runAnother")} aria-label={t("top.runAnother")}
-                disabled={cmd.building} onClick={cmd.runAnotherClient}><Icon name="players" /></button>
-            )}
+            <button ref={(el) => { tops.current.run = el; }} className={`runmore ${open === "run" ? "on" : ""}`} data-testid="top-run-more"
+              title={t("top.runMore")} aria-label={t("top.runMore")} aria-haspopup="menu" aria-expanded={open === "run"}
+              onClick={() => setOpen(open === "run" ? undefined : "run")}>
+              <Icon name="chev" size={10} />
+            </button>
+            {open === "run" && <MenuList className="right" items={visible(runItems)} opener={tops.current.run} onClose={() => setOpen(undefined)} />}
           </div>
           {engines.length > 0 && <div className="menuwrap">            <button className={`enginebtn ${open === "engine" ? "on" : ""}`} title={t("top.engine")} aria-haspopup="menu" aria-expanded={open === "engine"}
               onClick={() => setOpen(open === "engine" ? undefined : "engine")}>
@@ -242,13 +262,6 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
           </div>}
         </div>
       )}
-      <button className="prefsbtn" data-testid="top-preferences" title={`${t("top.preferences")} (Ctrl+,)`} aria-label={t("top.preferences")}
-        onClick={cmd.showPreferences}>
-        <Icon name="gear" />
-      </button>
-      <button className="themebtn" title={t("top.theme")} aria-label={t("top.theme")} onClick={cmd.toggleTheme}>
-        <Icon name={cmd.theme === "dark" ? "moon" : "sun"} />
-      </button>
     </header>
   );
 }

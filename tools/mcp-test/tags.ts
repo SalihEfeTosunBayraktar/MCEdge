@@ -4,14 +4,14 @@
  * fabric-1.21.5 and forge-1.16.5 with export_jar and checks the tag files are in the jars (heavy).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { generateTarget } from "../../src/generator/generate.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 const mcp = await connect(project);
@@ -31,7 +31,7 @@ try {
 
   // Generation on all 5 engines.
   for (const engine of listEngines()) {
-    const out = mkdtempSync(join(tmpdir(), `mcedge-tags-${engine.id}-`));
+    const out = makeTempDir(`mcedge-tags-${engine.id}-`);
     const { warnings } = generateTarget(loadProject(project), project, engine, out);
     const data = join(out, "src/main/resources/data");
     const legacy = engine.minecraft === "1.16.5";
@@ -49,7 +49,7 @@ try {
 
   if (process.argv.includes("--build")) {
     for (const engine of ["fabric-1.21.5", "forge-1.16.5"]) {
-      const folder = mkdtempSync(join(tmpdir(), "mcedge-tags-jar-"));
+      const folder = makeTempDir("mcedge-tags-jar-");
       const [result] = await mcp.call("export_jar", { engines: [engine], folder });
       assert(result.ok, `${engine}: built ${JSON.stringify(result.errors ?? [])}`);
       const entries = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-tf", result.jar], { encoding: "utf8" }).stdout;

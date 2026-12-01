@@ -1,7 +1,9 @@
 import type { Element } from "../elements/model.ts";
 import { blockDataHolderSource } from "../procedures/runtime.ts";
+import { signEntity } from "./hologramSigns.ts";
+import { displayMembers } from "./blockDisplay.ts";
 import { blockExpr, idExpr, jstr, list, pascal, str } from "./java.ts";
-import { procedureBuild } from "./procedures.ts";
+import { procedureBuild, procedureCallById } from "./procedures.ts";
 import { modClassName } from "./registries.ts";
 import { openGuiCall } from "./types/gui.ts";
 import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
@@ -12,7 +14,7 @@ import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
  * block creates it, drops its items when broken (unless turned off), feeds comparators and can open its bound GUI
  * on right-click; a GUI opened at the block's position uses the block entity's slots. Energy and fluid tanks live in
  * the block entity too: each engine exposes them through its own API (Forge and NeoForge capabilities, the Fabric
- * fluid transfer API). Fabric API has no energy, so there energy is reachable through BlockDataHolder only.
+ * transfer API for fluids, Team Reborn Energy for energy, bundled into the jar).
  */
 
 export interface BlockInventory {
@@ -22,6 +24,9 @@ export interface BlockInventory {
   /** Statement opening the bound GUI in the right-click override (`world`, `entity`, `pos` in scope), or "". */
   openGui: string;
 }
+
+/** Slots past the largest stack a game saves hold more than a stack of any stackable item (Q374). */
+export const bigSlots = (block: Record<string, unknown>) => block.hasInventory === true && Number(block.inventoryStackSize) > 99;
 
 export const beClass = (block: Element) => `${pascal(block.id)}BlockEntity`;
 const owner = (env: GenEnv) => `${env.project.mod.package}.init.${modClassName(env)}BlockEntities`;
@@ -157,28 +162,45 @@ ${update("extractEnergy", "maxExtract")}
 `;
 }
 
-/** Energy kept by the block entity itself: the transfer limits of a storage, behind BlockDataHolder. */
+/**
+ * Fabric: a Team Reborn Energy storage (Q308), the energy API Fabric mods share, registered for the block entity in
+ * storageInit. Procedures reach it through BlockDataHolder, each move in its own transaction.
+ */
 function fabricEnergy(block: ElementContext): string {
-  const capacity = Number(block.energyCapacity);
-  const move = (method: string, room: string, limit: number, sign: string) => `    @Override
+  const E = "team.reborn.energy.api";
+  const T = "net.fabricmc.fabric.api.transfer.v1.transaction.Transaction";
+  const move = (method: string, call: string) => `    @Override
     public int ${method}(int amount) {
-        int moved = Math.max(0, Math.min(amount, Math.min(${room}, ${limit})));
-        if (moved > 0) {
-            this.energy ${sign}= moved;
-            storageChanged();
+        if (amount <= 0) return 0;
+        try (${T} transaction = ${T}.openOuter()) {
+            long moved = this.energyStorage.${call}(amount, transaction);
+            transaction.commit();
+            return (int) moved;
         }
-        return moved;
     }
 `;
-  return `    private int energy = ${Number(block.energyInitial)};
+  return `    private final ${E}.base.SimpleEnergyStorage energyStorage = new ${E}.base.SimpleEnergyStorage(${Number(block.energyCapacity)}L, ${Number(block.energyMaxReceive)}L, ${Number(block.energyMaxExtract)}L) {
+        {
+            this.amount = ${Number(block.energyInitial)}L;
+        }
+
+        @Override
+        protected void onFinalCommit() {
+            storageChanged();
+        }
+    };
+
+    public ${E}.EnergyStorage energyStorage() {
+        return this.energyStorage;
+    }
 
     @Override
     public int energy(boolean capacity) {
-        return capacity ? ${capacity} : this.energy;
+        return (int) (capacity ? this.energyStorage.getCapacity() : this.energyStorage.getAmount());
     }
 
-${move("receiveEnergy", `${capacity} - this.energy`, Number(block.energyMaxReceive), "+")}
-${move("extractEnergy", "this.energy", Number(block.energyMaxExtract), "-")}`;
+${move("receiveEnergy", "insert")}
+${move("extractEnergy", "extract")}`;
 }
 
 function energyMembers(env: GenEnv, block: ElementContext): string {
@@ -273,6 +295,39 @@ ${legacy ? "" : `
 `}`;
 }
 
+/**
+ * Slots holding more than the game saves in one stack: the items are saved with a count it can, the real counts of
+ * larger ones beside them. Nothing takes more than one stack of the item out at once.
+ */
+function bigSlotMembers(env: GenEnv, Stack: string, NNL: string): string {
+  return `
+    /** How many of the item one slot holds: more than a stack, unless the item does not stack. */
+    public int limit(${Stack} stack) {
+        return stack.getMaxStackSize() > 1 ? this.getMaxStackSize() : 1;
+    }
+
+    private int[] counts() {
+        int[] counts = new int[this.items.size()];
+        for (int i = 0; i < counts.length; i++) if (this.items.get(i).getCount() > this.items.get(i).getMaxStackSize()) counts[i] = this.items.get(i).getCount();
+        return counts;
+    }
+
+    private void readCounts(int[] counts) {
+        for (int i = 0; i < counts.length && i < this.items.size(); i++) if (counts[i] > 0 && !this.items.get(i).isEmpty()) this.items.get(i).setCount(counts[i]);
+    }
+
+    private ${NNL}<${Stack}> savedItems() {
+        ${NNL}<${Stack}> saved = ${NNL}.withSize(this.items.size(), ${Stack}.EMPTY);
+        for (int i = 0; i < saved.size(); i++) {
+            ${Stack} stack = this.items.get(i).copy();
+            if (stack.getCount() > stack.getMaxStackSize()) stack.setCount(stack.getMaxStackSize());
+            saved.set(i, stack);
+        }
+        return saved;
+    }
+`;
+}
+
 /** Energy and tank fields of a block entity, with the change hook they call. */
 function storageMembers(env: GenEnv, block: ElementContext): string {
   if (!hasEnergy(block) && !hasTank(block)) return "";
@@ -300,16 +355,16 @@ function storageSaving(env: GenEnv, block: ElementContext): { load: string; save
   }
   if (env.mc === "26.3") {
     return {
-      load: lines(energy && (fabric ? `this.energy = input.getIntOr("energyStorage", this.energy);` : `input.child("energyStorage").ifPresent(this.energyStorage::deserialize);`),
+      load: lines(energy && (fabric ? `this.energyStorage.amount = input.getIntOr("energyStorage", (int) this.energyStorage.amount);` : `input.child("energyStorage").ifPresent(this.energyStorage::deserialize);`),
         tank && (fabric ? `input.child("fluidTank").ifPresent(child -> ${S}.readValue(this.fluidTank, ${V}.CODEC, ${V}::blank, child));` : `input.child("fluidTank").ifPresent(this.fluidTank::deserialize);`)),
-      save: lines(energy && (fabric ? `output.putInt("energyStorage", this.energy);` : `this.energyStorage.serialize(output.child("energyStorage"));`),
+      save: lines(energy && (fabric ? `output.putInt("energyStorage", (int) this.energyStorage.amount);` : `this.energyStorage.serialize(output.child("energyStorage"));`),
         tank && (fabric ? `${S}.writeValue(this.fluidTank, ${V}.CODEC, output.child("fluidTank"));` : `this.fluidTank.serialize(output.child("fluidTank"));`)),
     };
   }
   return {
-    load: lines(energy && (fabric ? `this.energy = tag.getIntOr("energyStorage", this.energy);` : `if (tag.contains("energyStorage")) this.energyStorage.deserializeNBT(registries, tag.get("energyStorage"));`),
+    load: lines(energy && (fabric ? `this.energyStorage.amount = tag.getIntOr("energyStorage", (int) this.energyStorage.amount);` : `if (tag.contains("energyStorage")) this.energyStorage.deserializeNBT(registries, tag.get("energyStorage"));`),
       tank && (fabric ? `${S}.readNbt(this.fluidTank, ${V}.CODEC, ${V}::blank, tag.getCompoundOrEmpty("fluidTank"), registries);` : `this.fluidTank.readFromNBT(registries, tag.getCompoundOrEmpty("fluidTank"));`)),
-    save: lines(energy && (fabric ? `tag.putInt("energyStorage", this.energy);` : `tag.put("energyStorage", this.energyStorage.serializeNBT(registries));`),
+    save: lines(energy && (fabric ? `tag.putInt("energyStorage", (int) this.energyStorage.amount);` : `tag.put("energyStorage", this.energyStorage.serializeNBT(registries));`),
       tank && (fabric ? `net.minecraft.nbt.CompoundTag fluidTag = new net.minecraft.nbt.CompoundTag();\n        ${S}.writeNbt(this.fluidTank, ${V}.CODEC, fluidTag, registries);\n        tag.put("fluidTank", fluidTag);` : `tag.put("fluidTank", this.fluidTank.writeToNBT(registries, new net.minecraft.nbt.CompoundTag()));`)),
   };
 }
@@ -364,18 +419,34 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   const ins = slots("inventoryInSlotIDs");
   const outs = slots("inventoryOutSlotIDs");
   const has = (ids: number[]) => (ids.length ? ids.map((i) => `index == ${i}`).join(" || ") : "false");
+  // Hoppers and pipes also ask the block's insert and extract conditions (Q301), on top of the slot ids.
+  const automation = (field: string, ids: number[]) => {
+    const condition = procedureCallById(env, block[field], { slot: "index", itemstack: "stack", direction: "side" }, `block/${String(block.id)}: ${field}`, "logic");
+    return condition ? `(${has(ids)}) && ${condition}` : has(ids);
+  };
   const Stack = legacy ? "net.minecraft.item.ItemStack" : "net.minecraft.world.item.ItemStack";
   const NNL = legacy ? "net.minecraft.util.NonNullList" : "net.minecraft.core.NonNullList";
   const Dir = legacy ? "net.minecraft.util.Direction" : "net.minecraft.core.Direction";
   const Player = legacy ? "net.minecraft.entity.player.PlayerEntity" : "net.minecraft.world.entity.player.Player";
   const Helper = legacy ? "net.minecraft.inventory.ItemStackHelper" : "net.minecraft.world.ContainerHelper";
   const maxStack = Number(block.inventoryStackSize) || 64;
-  const storage = storageMembers(env, block);
+  const big = bigSlots(block);
+  const storage = storageMembers(env, block) + (big ? bigSlotMembers(env, Stack, NNL) : "");
   const saving = storageSaving(env, block);
+  const saved = big ? "savedItems()" : "this.items";
+  if (big) {
+    saving.load = `\n        readCounts(${legacy ? 'tag.getIntArray("counts")' : v26 ? 'input.getIntArray("counts").orElse(new int[0])' : 'tag.getIntArray("counts").orElse(new int[0])'});${saving.load}`;
+    saving.save = `\n        ${v26 ? "output" : "tag"}.putIntArray("counts", counts());${saving.save}`;
+  }
+  const sign = signEntity(env, block);
+  if (sign) {
+    saving.load += sign.load;
+    saving.save += sign.save;
+  }
   let head: string;
   let nbt: string;
   if (legacy) {
-    head = `public class ${cls} extends net.minecraft.tileentity.TileEntity implements net.minecraft.inventory.ISidedInventory {
+    head = `public class ${cls} extends net.minecraft.tileentity.TileEntity implements net.minecraft.inventory.ISidedInventory${sign ? `, ${sign.interface}` : ""} {
     private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
 ${storage}
     public ${cls}() {
@@ -391,13 +462,13 @@ ${storage}
     @Override
     public net.minecraft.nbt.CompoundNBT save(net.minecraft.nbt.CompoundNBT tag) {
         super.save(tag);
-        ${Helper}.saveAllItems(tag, this.items);${saving.save}
+        ${Helper}.saveAllItems(tag, ${saved});${saving.save}
         return tag;
     }
 
 ${legacyCapabilities(hasEnergy(block), hasTank(block))}`;
   } else {
-    head = `public class ${cls} extends net.minecraft.world.level.block.entity.BlockEntity implements net.minecraft.world.WorldlyContainer, ${pkg}.procedures.BlockDataHolder {
+    head = `public class ${cls} extends net.minecraft.world.level.block.entity.BlockEntity implements net.minecraft.world.WorldlyContainer, ${pkg}.procedures.BlockDataHolder${sign ? `, ${sign.interface}` : ""} {
     private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
     private net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
 ${storage}
@@ -416,7 +487,7 @@ ${storage}
     @Override
     protected void saveAdditional(net.minecraft.world.level.storage.ValueOutput output) {
         super.saveAdditional(output);
-        ${Helper}.saveAllItems(output, this.items);
+        ${Helper}.saveAllItems(output, ${saved});
         output.store(DATA_KEY, net.minecraft.nbt.CompoundTag.CODEC, this.data);${saving.save}
     }`
       : `    @Override
@@ -430,7 +501,7 @@ ${storage}
     @Override
     protected void saveAdditional(net.minecraft.nbt.CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
-        ${Helper}.saveAllItems(tag, this.items, registries);
+        ${Helper}.saveAllItems(tag, ${saved}, registries);
         tag.put(DATA_KEY, this.data.copy());${saving.save}
     }`;
   }
@@ -490,7 +561,7 @@ ${nbt}
 
     @Override
     public ${Stack} removeItem(int index, int count) {
-        ${Stack} stack = ${Helper}.removeItem(this.items, index, count);
+        ${Stack} stack = ${Helper}.removeItem(this.items, index, ${big ? "Math.min(count, this.items.get(index).getMaxStackSize())" : "count"});
         if (!stack.isEmpty()) this.setChanged();
         return stack;
     }
@@ -511,7 +582,12 @@ ${nbt}
     public int getMaxStackSize() {
         return ${maxStack};
     }
-
+${big && !legacy ? `
+    @Override
+    public int getMaxStackSize(${Stack} stack) {
+        return this.limit(stack);
+    }
+` : ""}
     @Override
     public boolean stillValid(${Player} player) {
         return ${stillValid};
@@ -531,14 +607,14 @@ ${nbt}
 
     @Override
     public boolean canPlaceItemThroughFace(int index, ${Stack} stack, ${Dir} side) {
-        return ${has(ins)};
+        return ${automation("inventoryAutomationPlaceCondition", ins)};
     }
 
     @Override
     public boolean canTakeItemThroughFace(int index, ${Stack} stack, ${Dir} side) {
-        return ${has(outs)};
+        return ${automation("inventoryAutomationTakeCondition", outs)};
     }
-${keep}}
+${keep}${displayMembers(env, block)}${sign?.member ?? ""}}
 `;
   return { path: `${pkg.replaceAll(".", "/")}/block/entity/${cls}.java`, code };
 }
@@ -593,7 +669,10 @@ function storageInit(env: GenEnv, blocks: ElementContext[]): string[] {
   const constant = (b: ElementContext) => `${owner(env)}.${String(b.id).toUpperCase()}`;
   if (env.mc === "1.16.5") return [];
   if (env.loader === "fabric") {
-    return blocks.filter(hasTank).map((b) => `net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.registerForBlockEntity((entity, side) -> entity.fluidTank(), ${constant(b)});`);
+    return [
+      ...blocks.filter(hasEnergy).map((b) => `team.reborn.energy.api.EnergyStorage.SIDED.registerForBlockEntity((entity, side) -> entity.energyStorage(), ${constant(b)});`),
+      ...blocks.filter(hasTank).map((b) => `net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.registerForBlockEntity((entity, side) -> entity.fluidTank(), ${constant(b)});`),
+    ];
   }
   const Caps = "net.neoforged.neoforge.capabilities.Capabilities";
   const energy = `${Caps}.${env.mc === "26.3" ? "Energy" : "EnergyStorage"}.BLOCK`;

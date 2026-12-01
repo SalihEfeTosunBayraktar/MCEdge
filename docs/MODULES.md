@@ -10,7 +10,8 @@ to their projects from inside the app. A module is the unit of sharing. MCEdge i
 menus and seats into modules first: the format is proven on real features before anyone else depends on it.
 
 Non-goals for the first versions: paid modules, modules that change the MCEdge app itself (its menus, views or
-build pipeline), and arbitrary code running inside MCEdge.
+build pipeline), and arbitrary code running inside MCEdge. App add-ons (section 13) are the one exception: first-party
+programs that run beside MCEdge, in their own process, and fill slots the app declares.
 
 ## 2. What exists today
 
@@ -18,7 +19,7 @@ A feature is already split into the parts a module needs:
 
 | Part | Bubbles | Radial menus | Seats |
 | --- | --- | --- | --- |
-| Data shape and form | `element-types/bubble/type.json` | `element-types/radial_menu/type.json` | `seat` page of `element-types/block/type.json` |
+| Data shape and form | `element-types/bubble/type.json` | `element-types/radial_menu/type.json` | Seat group of the `extra` page of `element-types/block/type.json` |
 | Element context | `src/generator/types/bubble.ts` (9 lines) | `src/generator/types/radial_menu.ts` (11 lines) | `src/elements/seats.ts` and the block generator |
 | Shared runtime (Java emitted from TS) | `src/generator/bubbles.ts` (723 lines) | `src/generator/radial.ts` (1318 lines) | `src/generator/seats.ts` + `multiBlock.ts` (826 lines) |
 | Editor preview | `BubblePreview.tsx` | `RadialPreview.tsx` | `models/SeatPreview.tsx` (3D, click and drag points) |
@@ -42,6 +43,7 @@ The pattern (one runtime per mod, data per element, no Java per element) is the 
 | **Element type** | A new type: `type.json`, templates, Java runtime, preview settings, blocks, guide | no | yes, the module's Java | yes |
 | **Extension** | Fields, a page, a preview, a runtime and blocks added to an existing type (seats on blocks) | no | yes | yes |
 | **Plugin** | TypeScript that MCEdge runs (custom previews, generators) | yes | yes | no, later and signed only |
+| **App add-on** | A local program in its own process that fills an app slot (texture generation, section 13) | beside it, never inside | no | yes, first-party only |
 
 A pack is data and is safe. Element types and extensions put Java into the user's mod, never into MCEdge: the app only
 fills logic-less templates (`src/generator/render.ts`). That keeps the app safe without a sandbox; the game-side risk
@@ -158,7 +160,8 @@ The registry runs the same check in CI on every submission, so "works on these e
   opens a pull request to the index. CI runs section 8 on it; a maintainer merges. Authors own their ids
   (`<author>.<name>`); `mcedge.*` is reserved for built-in modules.
 - **In the app:** a Modules view: search, details with the guide and screenshots, engines, install, update, remove.
-  The app checks the SHA-256 of every download.
+  Every module shows the oldest MCEdge version it works with ("MCEdge 0.3.0 or later", from `mcedgeApi`); on an
+  older app it is listed but cannot be installed. The app checks the SHA-256 of every download.
 - **For agents:** MCP tools `search_modules`, `module_info`, `install_module`, `remove_module`, `module_check`, and
   `create_module` (scaffold), documented in `docs/MCP.md`.
 
@@ -202,3 +205,121 @@ Steps 1, 2 and 6 can be started independently; 3-5 depend on 2.
 - Moderation beyond the automatic check: who reviews submissions in the beginning?
 - Should the built-in modules keep shipping inside MCEdge (always available offline) or be installed on demand?
 - Licence rule: require an OSI licence for published modules?
+
+## 13. App add-ons (Q290)
+
+Status: design. Built by Q291 (runtime) and Q292 (the texture generator); the model it ships is built in the separate
+`MCEdge-TexGen` repository (its own queue: Q1 dataset, Q2 training).
+
+### 13.1 What an add-on is
+
+A program MCEdge does not ship but can download later and run beside itself: heavy, optional, often GPU work that
+does not belong in the installer (a local image model is several GB). It differs from the other kinds:
+
+| | Packs, types, extensions | App add-on |
+| --- | --- | --- |
+| Installed | per project (`modules/<id>/`, section 7) | once per user, in a folder the user picks |
+| Runs | nothing in MCEdge; Java in the user's mod | a separate local process, never inside Electron or the mod |
+| Reaches the app through | data and templates | a slot the core declares, over a versioned protocol |
+| Who publishes | anyone, through the registry (section 9) | MCEdge only, signed, in the first version |
+
+An add-on never changes MCEdge's menus or views by itself. The core owns every slot: it decides where the UI goes,
+what the MCP tool is called and what it accepts; an add-on only answers. Without the add-on the slot's UI and tools
+are absent, not disabled.
+
+### 13.2 Slots
+
+A slot is a capability the core knows how to use. The first one:
+
+| Slot | Core side | Add-on answers |
+| --- | --- | --- |
+| `texture.generate` | Texture editor: Generate (prompt, size 8/16/32/64, seed, count); MCP `generate_texture`; palette snapping and `check_pixel_art` on the result, in MCEdge's TypeScript | PNG images for a prompt in Turkish or English |
+
+Post-processing stays in the core so that any provider of the same slot (a newer model, another backend) gives the
+same kind of result, and so the add-on stays small. New slots are added to the core when a real add-on needs one.
+
+### 13.3 Manifest
+
+`addon.json`, in the add-on's release and in MCEdge's online add-on index (13.4):
+
+```json
+{
+  "id": "mcedge.texgen",
+  "name": "AI texture generator",
+  "version": "1.0.0",
+  "protocol": 1,
+  "mcedge": ">=0.2.0",
+  "slots": ["texture.generate"],
+  "platforms": ["win32-x64"],
+  "start": { "command": "runtime/python.exe", "args": ["-I", "server/main.py"] },
+  "downloads": [
+    { "path": "runtime", "url": "https://github.com/.../texgen-runtime-1.0.0-win32-x64.zip", "sha256": "...", "size": 2900000000 },
+    { "path": "models/model-v1", "url": "https://github.com/.../texgen-model-v1.zip", "sha256": "...", "size": 400000000 }
+  ],
+  "licenses": [{ "name": "Model weights (model-v1)", "file": "LICENSES/model-v1.txt" }],
+  "needs": { "diskMb": 4000, "vramMb": 4000, "gpu": "cuda" },
+  "signature": "..."
+}
+```
+
+- `mcedge` is the oldest MCEdge version the add-on works with. Every listing shows it as "MCEdge 0.2.0 or later";
+  on an older app the add-on is listed but cannot be installed, with a note to update MCEdge first.
+- `downloads` are checked by SHA-256, like toolchains (`src/engines/toolchains.ts`); `size` drives the progress bar
+  and the free-space check before the first byte.
+- `licenses` are shown and accepted before the download starts.
+- `needs` is checked up front: not enough disk in the chosen folder, or no CUDA GPU with enough VRAM, is said before
+  downloading (a CPU fallback may be offered if the add-on declares one).
+- `signature` covers the manifest; the app refuses a manifest not signed with one of MCEdge's keys (13.7).
+
+### 13.4 Install, update, remove
+
+- **Index online** (user decision, 2026-11-23): the list of add-ons and their versions is fetched from a public
+  index in MCEdge's GitHub account when Settings > Add-ons opens, so a new add-on or model version appears without
+  an app update. The last fetched copy is kept for offline use; nothing is fetched at app start.
+- **Settings > Add-ons** lists the index: name, size, needs, the MCEdge version it needs, installed
+  version. Install asks for the folder (the
+  default is under the user data folder, but the dialog shows free space per drive and suggests the drive with the
+  most room), shows the licences, then downloads with progress, resume after an interrupted download, and cancel.
+- Installed add-ons are recorded in the user settings (id, version, folder), not in projects: a project never
+  depends on an add-on, and a teammate without it can still open and build the project.
+- **Update** downloads only the parts whose hash changed (a new model version does not download the runtime again),
+  and keeps the previous version until the new one has answered `health`.
+- **Remove** stops the process and deletes the add-on's folder only (nothing outside it); the slot disappears.
+
+### 13.5 Process and protocol
+
+- The main process starts the add-on on first use (not at app start), as it does for the Java language server
+  (`app/main/javaServer.ts`), and stops it after an idle time from `config/` and when the app quits.
+- JSON-RPC 2.0 over stdio, one message per line. Protocol 1:
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `health` | - | `{ "protocol": 1, "version", "device": "cuda" \| "cpu", "vramFreeMb" }` |
+| `generate` | `{ "prompt", "language": "tr" \| "en", "size": 8 \| 16 \| 32 \| 64, "count", "seed" }` | `{ "images": [base64 PNG], "seeds": [...], "ms" }` |
+| `cancel` | `{ "id" }` | - |
+| `unload` | - | frees GPU memory, keeps the process |
+
+  Progress comes as notifications (`progress`, `{ "id", "step", "steps" }`) so the editor can show it and Cancel.
+- The add-on gets no project path and no network access it needs to ask for: it receives a prompt and returns
+  images. Files are written by MCEdge.
+- Busy GPU: `generate` is refused with a clear message while a Minecraft client started from MCEdge is running, and
+  when `health` reports less free VRAM than `needs.vramMb`.
+
+### 13.6 The texture generator (mcedge.texgen)
+
+- Ships MCEdge's own model from its first release (user decision, 2026-11-23): trained from scratch on a dataset whose
+  every source allows training and redistribution (`MCEdge-TexGen` Q1, Q2). No third-party image model or LoRA is bundled or
+  downloaded; a pretrained model is used only as a benchmark reference while training, never shipped.
+- Generates at pixel resolution and takes Turkish and English prompts directly, through the frozen multilingual text
+  encoder it was trained with, so there is no translation step.
+- Model versions (`model-v1`, ...) are separate downloads of the same add-on; each names the dataset version and the
+  evaluation report it was released with.
+
+### 13.7 Signing key (user decision, 2026-11-23)
+
+- Ed25519 keys made for add-ons (app updates through `electron-updater` are not code-signed today). Two key pairs:
+  a main key on the user's PC, outside every repository, used by the release script; a backup key kept offline
+  (password manager and a USB stick), used only if the main key is lost.
+- The app carries both public halves and accepts a manifest signed by either. If the main key is lost or leaked, the
+  next MCEdge release drops it and adds a new one; until then releases are signed with the backup key.
+- A private key is a small text file; moving it to a new PC is copying that file from the backup.

@@ -48,7 +48,7 @@ await run(async (app) => {
   assert(Math.abs(text.x - box.x - 2 * z) < 1 && Math.abs(box.height - (8 + 4) * z) < 1, `the box is the text's width plus 2 each side and 8 + 4 high: ${JSON.stringify({ box, text, z })}`);
   await app.shot(evidence(`design/182/gui-${theme}-${lang}.png`));
 
-  await app.click(".abtn", S["editor.back"]);
+  await app.click(".ctxbar [data-crumb=section]");
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "stylehud", { double: true });
   await app.waitFor(`document.querySelector(".guistage .gwidget.k-label")`);

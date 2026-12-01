@@ -1,18 +1,18 @@
 // Renames a few elements of a real project on a throwaway copy and checks nothing was lost: the reference count and the
 // problem count stay the same. The given project is only read. usage: node tools/codegen-test/rename-real-check.ts <project dir>
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { findAllReferences, referencesOf } from "../../src/ir/references.ts";
 import { loadReferenceInput } from "../../src/ir/referenceInput.ts";
 import { renameElement } from "../../src/ir/rename.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const [source] = process.argv.slice(2);
 if (!source) throw new Error("usage: rename-real-check.ts <project dir>");
-const root = mkdtempSync(join(tmpdir(), "mcedge-real-"));
+const root = makeTempDir("mcedge-real-");
 try {
   const dir = join(root, "copy");
   cpSync(source, dir, { recursive: true, filter: (path) => !/[\/](out|build|\.git)([\/]|$)/.test(path.slice(source.length)) });

@@ -6,8 +6,7 @@
 //   - or takes a different dependency list while Java code that stays calls it as `execute(...)` by that list.
 // usage: node tools/import-mcreator/apply-blocks.ts <project dir> [--dry]
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import type { Element } from "../../src/elements/model.ts";
@@ -18,6 +17,7 @@ import { compileScope, pascal, providedDependencies } from "../../src/procedures
 import { ROOT } from "../../src/paths.ts";
 import { Miss, methodBody, Translator, type Ast } from "./java2blocks.ts";
 import { javaBlock, readProject } from "./readProject.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const dir = resolve(process.argv[2] ?? "");
 const dry = process.argv.includes("--dry");
@@ -28,7 +28,7 @@ if (!process.argv[2] || !existsSync(join(dir, "elements/procedures"))) {
 
 /** Syntax trees of the Java of each procedure, by procedure id. */
 function parse(codes: Map<string, string>): Map<string, Ast> {
-  const work = mkdtempSync(join(tmpdir(), "mcedge-apply-"));
+  const work = makeTempDir("mcedge-apply-");
   try {
     const source = join(work, "src");
     mkdirSync(source);

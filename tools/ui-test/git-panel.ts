@@ -5,11 +5,11 @@
  * Screenshots go to design/git-panel/.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../mcp-test/client.ts";
 import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/git-panel");
@@ -128,7 +128,7 @@ await run(async (app) => {
   assert(sh(project, "show", "HEAD:elements/items/ruby.json").includes("\"stackSize\": 64"), "revert commit restores the value");
 
   // Push to a fresh bare remote, then pull a commit made elsewhere.
-  const remote = join(mkdtempSync(join(tmpdir(), "mcedge-remote-")), "remote.git");
+  const remote = join(makeTempDir("mcedge-remote-"), "remote.git");
   spawnSync("git", ["init", "--bare", remote]);
   sh(project, "remote", "add", "origin", remote);
   await act(app, "Refresh"); // waits until the revert has finished (Refresh is disabled while git works)
@@ -136,7 +136,7 @@ await run(async (app) => {
   await app.click(".abtn", "Push");
   await app.waitFor(`document.querySelector(".gitout") && !document.querySelector(".gitout.bad")`, 20000);
   assert(sh(remote, "log", "--oneline").includes("Revert"), "push reached the remote");
-  const other = join(mkdtempSync(join(tmpdir(), "mcedge-clone-")), "clone");
+  const other = join(makeTempDir("mcedge-clone-"), "clone");
   spawnSync("git", ["clone", remote, other]);
   sh(other, "-c", "user.email=a@b.c", "-c", "user.name=Teammate", "commit", "--allow-empty", "-m", "From a teammate");
   sh(other, "push");

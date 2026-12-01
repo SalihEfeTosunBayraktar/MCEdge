@@ -38,12 +38,11 @@ await run(async (app) => {
   const calls = async () => JSON.parse(await app.mainEval<string>(`JSON.stringify(globalThis.__calls)`)) as [string, ...unknown[]][];
   const engine = await app.eval<string>(`document.querySelector(".enginebtn").textContent`);
 
-  // Title bar: an icon-only button beside Run with a tooltip.
-  const another = await app.eval<{ text: string; title: string; after: boolean }>(`({
-    text: ${btn("top-run-another")}.textContent, title: ${btn("top-run-another")}.title,
-    after: !!(${btn("top-run")}.compareDocumentPosition(${btn("top-run-another")}) & Node.DOCUMENT_POSITION_FOLLOWING),
-  })`);
-  assert(another.text === "" && another.title === "Run another client" && another.after, `title bar button: ${JSON.stringify(another)}`);
+  // Title bar (Q352): Run another client is an entry of the Run button's arrow menu.
+  await app.click('[data-testid="top-run-more"]');
+  const another = await app.eval<{ text: string; disabled: boolean }>(`({ text: ${btn("top-run-another")}.textContent, disabled: ${btn("top-run-another")}.disabled })`);
+  assert(another.text === "Run another client..." && !another.disabled, `arrow menu entry: ${JSON.stringify(another)}`);
+  await app.key("Escape");
 
   // Build & run: Run another client is there, Join test server is off while no server runs.
   await app.click(".menu", "Build & run");
@@ -53,6 +52,7 @@ await run(async (app) => {
   // Dev with Run (F5 button), then another client from the title bar button: the dialog offers Dev2.
   await app.click('[data-testid="top-run"]');
   await app.waitFor(`/Stop client/.test(${btn("top-run")}.title)`);
+  await app.click('[data-testid="top-run-more"]');
   await app.click('[data-testid="top-run-another"]');
   await app.waitFor(`!!document.querySelector('[data-testid="run-client"]')`);
   const dialog = await app.eval<{ player: string; join: boolean }>(`({ player: document.querySelector('[name="player"]').value, join: document.querySelector('[name="join"]').checked })`);
@@ -69,6 +69,7 @@ await run(async (app) => {
   // The theme button is behind the dialog: close it, switch, open it again.
   await app.key("Escape");
   await app.setTheme("light");
+  await app.click('[data-testid="top-run-more"]');
   await app.click('[data-testid="top-run-another"]');
   await app.setValue('[name="player"]', "Alex");
   await app.shot(`${OUT}/run-client-dialog-light.png`);

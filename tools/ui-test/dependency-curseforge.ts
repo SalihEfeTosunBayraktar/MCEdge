@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openDetails, run, type App, evidence } from "./cdp.ts";
 
 const OUT = evidence("design/184");
 const until = async (app: App, check: () => boolean, message: string) => {
@@ -25,6 +25,7 @@ for (const language of ["en", "tr"]) {
     await app.waitFor(`document.querySelector(".view .grid tbody tr")`);
     await app.click(".view .grid tbody tr", "jei");
     await app.sleep(300);
+    await openDetails(app);
     if (process.env.BEFORE) {
       await app.shot(`${OUT}/before-${language}-dark.png`);
       return;

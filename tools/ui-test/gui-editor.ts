@@ -3,14 +3,14 @@
  * overlay, checks the saved gui_layout JSON and that the generator turns it into screen code.
  * Screenshots go to design/gui-editor/.
  */
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { generateTarget } from "../../src/generator/generate.ts";
 import { listEngines } from "../../src/engines/registry.ts";
 import { loadProject } from "../../src/ir/storage.ts";
-import { assert, exampleProject, run, type App, openSection, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, openSection, openBadge, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 addElement(project, "gui", "machine", { type: 1, width: 176, height: 166 });
@@ -77,6 +77,7 @@ await run(async (app) => {
   assert(widgets[5].id === 1, `slot id saved: ${JSON.stringify(widgets[5])}`);
 
   // Snap on: a drag lands on the 18 px grid with offset 11/15 (gui defaults).
+  await openBadge(app);
   await app.click(".abtn", "Snap to grid");
   await waitSaved(app);
   const slot2 = await app.rect(".gwidget.k-slot");
@@ -123,7 +124,7 @@ await run(async (app) => {
   await app.setTheme("dark");
 
   // Overlay: labels and images only, on the 427x240 canvas.
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.click(".tile", "mana_hud", { double: true });
   await app.waitFor(`document.querySelector(".guistage.overlay")`);
   await app.click(".abtn", "Add widget");
@@ -143,7 +144,7 @@ await run(async (app) => {
 
 // The generator accepts what the editor saved: the screen class carries the widgets.
 const engine = listEngines().find((e) => e.id.startsWith("fabric")) ?? listEngines()[0];
-const out = mkdtempSync(join(tmpdir(), "mcedge-gui-gen-"));
+const out = makeTempDir("mcedge-gui-gen-");
 generateTarget(loadProject(project), project, engine, out);
 const find = (dir: string, name: RegExp): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
   d.isDirectory() ? find(join(dir, d.name), name) : name.test(d.name) ? [join(dir, d.name)] : []);

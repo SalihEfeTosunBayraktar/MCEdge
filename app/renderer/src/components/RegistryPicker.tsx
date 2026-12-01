@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { formatItemRef, isPotionItem, parseItemRef, POTIONS_SINCE_1_21, VANILLA_POTIONS } from "../../../../src/elements/itemData.ts";
 import { REGISTRY_PROVIDERS } from "../../../../src/elements/model.ts";
 import type { PickerKind, ProjectSnapshot } from "../../../shared/api.ts";
 import { spriteFor } from "../catalog.ts";
@@ -86,9 +87,20 @@ export interface RegistryPickerProps {
   variant?: "field" | "slot";
   /** Accessible name of a slot. */
   label?: string;
+  /** A potion item may carry a potion type ("minecraft:potion{potion:minecraft:water}", Q347). */
+  potionData?: boolean;
 }
 
-export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, allowTags = false, allowNone = true, variant = "field", label }: RegistryPickerProps) {
+/** Potion types the picker offers: this mod's potions, then vanilla ones of the engine's version, named in game when known. */
+function usePotions(snapshot: ProjectSnapshot, minecraft: string | undefined, names: Record<string, string> | undefined): { value: string; name: string }[] {
+  return useMemo(() => [
+    ...elementsOf(snapshot, REGISTRY_PROVIDERS.potion).map(({ typeId, element }) => ({ value: element.id, name: elementName(typeId, element) })),
+    ...VANILLA_POTIONS.filter((id) => minecraft !== "1.16.5" || !POTIONS_SINCE_1_21.includes(id))
+      .map((id) => ({ value: id, name: names?.[id] ?? id.replace(/^minecraft:/, "").replace(/_/g, " ") })),
+  ], [snapshot, minecraft, names]);
+}
+
+export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, allowTags = false, allowNone = true, variant = "field", label, potionData = false }: RegistryPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<"all" | Source>("all");
@@ -96,8 +108,16 @@ export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, all
   const pop = useRef<HTMLDivElement>(null);
   const place = usePopupPlace(open, box, GRID_SIZE);
   const entries = useEntries(kind, snapshot, minecraft, allowTags);
-  const current: Entry | undefined = value ? entries.find((e) => e.value === value) ?? { value, name: value, source: value.startsWith("#") ? "tag" : "vanilla" } : undefined;
-  const known = !!value && entries.some((e) => e.value === value);
+  const catalog = useVanillaCatalog(kind, minecraft);
+  const potions = usePotions(snapshot, minecraft, catalog?.potionNames);
+  // The entry is the item; a potion type rides along on it (src/elements/itemData.ts).
+  const ref = kind === "item" ? parseItemRef(value) : { item: value, potion: undefined };
+  const base = ref.item;
+  const canPotion = potionData && kind === "item" && isPotionItem(base);
+  const potionName = ref.potion ? potions.find((p) => p.value === ref.potion)?.name ?? ref.potion : undefined;
+  const found: Entry | undefined = base ? entries.find((e) => e.value === base) ?? { value: base, name: base, source: base.startsWith("#") ? "tag" : "vanilla" } : undefined;
+  const current: Entry | undefined = found && (potionName ? { ...found, value, name: `${found.name}: ${potionName}` } : found);
+  const known = !!base && entries.some((e) => e.value === base) && (!ref.potion || potions.some((p) => p.value === ref.potion));
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => box.current?.contains(e.target as Node) || pop.current?.contains(e.target as Node) || setOpen(false);
@@ -115,7 +135,12 @@ export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, all
   for (const e of matching) counts[e.source]++;
   const shown = source === "all" ? matching : matching.filter((e) => e.source === source);
   const typed = TYPED.test(q) && !entries.some((e) => e.value === q) && (allowTags || !q.startsWith("#")) ? q : undefined;
-  const pick = (next: string) => (onChange(next), setOpen(false), setQuery(""));
+  // Picking a potion item keeps the picker open on its potion type list.
+  const pick = (next: string) => {
+    onChange(next);
+    setQuery("");
+    if (!(potionData && kind === "item" && isPotionItem(next))) setOpen(false);
+  };
   const icon = (entry: Entry, size: number) => <EntryIcon entry={entry} kind={kind} size={size} dir={snapshot.dir} minecraft={minecraft} />;
   const sources = (["all", "mod", "vanilla", ...(allowTags ? ["tag"] : [])] as const) as readonly ("all" | Source)[];
 
@@ -124,11 +149,12 @@ export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, all
       {variant === "slot" ? (
         <button type="button" className={`rslot ${value && !known ? "unknown" : ""}`} aria-label={`${label ?? ""}: ${current?.name ?? t("field.none")}`}
           title={current ? `${current.name} (${current.value})` : label} data-value={value} onClick={() => setOpen(!open)}>
-          {current && icon(current, 32)}
+          {found && icon(found, 32)}
+          {ref.potion && <span className="rslot-potion" aria-hidden />}
         </button>
       ) : (
         <button type="button" className="texpicked regpicked" title={current?.value} data-value={value} onClick={() => setOpen(!open)}>
-          <span className="slot small">{current && icon(current, 24)}</span>
+          <span className="slot small">{found && icon(found, 24)}</span>
           <span className="texpickedname">{current ? current.name : t("field.none")}</span>
           {current && current.name !== current.value && <code className="regid dim">{current.value}</code>}
           {value && !known && <span className="regwarn" title={t("picker.unknown")}><Icon name="warn" size={12} /></span>}
@@ -136,6 +162,16 @@ export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, all
       )}
       {open && place && createPortal(
         <div ref={pop} className="texpop regpop" role="dialog" aria-label={t(`picker.title.${kind}`)} style={place}>
+          {canPotion && (
+            <label className="regpotion">
+              <span>{t("picker.potionType")}</span>
+              <select value={ref.potion ?? ""} onChange={(e) => (onChange(formatItemRef(base, e.target.value || undefined)), setOpen(false))}>
+                <option value="">{t("picker.anyPotion")}</option>
+                {ref.potion && !potions.some((p) => p.value === ref.potion) && <option value={ref.potion}>{ref.potion}</option>}
+                {potions.map((p) => <option key={p.value} value={p.value}>{p.name}</option>)}
+              </select>
+            </label>
+          )}
           <div className="regsearch">
             <input autoFocus value={query} placeholder={t(`picker.search.${kind}`)} spellCheck={false} onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -166,9 +202,9 @@ export function RegistryPicker({ kind, value, onChange, snapshot, minecraft, all
               </button>
             )}
             {shown.slice(0, SHOWN).map((entry) => (
-              <button type="button" role="option" aria-selected={entry.value === value} key={`${entry.source}|${entry.value}`} data-value={entry.value}
+              <button type="button" role="option" aria-selected={entry.value === base} key={`${entry.source}|${entry.value}`} data-value={entry.value}
                 title={entry.name === entry.value ? entry.value : `${entry.name} (${entry.value})`}
-                className={`texcell ${entry.source}${entry.value === value ? " sel" : ""}`} onClick={() => pick(entry.value)}>
+                className={`texcell ${entry.source}${entry.value === base ? " sel" : ""}`} onClick={() => pick(entry.value)}>
                 <LazyIcon entry={entry} kind={kind} size={32} dir={snapshot.dir} minecraft={minecraft} />
                 <span className="texname">{entry.name}</span>
               </button>

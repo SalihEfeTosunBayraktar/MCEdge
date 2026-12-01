@@ -151,7 +151,7 @@ export function localizeTypes(types: ElementType[], labels: TypeLabels): Element
       pages: type.pages.map((page) => ({
         ...page,
         title: l.pages?.[page.id] ?? page.title,
-        groups: page.groups.map((group) => ({ ...group, title: l.groups?.[group.title] ?? group.title, fields: group.fields.map((f) => field(f, "")) })),
+        groups: page.groups.map((group) => ({ ...group, title: l.groups?.[group.title] ?? group.title, ...(group.section ? { section: l.groups?.[group.section] ?? group.section } : {}), fields: group.fields.map((f) => field(f, "")) })),
       })),
     };
   });

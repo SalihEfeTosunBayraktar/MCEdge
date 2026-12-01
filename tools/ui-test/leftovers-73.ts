@@ -4,12 +4,12 @@
  * outside the project, and shows a block's item display field; an unsaved new texture survives an app restart.
  * Screenshots go to design/leftovers-73/.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePng } from "../../src/generator/png.ts";
-import { assert, exampleProject, launchApp, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, launchApp, run, type App, evidence, openDetails, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/leftovers-73");
 const project = exampleProject();
@@ -39,6 +39,8 @@ const option = (app: App, value: string) => app.eval<{ disabled: boolean } | nul
 
 await run(async (app) => {
   await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   // 1. The tile of the animated strip shows only the first frame: a 48px box holding a 96px tall image.
   await app.waitFor(`[...document.querySelectorAll(".texcell")].some((c) => c.textContent.includes("glow"))`);
   await app.sleep(400);
@@ -53,6 +55,7 @@ await run(async (app) => {
   // 2. Models: vanilla parents are drawn; a texture outside the project is the checker.
   await app.click(".ltab", "Models");
   await app.click("tr", "rubycube");
+  await openDetails(app);
   await app.waitFor(`document.querySelector(".mpmeta")?.textContent.startsWith("1 ")`, 10000);
   await app.sleep(400);
   const solid = await colours(app);
@@ -62,11 +65,13 @@ await run(async (app) => {
   assert(head?.disabled === true, "no head display on a model without it");
   await app.shot(`${OUT}/model-cube-all.png`);
   await app.click("tr", "stonecube");
+  await openDetails(app);
   await app.waitFor(`document.querySelector(".mpmeta")?.textContent.startsWith("1 ")`, 10000);
   await app.sleep(400);
   assert(await colours(app) > 2, "vanilla texture shows the checker");
   await app.shot(`${OUT}/model-cube-all-checker.png`);
   await app.click("tr", "pillar");
+  await openDetails(app);
   await app.waitFor(`document.querySelector(".mpmeta")?.textContent.startsWith("1 ")`, 10000);
   await app.sleep(400);
   assert(await colours(app) > 4, "cube_column parent drawn");
@@ -77,7 +82,7 @@ await run(async (app) => {
   await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Display Block").id = "target"`);
   await app.click("#target", undefined, { double: true });
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Display Block"`);
-  await app.click(".ltab", "Visual");
+  await app.click(".pageindex .pgi", "Visual");
   await app.waitFor(`document.querySelector(".mpmeta")?.textContent.startsWith("1 ")`, 10000);
   await app.eval(`document.querySelector(".modelpreview").scrollIntoView({ block: "center" })`);
   await app.sleep(400);
@@ -85,11 +90,13 @@ await run(async (app) => {
   await app.setValue(".mpbar select", "head");
   await app.sleep(300);
   await app.shot(`${OUT}/block-form-item-display.png`);
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 
   // 4. Delete texture removes the .mcmeta.
   await app.click(".rtab", "Resources");
   await app.click(".ltab", "Textures");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.click(".texcell", "glow");
   await app.click(".abtn", "Delete");
   await app.waitFor(`![...document.querySelectorAll(".texcell")].some((c) => c.textContent.includes("glow"))`);
@@ -98,10 +105,12 @@ await run(async (app) => {
 }, { project });
 
 // 5. An unsaved new texture survives restarting the app.
-const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-keep-"));
+const userData = makeTempDir("mcedge-ui-keep-");
 const first = await launchApp({ project, userData });
 try {
   await first.click(".rtab", "Resources");
+  await first.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(first);
   await first.click(".abtn", "New texture");
   await first.click(".dialog input");
   await first.type("keepme");
@@ -122,6 +131,8 @@ assert(!existsSync(join(project, "textures/item/keepme.png")), "nothing saved to
 const second = await launchApp({ project, userData });
 try {
   await second.click(".rtab", "Resources");
+  await second.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(second);
   await second.waitFor(`[...document.querySelectorAll(".gtitle")].some((g) => g.textContent.includes("Unsaved"))`, 10000);
   await second.shot(`${OUT}/draft-after-restart.png`);
   await second.click(".texcell.draft");

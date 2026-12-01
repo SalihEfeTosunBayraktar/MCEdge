@@ -11,6 +11,8 @@ export interface Mcp {
   lastImages: string[];
   /** Calls a tool; throws when it reports an error unless `allowError`. Returns the text, JSON-parsed when it is JSON. */
   call<T = any>(name: string, args?: Record<string, unknown>, allowError?: boolean): Promise<T>;
+  /** The tools the server has now (they change with the project it has open). */
+  listTools(): Promise<string[]>;
   close(): Promise<void>;
 }
 
@@ -49,6 +51,7 @@ export async function connect(projectDir: string, env?: Record<string, string>, 
         return body;
       }
     },
+    listTools: async () => (await client.listTools()).tools.map((t) => t.name),
     close: () => client.close(),
   };
   return mcp;

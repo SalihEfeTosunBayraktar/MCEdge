@@ -74,6 +74,9 @@ export function withIntegrationGroups(types: ElementType[], integrations: Integr
   return types.map((type) => {
     const groups = integrations.filter((i) => i.groups[type.id]).map((i): GroupDef => ({ ...i.groups[type.id], integration: i.id }));
     if (!groups.length) return type;
+    // A page that takes them (a block's Extra settings) gets the groups at its end, collapsed like its others.
+    const host = type.pages.find((p) => p.integrations);
+    if (host) return { ...type, pages: type.pages.map((p) => (p === host ? { ...p, groups: [...p.groups, ...groups.map((g) => ({ ...g, collapsed: true }))] } : p)) };
     return { ...type, pages: [...type.pages, { id: INTEGRATION_PAGE, title: "Integrations", groups }] };
   });
 }

@@ -62,7 +62,7 @@ for (const language of ["en", "tr"] as const) {
   try {
     await app.waitFor(`document.querySelector(".tile")`);
     // New element > Radial menu opens its editor with the wheel preview.
-    await app.click(".view .actions .abtn.primary");
+    await app.click(".ctxlead .abtn.primary");
     await app.waitFor(`document.querySelector(".addpop")`);
     await app.setValue(".addpop .popsearch input", typeName);
     await app.sleep(200);
@@ -71,7 +71,7 @@ for (const language of ["en", "tr"] as const) {
     await app.setValue(".popform input", "quick menu");
     await app.key("Enter");
     await app.waitFor(CANVAS, 15000);
-    await app.click(".abtn", strings["editor.back"]);
+    await app.click(".ctxbar [data-crumb=section]");
     await app.waitFor(`document.querySelector(".tile")`);
 
     // The designed menu: five slices, the cursor picks one by direction, the form changes the wheel.
@@ -135,7 +135,7 @@ for (const language of ["en", "tr"] as const) {
     await app.setTheme("dark");
 
     // A procedure's "open radial menu" block lists the menus.
-    await app.click(".abtn", strings["editor.back"]);
+    await app.click(".ctxbar [data-crumb=section]");
     await app.waitFor(`document.querySelector(".tile")`);
     await app.click(".tile", "main", { double: true });
     await app.waitFor(`document.querySelector(".blocklyhost")?.dataset.blocks`);

@@ -9,6 +9,17 @@ export interface ExportNameValues {
   engine: string;
 }
 
+/** The first file name two of the engines would share (case-insensitive, as on Windows), or undefined when every jar has its own. */
+export function exportNameClash(pattern: string, engines: ExportNameValues[]): string | undefined {
+  const seen = new Set<string>();
+  for (const values of engines) {
+    const name = exportFileName(pattern, values);
+    if (seen.has(name.toLowerCase())) return name;
+    seen.add(name.toLowerCase());
+  }
+  return undefined;
+}
+
 /** Fills the pattern; characters Windows does not allow in file names become "_", and ".jar" is added if missing. */
 export function exportFileName(pattern: string, values: ExportNameValues): string {
   const filled = pattern.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? values[key as keyof ExportNameValues] : match));

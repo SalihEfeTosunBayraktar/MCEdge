@@ -28,6 +28,8 @@ interface Props {
   onSelect: (event?: React.MouseEvent) => void;
   onOpen: () => void;
   onDelete: () => void;
+  /** Place among the element tiles, for screen readers while a long list draws only the tiles in view. */
+  position?: { index: number; size: number };
   /** Right click: the context menu at the pointer. */
   onMenu: (event: React.MouseEvent) => void;
 }
@@ -36,7 +38,7 @@ interface Props {
 let modifierPress = false;
 
 /** Notched plate: square texture slot, big name, one-line type description. Click selects, double-click/Enter opens. */
-export function ElementTile({ snapshot, typeId, element, selected, noCode, locked, live, agentHere, onSelect, onOpen, onDelete, onMenu }: Props) {
+export function ElementTile({ snapshot, typeId, element, selected, noCode, locked, live, agentHere, onSelect, onOpen, onDelete, position, onMenu }: Props) {
   const hasIssues = issuesFor(snapshot, { typeId, id: element.id }).length > 0;
   const texture = elementTexture(snapshot, typeId, element);
   // A JSON model is drawn once into a picture and cached (KUYRUK 176); the texture shows until it is ready.
@@ -44,7 +46,7 @@ export function ElementTile({ snapshot, typeId, element, selected, noCode, locke
   const thumbnail = useModelThumbnail(snapshot.dir, snapshot.project.mod.id, model?.model, snapshot.textures, model?.overrides);
   const type = typeOf(typeId);
   return (
-    <button className={`tile ${selected ? "sel" : ""} ${live ? "live" : ""} ${agentHere ? "agenthere" : ""}`} role="option" aria-selected={selected} draggable
+    <button className={`tile ${selected ? "sel" : ""} ${live ? "live" : ""} ${agentHere ? "agenthere" : ""}`} role="option" aria-selected={selected} aria-posinset={position?.index} aria-setsize={position?.size} draggable
       onDragStart={(e) => e.dataTransfer.setData(ELEMENT_DRAG, `${typeId}/${element.id}`)}
       onMouseDown={(e) => (modifierPress = e.ctrlKey || e.metaKey || e.shiftKey || e.button === 2)}
       onClick={(e) => (onSelect(e), (modifierPress = false))} onFocus={() => !modifierPress && onSelect()} onDoubleClick={onOpen}

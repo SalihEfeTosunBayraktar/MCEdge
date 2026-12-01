@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ProjectSnapshot, ReferenceReport } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { spriteFor } from "../catalog.ts";
-import type { DockSection } from "../dock/Dock.tsx";
+import { SectionsDrawer, type DockSection } from "../dock/Dock.tsx";
 import { elementName, elementTexture, findElement, issuePrefix, issuesFor, type ElementRef } from "../model.ts";
 import { issueText, t } from "../strings.ts";
 import { typeOf } from "../types.ts";
@@ -69,7 +69,7 @@ function Problems({ snapshot, target }: { snapshot: ProjectSnapshot; target: Ele
   );
 }
 
-/** Inspector sections of the element grid (Q279): Details, Used by and Problems of the single selected element. */
+/** Sections of the element grid's details drawer (Q279, Q352): Details, Used by and Problems of the single selected element. */
 export function gridSections(snapshot: ProjectSnapshot, target: ElementRef | undefined, count: number): DockSection[] {
   const body = (Body: typeof Details) => (target && count === 1 ? <Body snapshot={snapshot} target={target} /> : <p className="hint">{count > 1 ? t("dock.many", { count }) : t("dock.noSelection")}</p>);
   const problems = target && count === 1 ? issuesFor(snapshot, target).length : 0;
@@ -78,4 +78,12 @@ export function gridSections(snapshot: ProjectSnapshot, target: ElementRef | und
     { id: "grid.usedBy", icon: "usages", title: t("refs.usedBy"), body: body(UsedBy), defaultOpen: false },
     { id: "grid.problems", icon: "warn", title: t("dock.problems"), badge: problems ? String(problems) : undefined, body: body(Problems), defaultOpen: problems > 0 },
   ];
+}
+
+/**
+ * The details drawer of the element grid (Q352 phase 3, it was the always-open inspector): opened from the selection bar,
+ * it lists the sections one under the other and follows the selection. Escape or the close button hides it.
+ */
+export function GridDrawer({ snapshot, target, count, onClose }: { snapshot: ProjectSnapshot; target: ElementRef | undefined; count: number; onClose: () => void }) {
+  return <SectionsDrawer sections={gridSections(snapshot, target, count)} label={t("dock.details")} title={t("dock.details")} testId="grid-drawer" onClose={onClose} />;
 }

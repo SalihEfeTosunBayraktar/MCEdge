@@ -23,7 +23,7 @@ programación con IA pueden leerlo y editarlo en vivo mediante un servidor MCP i
 
 **Elementos del mod**
 
-- 37 tipos de elemento: ítem, bloque, herramienta, armadura, receta, pestaña creativa, tabla de botín, interfaz,
+- 41 tipos de elemento: ítem, bloque, herramienta, armadura, receta, pestaña creativa, tabla de botín, interfaz,
   overlay, procedimiento, comando, entidad viva, proyectil, fluido, planta, encantamiento, efecto de poción,
   partícula, cuadro, bioma, estructura, dimensión, profesión y comercio de aldeano, regla de juego, asignación de
   tecla, logro y más.
@@ -70,7 +70,7 @@ programación con IA pueden leerlo y editarlo en vivo mediante un servidor MCP i
 
 **Agentes de IA (MCP)**
 
-- Un servidor Model Context Protocol con 144 herramientas cubre lo que hace la aplicación: elementos,
+- Un servidor Model Context Protocol con 172 herramientas cubre lo que hace la aplicación: elementos,
   procedimientos, texturas, diseños de interfaz, localización, etiquetas, compilaciones, ejecución de cliente y
   servidor, registros, capturas de la ventana del juego y Git.
 - Edición conjunta en vivo: tú y el agente podéis trabajar en el mismo proyecto a la vez; los editores abiertos

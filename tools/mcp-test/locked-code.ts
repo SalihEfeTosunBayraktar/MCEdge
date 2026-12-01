@@ -5,12 +5,14 @@
  * `--build`: every engine builds with the hand-edited locked class (heavy: Gradle on 5 engines).
  *   node tools/mcp-test/locked-code.ts [--build]
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
 
+const walkAll = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walkAll(p) : [p]; });
+const walkInit = (dir: string): string[] => walkAll(dir).map((p) => relative(dir, p).replaceAll("\\", "/")).filter((p) => /(^|\/)init\//.test(p));
 const EDIT = "public static int handEdited() { return 42; }";
 const project = exampleProject();
 const mcp = await connect(project);
@@ -68,6 +70,27 @@ try {
   await mcp.call("lock_element_code", { type: "block", id: "ruby_block" });
   const clean = await mcp.call("unlock_element_code", { type: "block", id: "ruby_block" });
   assert(clean.unlocked && clean.changes.length === 0, "an unedited lock unlocks without force");
+  // Shared init/ registries are never locked (Q375): a block with an inventory is the only user of its BlockEntities registry.
+  await mcp.call("update_element", { type: "block", id: "ruby_block", values: { hasInventory: true } });
+  const lockedBlock = await mcp.call("lock_element_code", { type: "block", id: "ruby_block" });
+  for (const { engine, files } of lockedBlock.engines) {
+    assert(files.some((f: string) => /ruby_?block/i.test(f)), `${engine}: the block's own files are locked`);
+    assert(!files.some((f: string) => /(^|\/)init\//.test(f)), `${engine}: no init/ registry file is locked`);
+  }
+  await mcp.call("regenerate_code");
+  const found = lockedBlock.engines.map((e: any) => ({ engine: e.engine, file: walkInit(join(project, "out", e.engine)).find((f) => /BlockEntities/.test(f)) })).find((x: any) => x.file);
+  assert(found, "the generated project has an init/ BlockEntities registry");
+  const planted: string = found!.file!;
+  const plantEngine: string = found!.engine;
+  const plantFile = join(project, "locked-code", "block", "ruby_block", plantEngine, planted);
+  mkdirSync(dirname(plantFile), { recursive: true });
+  writeFileSync(plantFile, "// STALE LOCKED INIT FILE");
+  const listed = (await mcp.call("list_locked_code")).find((l: any) => l.id === "ruby_block");
+  assert(listed.ignoredShared?.[0]?.files.includes(planted) && /ignored/.test(listed.note), "an old lock on an init file is ignored with a note");
+  assert(!listed.engines.some((e: any) => e.files.includes(planted)), "the init file is not listed as locked");
+  await mcp.call("regenerate_code");
+  assert(!readFileSync(join(project, "out", plantEngine, planted), "utf8").includes("STALE LOCKED"), "the init file is regenerated, not taken from the lock");
+  assert((await mcp.call("unlock_element_code", { type: "block", id: "ruby_block" })).unlocked, "unlock drops the lock including the stale init file");
 
   if (process.argv.includes("--build")) {
     if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on");

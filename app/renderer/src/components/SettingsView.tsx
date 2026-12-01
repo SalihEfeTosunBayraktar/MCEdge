@@ -4,13 +4,15 @@ import type { DependencyResolution } from "../../../../src/build/modDependencies
 import type { Dependency } from "../../../../src/ir/types.ts";
 import { api } from "../api.ts";
 import { useAutosave } from "../hooks/useAutosave.ts";
+import { merge3 } from "../live/merge.ts";
 import { t } from "../strings.ts";
 import { integrations } from "../types.ts";
 import { TexturePicker } from "./TexturePicker.tsx";
 import {
-  ActionButton, DataTable, Dialog, FindBar, FindSelect, FormGroup, FormRow, PanelEmpty, Problems, SidePanel, TabList
+  ActionButton, ContextLead, DataTable, Dialog, FindBar, FindSelect, FormGroup, FormRow, PanelEmpty, Problems, TabList
 } from "./ui.tsx";
-import { EmptyState, TabsRow } from "../dock/Dock.tsx";
+import { DrawerToggle, EmptyState, PanelDrawer, TabsRow, useDrawer } from "../dock/Dock.tsx";
+import { reason } from "../ipcError.ts";
 
 const SIDES = ["both", "client", "server"] as const;
 /** A dependency's source with one key set, or removed when empty; no source at all when nothing is left. */
@@ -41,7 +43,7 @@ function publishTarget(current: ModInfo["publish"], change: ModInfo["publish"]):
 }
 
 export function SettingsView({ snapshot, onSaved }: Props) {
-  const [mod, setMod, , replaceMod] = useAutosave<ModInfo>(snapshot.project.mod, async (next) => onSaved(await api.saveModInfo(snapshot.dir, next)));
+  const [mod, setMod, , replaceMod] = useAutosave<ModInfo>(snapshot.project.mod, async (next, base) => onSaved(await api.saveModInfo(snapshot.dir, next, base)), merge3);
   const [tab, setTab] = useState<Tab>("mod");
   const set = (patch: Partial<ModInfo>) => setMod({ ...mod, ...patch });
   const used = mod.integrations ?? [];
@@ -102,8 +104,8 @@ function ModTab({ snapshot, mod, set, tabs, onSaved }: TabProps) {
   const issues = snapshot.issues.filter((issue) => issue.path.startsWith("mod.") && !issue.path.startsWith("mod.dependencies"));
   return (
     <>
-      <FindBar query={query} onQuery={setQuery} placeholder={t("settings.searchFields")} meta={t("settings.modMeta", { id: mod.id, package: mod.package })}
-        actions={<ActionButton icon="edit" label={t("settings.identity.change")} tone="primary" onClick={() => (setDone(undefined), setChanging(true))} />} />
+      <ContextLead><ActionButton icon="edit" label={t("settings.identity.change")} tone="primary" onClick={() => (setDone(undefined), setChanging(true))} /></ContextLead>
+      <FindBar query={query} onQuery={setQuery} placeholder={t("settings.searchFields")} meta={t("settings.modMeta", { id: mod.id, package: mod.package })} />
       <TabsRow tabs={tabs} />
       <div className="formscroll">
         <div className="form wide-labels">
@@ -137,7 +139,7 @@ function IdentityDialog({ snapshot, onCancel, onChanged }: {
     let live = true;
     api.changeModIdentity(snapshot.dir, change, true).then(
       ({ result }) => live && setPreview({ result }),
-      (error: Error) => live && setPreview({ error: error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") }),
+      (error: Error) => live && setPreview({ error: reason(error) }),
     );
     return () => void (live = false);
   }, [modId, pkg]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -174,6 +176,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
   const [query, setQuery] = useState("");
   const [side, setSide] = useState<"all" | Dependency["side"]>("all");
   const [selected, setSelected] = useState<number>();
+  const drawer = useDrawer();
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [jars, setJars] = useState<Jars>();
   const [resolving, setResolving] = useState(false);
@@ -191,7 +194,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
     try {
       setJars(await api.dependencyJars(snapshot.dir, { resolve: true }));
     } catch (e) {
-      setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e));
+      setError(reason(e));
     } finally {
       setResolving(false);
     }
@@ -214,6 +217,16 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
   const issues = snapshot.issues.filter((issue) => issue.path.startsWith("mod.dependencies"));
   return (
     <>
+      <ContextLead>
+        <ActionButton icon="plus" label={t("settings.dep.add")} tone="primary" onClick={() => {
+          // The new row has no mod id yet: clear the search and filter so it is shown and stays selected; its form opens in the drawer.
+          setQuery("");
+          setSide("all");
+          set({ dependencies: [...mod.dependencies, NEW_DEPENDENCY] });
+          setSelected(mod.dependencies.length);
+          drawer.show();
+        }} />
+      </ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("settings.search")} meta={t("settings.count", { count: mod.dependencies.length })}
         actions={<>
           <ActionButton icon="jar" label={t(resolving ? "settings.dep.resolving" : "settings.dep.resolve")} disabled={resolving || !mod.dependencies.length}
@@ -222,13 +235,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
             set({ dependencies: mod.dependencies.filter((_, i) => i !== selected) });
             setSelected(undefined);
           }} />}
-          <ActionButton icon="plus" label={t("settings.dep.add")} tone="primary" onClick={() => {
-            // The new row has no mod id yet: clear the search and filter so it is shown and stays selected.
-            setQuery("");
-            setSide("all");
-            set({ dependencies: [...mod.dependencies, NEW_DEPENDENCY] });
-            setSelected(mod.dependencies.length);
-          }} />
+          <DrawerToggle open={drawer.open} onToggle={drawer.toggle} />
         </>}>
         <FindSelect icon="filter" label={t("find.filter")} value={side} onChange={setSide} options={[
           { value: "all", label: t("settings.allSides") },
@@ -236,7 +243,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
         ]} />
       </FindBar>
       <TabsRow tabs={tabs} />
-      <div className="split">
+      <div className="split drawerview">
         <div className="scrollarea">
           <DataTable rows={rows} rowKey={(r) => String(r.index)} selected={current ? String(selected) : undefined}
             onSelect={(key) => setSelected(Number(key))} empty={t("settings.noDependencies")}
@@ -248,7 +255,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
               { label: t("settings.dep.jars"), cell: (r) => summary(r.dep) },
             ]} />
         </div>
-        <SidePanel title={t("settings.dep.edit")}>
+        {drawer.open && <PanelDrawer title={t("settings.dep.edit")} label={t("settings.dep.edit")} testId="view-drawer" onClose={drawer.close}>
           {current ? (
             <FormGroup title={t("group.dependency")}>
               <FormRow label={t("settings.dep.modId")}>
@@ -304,7 +311,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
           {error && <p className="ferr">{error}</p>}
           <Problems issues={issues} />
           <p className="hint">{t("settings.dependencies.hint")}</p>
-        </SidePanel>
+        </PanelDrawer>}
       </div>
     </>
   );
@@ -315,6 +322,7 @@ function IntegrationsTab({ mod, set, tabs }: TabProps) {
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<"all" | "on" | "off">("all");
   const [selected, setSelected] = useState<string>();
+  const drawer = useDrawer();
   const used = mod.integrations ?? [];
   const useOf = (id: string): Use => {
     const use = used.find((i) => i.id === id);
@@ -335,7 +343,8 @@ function IntegrationsTab({ mod, set, tabs }: TabProps) {
   const useLabel = (use: Use) => t(`settings.integration.${use}Short`);
   return (
     <>
-      <FindBar query={query} onQuery={setQuery} placeholder={t("settings.integrations.search")} meta={t("settings.integrations.count", { on: used.length, count: all.length })}>
+      <FindBar query={query} onQuery={setQuery} placeholder={t("settings.integrations.search")} meta={t("settings.integrations.count", { on: used.length, count: all.length })}
+        actions={<DrawerToggle open={drawer.open} onToggle={drawer.toggle} />}>
         <FindSelect icon="filter" label={t("find.show")} value={show} onChange={setShow} options={[
           { value: "all", label: t("settings.integrations.all") },
           { value: "on", label: t("settings.integrations.on") },
@@ -346,7 +355,7 @@ function IntegrationsTab({ mod, set, tabs }: TabProps) {
         <ActionButton key={use} icon={use === "off" ? "close" : "check"} label={useLabel(use)}
           pressed={useOf(current.id) === use} onClick={() => setUse(current.id, use)} />
       ))} />
-      <div className="split">
+      <div className="split drawerview">
         <div className="scrollarea">
           <DataTable rows={rows} rowKey={(i) => i.id} selected={current?.id} onSelect={setSelected} empty={t("settings.integrations.none")}
             columns={[
@@ -355,7 +364,7 @@ function IntegrationsTab({ mod, set, tabs }: TabProps) {
               { label: t("settings.integration.col.use"), width: "18%", cell: (i) => useLabel(useOf(i.id)) },
             ]} />
         </div>
-        <SidePanel title={t("settings.integration.edit")}>
+        {drawer.open && <PanelDrawer title={t("settings.integration.edit")} label={t("settings.integration.edit")} testId="view-drawer" onClose={drawer.close}>
           {current ? (
             <FormGroup title={current.name}>
               <FormRow label={t("settings.integration.use")}>
@@ -369,7 +378,7 @@ function IntegrationsTab({ mod, set, tabs }: TabProps) {
             </FormGroup>
           ) : <PanelEmpty text={t("settings.integration.selectHint")} />}
           <p className="hint">{t("settings.integrations.hint")}</p>
-        </SidePanel>
+        </PanelDrawer>}
       </div>
     </>
   );

@@ -36,7 +36,7 @@ await run(async (app) => {
   await app.click(".texpicked");
   await app.click(".texpop .texcell", "ruby_apple");
   await app.waitFor(`document.querySelector(".formpreview .pvbig img")?.getAttribute("src") !== ${JSON.stringify(before)}`);
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 
   // A block with two texture fields lists both under Textures.
   await open(app, "Ruby Pillar");
@@ -44,7 +44,7 @@ await run(async (app) => {
   const faces = await app.eval<string[]>(`[...document.querySelectorAll(".pvfaces figcaption")].map((f) => f.textContent)`);
   console.log("faces", faces);
   await app.shot(`${OUT}/after-block-form.png`);
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
 }, { project });
 
 // A narrow window keeps the whole width for the form.

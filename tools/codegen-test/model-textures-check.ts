@@ -44,7 +44,11 @@ for (const engine of listEngines()) {
   check(l.parent === "wavethree:custom/ruby_lamp" && l.textures?.["0"] === "wavethree:block/ruby_lamp_recolored_model_0" && l.textures?.["1"] === "wavethree:block/ruby_lamp_recolored_model_1",
     `${engine.id}: JSON block model maps its slots ${JSON.stringify(l.textures)}`);
   const g = model("ruby_gem_recolored");
-  check(g.parent === "wavethree:custom/ruby_gem" && g.textures?.m1 === "wavethree:block/ruby_gem_recolored_model_ember" && !("m0" in (g.textures ?? {})),
+  // ruby_gem_recolored is TRANSLUCENT: 26.x writes its textures as {sprite, force_translucent} (Q308).
+  const m1 = g.textures?.m1 as unknown as string | { sprite: string; force_translucent?: boolean } | undefined;
+  const m1Ok = engine.minecraft === "26.3" ? typeof m1 === "object" && m1.sprite === "wavethree:block/ruby_gem_recolored_model_ember" && m1.force_translucent === true
+    : m1 === "wavethree:block/ruby_gem_recolored_model_ember";
+  check(g.parent === "wavethree:custom/ruby_gem" && m1Ok && !("m0" in (g.textures ?? {})),
     `${engine.id}: OBJ block model maps material ember to m1 ${JSON.stringify(g.textures)}`);
   const files = ["ruby_lamp_recolored_model_0.png", "ruby_lamp_recolored_model_1.png", "ruby_lamp_recolored_model_1.png.mcmeta", "ruby_gem_recolored_model_ember.png"];
   check(files.every((f) => existsSync(join(assets, "textures/block", f))), `${engine.id}: mapped textures copied (${files.join(", ")})`);

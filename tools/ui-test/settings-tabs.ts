@@ -42,7 +42,7 @@ await run(async (app) => {
   assert(labels.length === 1 && labels[0] === "Version", `search narrows the form: ${labels.join(", ")}`);
   await app.setValue(".view .findbar input", "");
   await app.shot(`${OUT}/mod-${theme}-${suffix}.png`);
-  await app.click(".view .actions .abtn", "Change id and package");
+  await app.click(".ctxlead .abtn", "Change id and package");
   await app.waitFor(`document.querySelector(".dialog")`);
   await app.setField("Mod ID", "rubymod", ".dialog");
   await app.setField("Java package", "dev.ruby.mod", ".dialog");
@@ -71,7 +71,7 @@ await run(async (app) => {
   await app.setValue(".view .findbar input", "jei");
   await app.sleep(200);
   assert(!(await enabled(app, "Delete selected")), "Delete is disabled once the search hides the selection");
-  await app.click(".view .actions .abtn", "Add dependency");
+  await app.click(".ctxlead .abtn", "Add dependency");
   await app.sleep(200);
   assert(await app.eval<string>(`document.querySelector(".view .findbar input").value`) === "", "Add clears the search");
   assert(await app.eval<boolean>(`!!document.querySelector(".view .grid tbody tr.sel")`) && await enabled(app, "Delete selected"), "the new dependency is selected");

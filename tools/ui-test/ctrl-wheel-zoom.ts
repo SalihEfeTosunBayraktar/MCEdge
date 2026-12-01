@@ -3,7 +3,7 @@
  * the Text size preference). GUI and overlay editor canvas, texture editor, 3D model preview, procedure blocks and
  * the code editor; over anything else Ctrl + wheel does nothing. Args: theme. Screenshots in design/179/.
  */
-import { assert, copyProject, run, type App, evidence } from "./cdp.ts";
+import { assert, copyProject, run, type App, evidence, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const theme = (process.argv[2] ?? "dark") as "dark" | "light";
@@ -49,6 +49,8 @@ await run(async (app) => {
 
   // Texture editor.
   await app.click(".rail .rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell")`, 15000);
   await app.eval(`document.querySelector(".texcell").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
   await app.waitFor(`document.querySelector(".paintarea canvas")`, 15000);

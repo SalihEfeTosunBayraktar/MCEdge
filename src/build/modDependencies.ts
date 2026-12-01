@@ -6,6 +6,7 @@ import { inflateRawSync } from "node:zlib";
 import type { Engine } from "../engines/registry.ts";
 import { toolchainsDir } from "../engines/toolchains.ts";
 import type { Dependency } from "../ir/types.ts";
+import { plainSecret } from "../secrets.ts";
 import { userDataDir } from "../userData.ts";
 
 /**
@@ -85,7 +86,7 @@ export function curseforgeKey(): string | undefined {
   if (keyReader) return keyReader()?.trim() || undefined;
   try {
     const key = (JSON.parse(readFileSync(join(userDataDir(), "app-state.json"), "utf8")) as { preferences?: { curseforgeKey?: string } }).preferences?.curseforgeKey;
-    return key?.trim() || undefined;
+    return plainSecret(key)?.trim() || undefined;
   } catch {
     return undefined;
   }

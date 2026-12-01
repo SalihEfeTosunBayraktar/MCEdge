@@ -4,14 +4,14 @@
 // tags the engine does not have (below, from the vanilla, Forge, NeoForge and Fabric tag files of each version).
 // usage: node tools/codegen-test/tags-check.ts [<engine> <log>]
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { commonTag } from "../../src/generator/commonTags.ts";
 import { generateTarget } from "../../src/generator/generate.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { PROBE_TAGS } from "./spec.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const [engine, log] = process.argv.slice(2);
 const print = console.log;
@@ -42,7 +42,7 @@ if (!engine) {
   }
   // Tag files follow the engine too: a project tag forge:ores (its id and a #forge: entry) is c:ores from 1.21;
   // a forge: tag the project ships in datapack/ keeps its id.
-  const dir = mkdtempSync(join(tmpdir(), "mcedge-tags-"));
+  const dir = makeTempDir("mcedge-tags-");
   try {
     cpSync(join(import.meta.dirname, "project/mcedge.json"), join(dir, "mcedge.json"));
     writeFileSync(join(dir, "tags.json"), JSON.stringify({ tags: [{ type: "item", id: "forge:ores", entries: ["minecraft:stone", "#forge:gems", "#forge:key"] }] }));

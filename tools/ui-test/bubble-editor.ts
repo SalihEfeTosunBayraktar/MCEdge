@@ -71,7 +71,7 @@ for (const language of ["en", "tr"] as const) {
   try {
     await app.waitFor(`document.querySelector(".tile")`);
     // New element > Bubble.
-    await app.click(".view .actions .abtn.primary");
+    await app.click(".ctxlead .abtn.primary");
     await app.waitFor(`document.querySelector(".addpop")`);
     await app.setValue(".addpop .popsearch input", typeName);
     await app.sleep(200);
@@ -216,7 +216,7 @@ for (const language of ["en", "tr"] as const) {
     await app.shot(`${OUT_228}/editor-${language}-dark-idle.png`);
 
     // Reopen: the values come back.
-    await app.click(".abtn", (language === "en" ? en : tr)["editor.back"]);
+    await app.click(".ctxbar [data-crumb=section]");
     await app.waitFor(`document.querySelector(".tile")`);
     await app.click(".tile", "trade offer", { double: true });
     await app.waitFor(`document.querySelector(".bubblepreview canvas")`, 15000);
@@ -225,7 +225,7 @@ for (const language of ["en", "tr"] as const) {
     assert(reopened.iconX === iconX && reopened.slice === 4 && reopened.width === 48, `${language}: reopened with its values ${JSON.stringify(reopened)}`);
 
     // A procedure's show bubble block picks it.
-    await app.click(".abtn", (language === "en" ? en : tr)["editor.back"]);
+    await app.click(".ctxbar [data-crumb=section]");
     await app.waitFor(`document.querySelector(".tile")`);
     await app.click(".tile", "main", { double: true });
     await app.waitFor(`document.querySelector(".blocklyhost")?.dataset.blocks`);

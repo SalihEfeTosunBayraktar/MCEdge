@@ -5,11 +5,11 @@
  * no rule knows has none. Also checks every rule has its texts (what, plain, fix) in en and tr.
  *   node tools/mcp-test/build-explain.ts
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO, exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on; Gradle must not start");
 const ENGINE = "neoforge-1.21.5";
@@ -79,7 +79,7 @@ for (const [code, id, check] of [
 
 // 3. A failure inside Gradle: no network and an empty Gradle home, so it cannot get its plugin.
 {
-  const home = mkdtempSync(join(tmpdir(), "mcedge-gradle-home-"));
+  const home = makeTempDir("mcedge-gradle-home-");
   const { summary, errors } = await failingBuild(["int fine = 1;"], { GRADLE_USER_HOME: home, GRADLE_OPTS: "-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=9" });
   assert(summary.ok === false && errors.count === 0, "the build fails before the compiler runs");
   assert(errors.failures.length === 1 && errors.failures[0].explain.id === "gradlePluginMissing" && errors.failures[0].explain.params.plugin === "net.neoforged.moddev",

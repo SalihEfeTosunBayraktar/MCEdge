@@ -25,7 +25,7 @@ await run(async (app) => {
     await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Ruby").id = "rubytile"`);
     await app.click("#rubytile", undefined, { double: true });
     await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby"`);
-    await app.click(".ltab", "Properties");
+    await app.click(".pageindex .pgi", "Properties");
     await app.sleep(500);
     const who = await mcp.call("collaborators");
     assert(who.app?.open === "item/ruby", `the agent sees what the user has open: ${JSON.stringify(who.app)}`);
@@ -55,7 +55,7 @@ await run(async (app) => {
     await app.shot(`${OUT}/editor-conflict-dark.png`);
 
     // The agent creates an element: it appears in Mod elements, marked.
-    await app.click(".abtn", "Back to elements");
+    await app.click(".ctxbar [data-crumb=section]");
     await mcp.call("create_element", { type: "item", id: "sapphire", values: { name: "Sapphire" } });
     await app.waitFor(`[...document.querySelectorAll(".tile.live")].some((t) => t.textContent.includes("Sapphire"))`, 10000);
     await app.shot(`${OUT}/workspace-dark.png`);

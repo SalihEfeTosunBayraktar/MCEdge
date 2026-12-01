@@ -11,7 +11,6 @@ export type BuildStatus = "waiting" | "running" | "ok" | "failed";
 
 export interface EngineBuild {
   status: BuildStatus;
-  lines: string[];
   jar?: string;
   /** A run (client, server, debug client) the user stopped. */
   stopped?: boolean;

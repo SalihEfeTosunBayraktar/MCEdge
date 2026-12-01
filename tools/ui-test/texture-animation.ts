@@ -4,12 +4,12 @@
  * a PNG with its .mcmeta from Resources; MCP list_textures / set_texture_animation / import_texture.
  * Screenshots go to design/texture-editor/.
  */
-import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readPng } from "../../src/generator/png.ts";
 import { connect } from "../mcp-test/client.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, expandFolders } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/texture-editor");
@@ -41,6 +41,8 @@ await run(async (app) => {
   try {
     // New texture, animated with 2 frames.
     await app.click(".rtab", "Resources");
+    await app.waitFor(`document.querySelector(".gfold")`, 30000);
+    await expandFolders(app);
     await app.click(".abtn", "New texture");
     await app.click(".dialog input");
     await app.type("glow");
@@ -84,6 +86,8 @@ await run(async (app) => {
     const listed = (await mcp.call("list_textures")).find((t: { path: string }) => t.path === PATH);
     assert(listed.animation?.frames === 3 && listed.animation.frametime === 5, `list_textures ${JSON.stringify(listed)}`);
     await app.click(".abtn", "Back to resources");
+    await app.sleep(600);
+    await expandFolders(app);
     await app.click(".texcell", "glow.png", { double: true });
     await app.waitFor(`document.querySelectorAll(".framecell").length === 3`);
 
@@ -120,7 +124,7 @@ await run(async (app) => {
     await mcp.call("set_texture_animation", { path: "textures/block/fire_anim.png", frametime: 3, interpolate: true, frames: [1, 0] });
     const changed = JSON.parse(readFileSync(join(project, "textures/block/fire_anim.png.mcmeta"), "utf8")).animation;
     assert(changed.frametime === 3 && changed.interpolate === true && changed.frames.join() === "1,0", `set_texture_animation ${JSON.stringify(changed)}`);
-    const outside = mkdtempSync(join(tmpdir(), "mcedge-anim-"));
+    const outside = makeTempDir("mcedge-anim-");
     copyFileSync(join(project, "textures/block/fire_anim.png"), join(outside, "lava.png"));
     copyFileSync(join(project, "textures/block/fire_anim.png.mcmeta"), join(outside, "lava.png.mcmeta"));
     const imported = await mcp.call("import_texture", { file: join(outside, "lava.png"), to: "textures/block/lava.png" });

@@ -1,4 +1,7 @@
+import { parseItemRef, POTIONS_SINCE_1_21 } from "../elements/itemData.ts";
 import { commonTag } from "./commonTags.ts";
+import { pascal } from "./customStub.ts";
+import { buildWarning } from "./procedures.ts";
 import type { GenEnv } from "./typeModule.ts";
 
 /**
@@ -28,9 +31,7 @@ export function qualify(env: GenEnv, ref: string): string {
  */
 export const derivedConstant = (constant: string, part: string) => `${constant}_${part}`;
 
-export function pascal(id: string): string {
-  return id.split(/[_/]/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join("");
-}
+export { pascal };
 
 export const modern = (env: GenEnv) => env.mc !== "1.16.5";
 
@@ -97,8 +98,22 @@ export function tagFolder(env: GenEnv, registry: string): string {
   return { item: "items", block: "blocks", entity_type: "entity_types", fluid: "fluids", function: "functions" }[registry] ?? registry;
 }
 
-/** Recipe/loot ingredient JSON: 1.21+ takes "id" / "#tag" strings, 1.16.5 {"item"} / {"tag"} objects. */
+/**
+ * Recipe/loot ingredient JSON: 1.21+ takes "id" / "#tag" strings, 1.16.5 {"item"} / {"tag"} objects. A potion item with
+ * a potion type (src/elements/itemData.ts) becomes the loader's exact-data ingredient: Forge's forge:nbt (exact tag),
+ * NeoForge's neoforge:components and Fabric API's fabric:components (the listed components must be equal).
+ */
 export function ingredientJson(env: GenEnv, ref: string): unknown {
+  const { item, potion } = parseItemRef(ref);
+  if (potion !== undefined) {
+    const itemId = qualify(env, item);
+    const potionId = qualify(env, potion);
+    if (env.mc === "1.16.5" && POTIONS_SINCE_1_21.includes(potionId)) buildWarning(env, `potion ${potionId} does not exist on ${env.engine.id}; the ingredient matches nothing there`);
+    const components = { "minecraft:potion_contents": { potion: potionId } };
+    if (env.mc === "1.16.5") return { type: "forge:nbt", item: itemId, nbt: `{Potion:${JSON.stringify(potionId)}}` };
+    if (env.loader === "neoforge") return { "neoforge:ingredient_type": "neoforge:components", items: itemId, components };
+    return { "fabric:type": "fabric:components", base: itemId, components };
+  }
   const id = qualify(env, ref);
   if (env.mc !== "1.16.5") return id;
   return id.startsWith("#") ? { tag: id.slice(1) } : { item: id };
@@ -223,15 +238,34 @@ export function attributeModifiersExpr(env: GenEnv, owner: string, modifiers: Mo
   return `net.minecraft.world.item.component.ItemAttributeModifiers.builder()${lines.join("")}\n                .build()`;
 }
 
+/** Names the game's attributes have on 1.16.5; attributes of later versions do not exist there. */
+const ATTRIBUTES_1165: Record<string, string> = {
+  ...Object.fromEntries(["armor", "armor_toughness", "attack_damage", "attack_knockback", "attack_speed", "flying_speed", "follow_range", "knockback_resistance", "luck", "max_health", "movement_speed"].map((name) => [name, `generic.${name}`])),
+  jump_strength: "horse.jump_strength", spawn_reinforcements: "zombie.spawn_reinforcements",
+};
+
+/** Lookup of an attribute by id on 1.16.5; undefined (with a build warning) for one of the game's that it does not have. */
+export function attributeExpr1165(env: GenEnv, owner: string, ref: string): string | undefined {
+  const id = qualify(env, ref);
+  const name = id.startsWith("minecraft:") ? id.slice("minecraft:".length) : "";
+  const known = name && !name.includes(".") ? ATTRIBUTES_1165[name] : undefined;
+  if (name && !name.includes(".") && !known) {
+    buildWarning(env, `${owner}: 1.16.5 has no attribute ${id}; its modifier is left out`);
+    return undefined;
+  }
+  return `net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES.getValue(${idExpr(env, known ? `minecraft:${known}` : id)})`;
+}
+
 /** 1.16.5 attribute modifier override; modifiers are keyed by EquipmentSlotType. */
 export function attributeMethod1165(env: GenEnv, owner: string, modifiers: Modifier[]): string {
-  if (!modifiers.length) return "";
-  const slots = [...new Set(modifiers.map((m) => m.slot))];
+  const attributes = modifiers.map((m) => attributeExpr1165(env, owner, m.attribute));
+  const slots = [...new Set(modifiers.filter((_, i) => attributes[i]).map((m) => m.slot))];
+  if (!slots.length) return "";
   const body = slots.map((slot) => {
-    const puts = modifiers.map((m, i) => ({ m, i })).filter(({ m }) => m.slot === slot).map(({ m, i }) => {
+    const puts = modifiers.map((m, i) => ({ m, i })).filter(({ m, i }) => m.slot === slot && attributes[i]).map(({ m, i }) => {
       const uuid = m.base === "damage" ? "BASE_ATTACK_DAMAGE_UUID" : m.base === "speed" ? "BASE_ATTACK_SPEED_UUID"
           : `java.util.UUID.nameUUIDFromBytes(${jstr(`${env.modId}:${owner}_${i}`)}.getBytes())`;
-      return `            builder.put(net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES.getValue(${idExpr(env, qualify(env, m.attribute))}), new net.minecraft.entity.ai.attributes.AttributeModifier(${uuid}, "${owner}", ${m.amount}, net.minecraft.entity.ai.attributes.AttributeModifier.Operation.${OPERATIONS_1165[m.operation]}));`;
+      return `            builder.put(${attributes[i]}, new net.minecraft.entity.ai.attributes.AttributeModifier(${uuid}, "${owner}", ${m.amount}, net.minecraft.entity.ai.attributes.AttributeModifier.Operation.${OPERATIONS_1165[m.operation]}));`;
     });
     return `        if (slot == net.minecraft.inventory.EquipmentSlotType.${SLOT_TYPES_1165[slot]}) {\n${puts.join("\n")}\n        }`;
   });
@@ -252,9 +286,12 @@ ${body.join("\n")}
  */
 export function vanillaTab1165(env: GenEnv, tabs: unknown): string {
   const ids = list<string>(tabs);
+  const own = new Set((env.generated.creative_tab ?? []).map((t) => t.id));
+  for (const tab of ids) {
+    if (!(tab in env.engine.creativeTabs) && !own.has(tab)) buildWarning(env, `creative tab ${tab} does not exist on ${env.engine.id}; it is skipped there`);
+  }
   const vanilla = ids.map((tab) => env.engine.creativeTabs[tab]).find(Boolean);
   if (vanilla) return `net.minecraft.item.ItemGroup.${vanilla}`;
-  const own = new Set((env.generated.creative_tab ?? []).map((t) => t.id));
   const mod = ids.find((tab) => own.has(tab));
   return mod ? `${env.project.mod.package}.${pascal(env.modId)}Mod.${mod.toUpperCase()}` : "";
 }

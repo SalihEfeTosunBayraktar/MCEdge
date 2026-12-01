@@ -5,6 +5,7 @@ import { loadReferenceInput } from "./referenceInput.ts";
 import type { ElementRef } from "./references.ts";
 import { planRename, type RenamePlan } from "./renamePlan.ts";
 import { deleteElement, elementFile, loadProject, needsMigration, saveElement, saveFolders, saveLocalization } from "./storage.ts";
+import { UserError } from "../userError.ts";
 
 export interface RenameResult {
   type: string;
@@ -35,9 +36,9 @@ interface Step {
  * was. `onStep(index)` runs before each step (tests use it to fail halfway).
  */
 export function renameElement(dir: string, typeId: string, oldId: string, newId: string, options: { dryRun?: boolean; onStep?: (index: number) => void } = {}): RenameOutcome {
-  if (needsMigration(dir)) throw new Error("this project uses an older layout; open it in MCEdge once (the first save migrates it) before renaming");
+  if (needsMigration(dir)) throw new UserError("error.rename.oldLayout");
   // Locked code (KUYRUK 131) holds class names and ids of the old name; renaming would leave it broken.
-  if (existsSync(join(dir, "locked-code", typeId, oldId))) throw new Error(`${typeId}/${oldId} has locked code; unlock it before renaming`);
+  if (existsSync(join(dir, "locked-code", typeId, oldId))) throw new UserError("error.rename.locked", { type: typeId, id: oldId });
   const plan = planRename(loadReferenceInput(dir), { type: typeId, id: oldId } as ElementRef, newId);
   if (options.dryRun) return { ...plan, applied: false, written: [] };
 
@@ -77,7 +78,7 @@ export function renameElement(dir: string, typeId: string, oldId: string, newId:
       }
     }
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(undone.length ? `rename failed (${reason}) and these files could not be restored: ${undone.join("; ")}` : `rename failed and was undone: ${reason}`);
+    throw undone.length ? new UserError("error.rename.partial", { reason, files: undone.join("; ") }) : new UserError("error.rename.undone", { reason });
   }
   return { ...plan, applied: true, written: [...snapshot.keys()] };
 }

@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { CODE_FONTS, TEXT_SIZES, UI_FONTS } from "../preferences.ts";
 import { LEVELS } from "../experience.ts";
 import { LANGUAGES, t, type StringKey } from "../strings.ts";
+import { AddonsSection } from "./AddonsSection.tsx";
 import { Icon } from "./Icon.tsx";
 import { FormGroup, FormRow, useDialogFocus } from "./ui.tsx";
 
@@ -111,6 +112,9 @@ export function PreferencesForm({ preferences, onChange, openSection }: Props) {
       </FormGroup>
       <FormGroup title={t("prefs.tools")} collapsible>
         <BlockbenchRow path={preferences.blockbenchPath ?? ""} onChange={(blockbenchPath) => set({ blockbenchPath })} />
+      </FormGroup>
+      <FormGroup title={t("prefs.addons")} collapsible>
+        <AddonsSection />
       </FormGroup>
       <FormGroup title={t("prefs.modSources")} collapsible defaultOpen={false}>
         <FormRow label={t("prefs.curseforgeKey")}>

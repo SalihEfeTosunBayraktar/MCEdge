@@ -10,8 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { dependencyGradle, resolveModDependencies } from "../../src/build/modDependencies.ts";
@@ -19,6 +18,7 @@ import { listEngines } from "../../src/engines/registry.ts";
 import type { Dependency } from "../../src/ir/types.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 /** A one-file stored zip: a mod jar whose metadata names its mod id. */
 function jar(modId: string): Buffer {
@@ -78,8 +78,8 @@ const server = createServer((req, res) => {
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
-const toolchains = mkdtempSync(join(tmpdir(), "mcedge-cf-tc-"));
-const noPrefs = mkdtempSync(join(tmpdir(), "mcedge-cf-nokey-"));
+const toolchains = makeTempDir("mcedge-cf-tc-");
+const noPrefs = makeTempDir("mcedge-cf-nokey-");
 const env = { MCEDGE_TOOLCHAINS: toolchains, MCEDGE_CURSEFORGE_API: `${base}/cf/v1`, MCEDGE_MODRINTH_API: `${base}/mr/v2` };
 Object.assign(process.env, env, { MCEDGE_USER_DATA: noPrefs });
 delete process.env.MCEDGE_CURSEFORGE_KEY;
@@ -118,7 +118,7 @@ try {
   delete process.env.MCEDGE_CURSEFORGE_KEY;
 
   // ---- MCP: the key comes from the app's Preferences file ----
-  const userData = mkdtempSync(join(tmpdir(), "mcedge-cf-prefs-"));
+  const userData = makeTempDir("mcedge-cf-prefs-");
   writeFileSync(join(userData, "app-state.json"), JSON.stringify({ exportFolders: {}, recent: [], preferences: { language: "en", theme: "dark", fontScale: 1, uiFont: "", codeFont: "", curseforgeKey: KEY } }));
   const project = exampleProject();
   const mcp = await connect(project, { ...env, MCEDGE_USER_DATA: userData });
@@ -142,7 +142,7 @@ try {
   if (real) {
     delete process.env.MCEDGE_CURSEFORGE_API;
     process.env.MCEDGE_CURSEFORGE_KEY = real;
-    process.env.MCEDGE_TOOLCHAINS = mkdtempSync(join(tmpdir(), "mcedge-cf-real-"));
+    process.env.MCEDGE_TOOLCHAINS = makeTempDir("mcedge-cf-real-");
     [r] = await resolveModDependencies([dep("jei", "*", { curseforge: "jei" })], neo, { refresh: true });
     assert(r.status === "resolved", `real CurseForge: jei ${r.jars[0]?.version ?? r.message}`);
   } else console.log("--  no MCEDGE_CURSEFORGE_REAL_KEY: the real CurseForge API was not called");

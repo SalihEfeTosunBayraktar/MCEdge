@@ -38,7 +38,7 @@ export const putDraft = (dir: string, path: string, draft: Draft) => {
   void api.saveDraft(dir, path, encode(draft));
 };
 /** Keeps a copy of work in progress on disk without touching the in-memory draft (the editor is still open). */
-export const persistDraft = (dir: string, path: string, draft: Draft) => void api.saveDraft(dir, path, encode(draft));
+export const persistDraft = (dir: string, path: string, draft: Draft) => api.saveDraft(dir, path, encode(draft));
 /** The draft moves into the editor; its copy on disk stays until the editor saves or discards it. */
 export const takeDraft = (dir: string, path: string): Draft | undefined => {
   const draft = drafts.get(key(dir, path));
@@ -63,6 +63,25 @@ export async function restoreDrafts(dir: string): Promise<void> {
     }
   }
 }
+
+/** The mounted texture editor of a path (Q358): whether it has unsaved strokes, and its Save (true when nothing is left unsaved). */
+interface Saver { dirty: () => boolean; save: () => Promise<boolean> }
+const savers = new Map<string, Saver>();
+export function registerSaver(dir: string, path: string, saver: Saver): () => void {
+  savers.set(key(dir, path), saver);
+  return () => void (savers.get(key(dir, path)) === saver && savers.delete(key(dir, path)));
+}
+/** The editor of a path once it is mounted and `ready` holds (a draft taken on mount is loaded), or undefined after `ms`. */
+export async function mountedSaver(dir: string, path: string, ready: (saver: Saver) => boolean = () => true, ms = 5000): Promise<Saver | undefined> {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+    const saver = savers.get(key(dir, path));
+    if (saver && ready(saver)) return saver;
+  }
+  return undefined;
+}
+
+/** Whether a texture has unsaved work: a draft kept for it, or strokes in its mounted editor (Q379: such an editor is never closed on its own). */
+export const hasUnsaved = (dir: string, path: string): boolean => drafts.has(key(dir, path)) || !!savers.get(key(dir, path))?.dirty();
 
 /** New textures that only exist as a draft, so the Resources view can offer to continue them. */
 export const newDraftPaths = (dir: string): string[] =>

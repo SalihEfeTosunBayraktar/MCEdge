@@ -2,7 +2,7 @@
   "$comment": "Element types and fields these templates generate; see src/engines/coverage.ts.",
   "generates": {
     "procedure": [
-      "globalTrigger=no_ext_trigger|mod_load|mod_serverload|world_load|world_unload|player_log_in|player_log_out|player_respawn|player_ticks|world_ticks|server_ticks|block_break|player_right_click_block|player_right_click_item|player_left_click_block|player_use_hoe|player_right_click_entity|entity_dies|entity_attacked|entity_joins_world|chat_sent|block_place|radial_slice_chosen"
+      "globalTrigger=no_ext_trigger|mod_load|mod_serverload|world_load|world_unload|player_log_in|player_log_out|player_respawn|player_ticks|world_ticks|server_ticks|block_break|block_place|player_right_click_block|player_right_click_item|player_left_click_block|player_use_hoe|player_right_click_entity|entity_dies|entity_attacked|entity_joins_world|chat_sent|player_xp_level_change|item_crafted|item_smelted|entity_falls|entity_jumps|entity_healed|block_multiplace|bonemeal_used|bucket_filled|command_executed|crop_attempts_growth|entity_blocks|entity_change_equipment|entity_dropxp|entity_item_pickup|entity_pickupxp|entity_pre_hurt|entity_sets_attack_target|entity_spawns|entity_struck_by_lightning|entity_switch_hand|entity_tamed|entity_ticks|entity_travels_to_dimension|entity_uses_totem|explosion_occurs|farmland_trampled|gem_dropped|gem_expired|item_destroyed|minecraft_world_loaded|minecraft_world_unloaded|mod_clientload|player_completes_advancement|player_critical_hit|player_fishes_item|player_in_bed|player_left_click_air|player_right_click_empty_hand|player_useitem_start|player_useitem_stop|player_useitem_finish|player_wakes_up|player_xp_change|sapling_glow|village_siege|radial_slice_chosen"
     ],
     "fluid": [
       "hasFog",
@@ -14,10 +14,28 @@
       "flowStrength",
       "luminosity",
       "viscosity",
-      "temperature"
+      "temperature",
+      "density"
     ],
     "overlay": [
       "priority"
+    ],
+    "potion_effect": [
+      "onExpired",
+      "renderStatusInInventory",
+      "renderStatusInHUD",
+      "isCuredbyHoney"
+    ],
+    "block": [
+      "displayFluidOverlay",
+      "beaconColorModifier",
+      "enchantPowerBonus"
+    ],
+    "item": [
+      "isPiglinCurrency"
+    ],
+    "creative_tab": [
+      "showSearch"
     ]
   }
 }

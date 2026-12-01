@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { displayNameField, elementIdLookup, newElement, typeFields, typeForProject, validateElement, visibility, type FieldDef } from "../../../../src/elements/model.ts";
+import { flushSync } from "react-dom";
+import { displayNameField, elementIdLookup, newElement, typeFields, typeForProject, validateElement, visibility, type FieldDef, type GroupDef } from "../../../../src/elements/model.ts";
 import { hidden } from "../experience.ts";
-import type { Coverage, Element, EngineInfo, ProjectSnapshot, TaskSource } from "../../../shared/api.ts";
+import { DELETED_ON_DISK, type Coverage, type Element, type EngineInfo, type ProjectSnapshot, type TaskSource } from "../../../shared/api.ts";
 import { GuiLayoutPage } from "../gui/GuiLayoutPage.tsx";
 import { ProcedurePage } from "../procedures/ProcedurePage.tsx";
 import { PROGRAM_FIELD } from "../../../../src/procedures/project.ts";
 import { merge3, same } from "../live/merge.ts";
 import { api } from "../api.ts";
+import { reason } from "../ipcError.ts";
 import { spriteFor } from "../catalog.ts";
 import { duplicateElement } from "../elementActions.ts";
 import { useAutosave } from "../hooks/useAutosave.ts";
@@ -16,16 +18,20 @@ import { usePerformance } from "../preferences.ts";
 import { typeGenerated, typeOf } from "../types.ts";
 import { FieldList, RefDatalists, type FormContext } from "./ElementFields.tsx";
 import { BubblePreview } from "./BubblePreview.tsx";
+import { HologramPreview } from "./HologramPreview.tsx";
+import { ToastPreview } from "./ToastPreview.tsx";
 import { RadialPreview } from "./RadialPreview.tsx";
 import { DeleteElementDialog } from "./DeleteElementDialog.tsx";
 import { InspectorToggle, ViewShell, type DockSection } from "../dock/Dock.tsx";
 import { Icon } from "./Icon.tsx";
-import { PageTabs } from "./PageTabs.tsx";
+import { PageIndex, scrollWithin } from "./PageTabs.tsx";
 import { FormPreview } from "./FormPreview.tsx";
-import { SeatPreview } from "../models/SeatPreview.tsx";
+import { SeatPreview } from "../models/Lazy3d.tsx";
+import { blockScaleOf, type Scale3 } from "../models/blockScale.ts";
 import { Sprite } from "./Sprite.tsx";
 import { Texture } from "./Texture.tsx";
-import { ActionBar, ActionButton, ContextMenu, Dialog, FormGroup, MenuList, Problems, Separator, TabList } from "./ui.tsx";
+import { ActionBar, ActionButton, ContextMenu, Dialog, MenuList, Problems, Separator, TabList } from "./ui.tsx";
+import { useRowSnapshot } from "./rowSnapshot.ts";
 
 interface Props {
   snapshot: ProjectSnapshot;
@@ -36,8 +42,6 @@ interface Props {
   onSaved: (snapshot: ProjectSnapshot) => void;
   onClose: () => void;
   onOpen: (ref: ElementRef) => void;
-  /** Name of the element Back returns to (this one was opened from it); without it Back goes to the element list. */
-  backName?: string;
   /** The element was deleted on disk while open without unsaved edits; the editor should close. */
   onDeleted: (name: string) => void;
   /** Fields the AI agent works on right now (KUYRUK 144): their rows are highlighted. */
@@ -48,15 +52,16 @@ interface Props {
   reveal?: { field: string; n: number };
 }
 
-/** Last page shown per element type, so reopening an element of that type returns to it. */
+/** Last page at the top of the view per element type, so reopening an element of that type returns to it. */
 const lastPage = new Map<string, string>();
 
 /**
- * Form editor for every element type, built from its type.json: page tabs, groups and fields. Only the
- * active page is rendered. Every change is validated live and saved to the element's JSON file shortly after.
+ * Form editor for every element type, built from its type.json: the pages are sections of one scroll with a page index
+ * beside it (Q352). A section mounts when it scrolls near the view, or at once when the index, a build error or the
+ * remembered page asks for it. Every change is validated live and saved to the element's JSON file shortly after.
  * Mount it with a key per element: the draft is taken from the snapshot once.
  */
-export function ElementEditor({ snapshot, target, coverage, engineName, engine, onSaved, onClose, onOpen, backName, onDeleted, agentFields, onNewTask, reveal }: Props) {
+export function ElementEditor({ snapshot, target, coverage, engineName, engine, onSaved, onClose, onOpen, onDeleted, agentFields, onNewTask, reveal }: Props) {
   const { previews } = usePerformance();
   const baseType = typeOf(target.typeId);
   // Fields of optional mod integrations show only while the project uses them (mod settings > Integrations).
@@ -78,12 +83,22 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
       // change of `next` (taken into the draft by the effect below); the chip says what happened now.
       if (saved.merged) setLive({ taken: saved.merged.taken, conflicts: saved.merged.conflicts, at: Date.now() });
       onSaved(saved);
-    } catch {
-      // Refused: the file was deleted on disk meanwhile. The edits stay in the draft and the user decides.
+    } catch (e) {
+      // Only a file that is really gone asks Restore or Discard; the edits stay in the draft either way. Any other
+      // failure (an unreadable file, a locked folder) goes on to the status bar with its reason and Retry (Q334).
+      if (reason(e) !== DELETED_ON_DISK) throw e;
       setDeleted(true);
     }
   });
-  const [pageId, setPageId] = useState(() => lastPage.get(target.typeId) ?? type?.pages[0]?.id ?? "");
+  /** The page the editor opens at: the last one shown for the type (when it still exists), else the first. */
+  const [firstPage] = useState(() => {
+    const last = lastPage.get(target.typeId);
+    return type?.pages.some((p) => p.id === last) ? last! : type?.pages[0]?.id ?? "";
+  });
+  /** The pages mounted for sure: the opening one, and every page the index or a build error jumped to. */
+  const [forced, setForced] = useState<ReadonlySet<string>>(() => new Set([firstPage]));
+  const forcePage = useCallback((id: string) => flushSync(() => setForced((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))), []);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<{ taken: string[]; conflicts: string[]; at: number }>();
   /** Right-click menu on a field row: a task for the agent about that field. */
   const [fieldMenu, setFieldMenu] = useState<{ x: number; y: number; field: string }>();
@@ -94,15 +109,29 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
     if (!reveal || !type) return;
     const key = reveal.field.split(/[.[]/)[0];
     const page = type.pages.find((p) => p.groups.some((g) => g.fields.some((f) => f.key === key)));
-    if (page) (lastPage.set(type.id, page.id), setPageId(page.id));
-    // The page renders first; then its row is found.
-    const timer = setTimeout(() => {
-      const row = document.querySelector<HTMLElement>(`.form .frow[data-field="${CSS.escape(key)}"], .form .frow[data-field^="${CSS.escape(key)}["], .form .frow[data-field^="${CSS.escape(key)}."]`);
-      row?.scrollIntoView({ block: "center" });
-      row?.classList.add("revealed");
-      setTimeout(() => row?.classList.remove("revealed"), 3000);
-    }, 60);
-    return () => clearTimeout(timer);
+    // Its page mounts (and a fold that holds the field opens); then the row is found. Sections above may still mount and
+    // move it, so the row is scrolled to again until it stays put.
+    if (page) setForced((prev) => (prev.has(page.id) ? prev : new Set(prev).add(page.id)));
+    const selector = `.form .frow[data-field="${CSS.escape(key)}"], .form .frow[data-field^="${CSS.escape(key)}["], .form .frow[data-field^="${CSS.escape(key)}."]`;
+    let frame = 0, steady = 0, last = NaN, row: HTMLElement | null = null;
+    let tries = 0;
+    const settle = () => {
+      const found = document.querySelector<HTMLElement>(selector);
+      if (found) {
+        if (!row) {
+          row = found;
+          row.classList.add("revealed");
+          setTimeout(() => row?.classList.remove("revealed"), 3000);
+        }
+        if (scrollRef.current) scrollWithin(scrollRef.current, row, "center");
+        const top = row.getBoundingClientRect().top;
+        steady = top === last ? steady + 1 : 0;
+        last = top;
+      }
+      if (steady < 3 && ++tries < 40) frame = requestAnimationFrame(settle);
+    };
+    frame = requestAnimationFrame(settle);
+    return () => cancelAnimationFrame(frame);
     // Runs when a new request arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal?.n]);
@@ -174,6 +203,9 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
   // Keyed by content, like the issues: the memoized field rows only re-render when the mapping changes.
   const modelTexturesKey = target.typeId === "block" ? JSON.stringify(draft?.customModelTextures ?? {}) : "{}";
   const modelTextures = useMemo(() => JSON.parse(modelTexturesKey) as Record<string, string>, [modelTexturesKey]);
+  // Keyed by content like the mapping: the block's scale, which the model field's preview draws with (Q297).
+  const blockScaleKey = target.typeId === "block" && draft ? blockScaleOf(draft).join(",") : "";
+  const blockScale = useMemo(() => (blockScaleKey ? (blockScaleKey.split(",").map(Number) as Scale3) : undefined), [blockScaleKey]);
   /** An empty procedure with a free id from `base`, saved right away so the field can name it. */
   const createProcedure = async (base: string) => {
     const procedureType = typeOf("procedure")!;
@@ -184,12 +216,18 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
     onSaved(await api.saveElement(snapshot.dir, "procedure", element));
     return id;
   };
+  // Rows get a snapshot that stays the same object across a save's reply unless something they read changed (Q335, F19).
+  const rowSnapshot = useRowSnapshot(snapshot, target);
+  // App hands a new onOpen closure on every render; the form context must not follow it.
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  const openElement = useCallback((typeId: string, id: string) => onOpenRef.current({ typeId, id }), []);
   const ctx: FormContext = useMemo(
-    () => ({ snapshot, typeId: target.typeId, coverage, engineName, issues: issueMap, element: programElement, engine, itemDisplay, modelTextures,
-      openElement: (typeId: string, id: string) => onOpen({ typeId, id }), createProcedure, elementId: target.id }),
+    () => ({ snapshot: rowSnapshot, typeId: target.typeId, coverage, engineName, issues: issueMap, element: programElement, engine, itemDisplay, modelTextures, blockScale,
+      openElement, createProcedure, elementId: target.id }),
     // createProcedure reads the snapshot it is given; it changes with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snapshot, target.typeId, target.id, coverage, engineName, issueMap, programElement, engine, itemDisplay, modelTextures, onOpen],
+    [rowSnapshot, target.typeId, target.id, coverage, engineName, issueMap, programElement, engine, itemDisplay, modelTextures, blockScale, openElement],
   );
 
   if (!draft) return null;
@@ -201,7 +239,6 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
     issues.filter((i) => fieldsOfPage.some((f) => i.path === f.key || i.path.startsWith(`${f.key}[`) || i.path.startsWith(`${f.key}.`))).length;
   // Simple mode hides advanced pages (Q244); one with a problem stays, so the problem can be fixed.
   const pages = type.pages.filter((p, i) => i === 0 || !hidden("pages", p.id) || issuesOnPage(p.groups.flatMap((g) => g.fields)) > 0);
-  const page = pages.find((p) => p.id === pageId) ?? pages[0];
   const hasNameField = !!displayNameField(type);
 
   const duplicate = async () => {
@@ -220,10 +257,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
       if (next) (onSaved(next), onClose());
     }} />
   );
-  const showPage = (id: string) => {
-    lastPage.set(type.id, id);
-    setPageId(id);
-  };
+  const rememberPage = (id: string) => void lastPage.set(type.id, id);
 
   const deletedDialog = deleted && (
     <Dialog title={t("editor.deletedTitle")} okLabel={t("editor.restore")} cancelLabel={t("editor.discardDeleted")} canOk explicit
@@ -244,6 +278,14 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
       <AgentFieldMarks fields={agentFields} />
     </>
   );
+  // The GUI editor's actions sit in the context bar, which already names the element: only its badges are left to show.
+  const identityBadges = (
+    <>
+      {notGenerated && <span className="genbadge" title={t("editor.typeNotGenerated", { engine: engineName, type: type.name })}>{t("editor.notGenerated")}</span>}
+      {live && <LiveChip live={live} />}
+      <AgentFieldMarks fields={agentFields} />
+    </>
+  );
   const head = (
     <div className="findbar edhead">
       {deletedDialog}{deleteDialog}
@@ -254,8 +296,6 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
   // procedure editors have their own red Remove beside it, so the two cannot be mixed up.
   const elementActions = (
     <>
-      <ActionButton icon="back" label={backName ? t("editor.backTo", { name: backName }) : t("editor.back")} onClick={onClose} />
-      <Separator />
       <ElementMenu onDuplicate={duplicate} onDelete={remove} />
     </>
   );
@@ -280,21 +320,21 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
         {deletedDialog}{deleteDialog}
         <RefDatalists snapshot={snapshot} />
         <GuiLayoutPage snapshot={snapshot} typeId={type.id} draft={draft} ctx={ctx} layout={layout} groups={type.pages.flatMap((p) => p.groups)}
-          all={fields} onChange={setField} elementActions={elementActions} identity={identityParts(false)} />
+          all={fields} onChange={setField} elementActions={elementActions} identity={identityBadges} outside={live} />
       </section>
     );
   }
 
-  // The generic form page (Q279): one 40 px bar (back, identity, Element menu, inspector toggle), one row of page tabs, the
-  // form as sections and the inspector with the live preview and the problems of the element.
-  const generic = type.id !== "bubble" && type.id !== "radial_menu" && !(type.id === "block" && ((page.id === "seat" && draft.seatable === true) || (page.id === "bounding_boxes" && draft.multiBlock === true)));
+  // The generic form page (Q279, Q352): one 40 px bar (identity, Element menu, inspector toggle), the form as one scroll with the
+  // pages as sections and the page index beside it, and the inspector with the live preview and the problems of the element.
+  const generic = type.id !== "bubble" && type.id !== "hologram" && type.id !== "toast" && type.id !== "radial_menu";
   const sections: DockSection[] = [
     ...(previews && generic ? [{ id: "editor.preview", icon: "image" as const, title: t("dock.preview"), body: <FormPreview snapshot={snapshot} type={type} draft={draft} name={elementName(type.id, draft)} /> }] : []),
     { id: "editor.problems", icon: "warn" as const, title: t("dock.problems"), badge: issues.length ? String(issues.length) : undefined, defaultOpen: issues.length > 0,
       body: issues.length ? <ul className="gi-list probs">{issues.map((i, k) => <li key={k}><Icon name="warn" size={12} /><span title={i.path}>{issueText(i)}</span></li>)}</ul> : <p className="hint">{t("dock.noProblemsHere")}</p> },
   ];
   const formArea = (
-    <div className="formscroll" onContextMenu={onNewTask && ((e) => {
+    <div className="formscroll" ref={scrollRef} onContextMenu={onNewTask && ((e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>(".frow[data-field]");
       // Text fields keep their own menu (copy, paste); the label and the row around them offer the task.
       if (!row || (e.target as HTMLElement).closest("input, textarea, select")) return;
@@ -307,37 +347,56 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
       )}
       <RefDatalists snapshot={snapshot} />
       <div className={`formcols${generic ? "" : " beside"}`}>
-        <div className="form wide-labels" key={`${page.id}:${programRev}`}>
+        {pages.length > 1 && (
+          <PageIndex label={t("editor.pages")} initial={firstPage} scroller={scrollRef} onJump={forcePage} onActive={rememberPage}
+            pages={pages.map((p) => ({ id: p.id, title: p.title, count: issuesOnPage(p.groups.flatMap((g) => g.fields)) }))} />
+        )}
+        <div className="form wide-labels" key={programRev}>
           {notGenerated && <p className="notice">{t("editor.typeNotGenerated", { engine: engineName, type: type.name })}</p>}
-          {page.id === type.pages[0].id && (
-            <FormGroup title={t("group.element")} collapsible>
-              <div className="frow efrow">
-                <label>{t("field.id")}</label>
-                <div className="fval"><code>{snapshot.project.mod.id}:{draft.id}</code></div>
-              </div>
-              {!hasNameField && (
-                <div className="frow efrow">
-                  <label>{t("field.title")}</label>
-                  <div className="fctl">
-                    <input value={draft.title ?? ""} placeholder={draft.id} onChange={(e) => setField("title", e.target.value)} />
-                    <p className="fhelp">{t("field.titleHelp")}</p>
-                  </div>
+          {pages.map((p) => (
+            <PageSection key={p.id} id={p.id} title={p.title} multiple={pages.length > 1} forced={forced.has(p.id)} scroller={scrollRef}
+              size={p.groups.reduce((n, g) => n + 44 + g.fields.length * 38, 40)}>
+              {/* Seats and multi-block cells sit on the block's model (Q225, Q226): beside the page's fields. */}
+              <div className={type.id === "block" && p.id === "extra" ? "pgbeside" : undefined}>
+                <div className="pgmain">
+                  {p.id === type.pages[0].id && (
+                    <section className="fgp">
+                      <h3 className="fgh">{t("group.element")}</h3>
+                      <div className="frow efrow">
+                        <label>{t("field.id")}</label>
+                        <div className="fval"><code>{snapshot.project.mod.id}:{draft.id}</code></div>
+                      </div>
+                      {!hasNameField && (
+                        <div className="frow efrow">
+                          <label>{t("field.title")}</label>
+                          <div className="fctl">
+                            <input value={draft.title ?? ""} placeholder={draft.id} onChange={(e) => setField("title", e.target.value)} />
+                            <p className="fhelp">{t("field.titleHelp")}</p>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                  {sectioned(p.groups).map((part) => {
+                    const rows = part.groups.map((group) => (
+                      <GroupView key={group.title} title={group.title} collapsed={group.collapsed} fields={group.fields} all={fields} draft={draft} ctx={ctx} onChange={setField} reveal={reveal} />
+                    ));
+                    // Groups of one section sit under one heading (a block's Block features); they stay folded blocks of their own.
+                    return part.section ? <div key={`section:${part.section}`} className="fgsec"><h3 className="fgh">{part.section}</h3>{rows}</div> : rows;
+                  })}
                 </div>
-              )}
-            </FormGroup>
-          )}
-          {page.groups.map((group) => (
-            <GroupView key={group.title} title={group.title} fields={group.fields} all={fields} draft={draft} ctx={ctx} onChange={setField} />
+                {type.id === "block" && p.id === "extra" && <SeatPreview snapshot={snapshot} draft={draft} onChange={setField} cellsOnly={draft.seatable !== true} />}
+              </div>
+            </PageSection>
           ))}
           <Problems issues={issues.map((i) => ({ path: `${issuePrefix(target)}.${i.path}`, message: issueText(i) }))} />
         </div>
-        {/* Bubbles are designed on a canvas like a small overlay (Q216) and radial menus show their wheel (Q227); seats and
-            multi-block cells sit on the block's model (Q225, Q226). Those stay beside the form; the other types show their
+        {/* Bubbles are designed on a canvas like a small overlay (Q216), holograms show their lines (Q288), toasts their corner of the screen (Q289) and radial menus show their wheel (Q227). Those stay beside the form; the other types show their
             textures in the inspector. */}
         {type.id === "bubble" ? <BubblePreview snapshot={snapshot} draft={draft} onChange={setField} />
+          : type.id === "hologram" ? <HologramPreview snapshot={snapshot} draft={draft} />
+          : type.id === "toast" ? <ToastPreview snapshot={snapshot} draft={draft} />
           : type.id === "radial_menu" ? (previews ? <RadialPreview snapshot={snapshot} draft={draft} /> : null)
-          : type.id === "block" && page.id === "seat" && draft.seatable === true ? <SeatPreview snapshot={snapshot} draft={draft} onChange={setField} />
-          : type.id === "block" && page.id === "bounding_boxes" && draft.multiBlock === true ? <SeatPreview snapshot={snapshot} draft={draft} onChange={setField} cellsOnly />
           : null}
       </div>
     </div>
@@ -346,7 +405,6 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
     <section className="view">
       <div className="findbar edhead dk-bar actions">
         {deletedDialog}{deleteDialog}
-        <ActionButton hideLabel icon="back" label={backName ? t("editor.backTo", { name: backName }) : t("editor.back")} onClick={onClose} />
         <span className="slot small">
           {texture ? <Texture dir={snapshot.dir} path={texture} size={24} /> : <Sprite name={spriteFor(type.id)} size={24} />}
         </span>
@@ -361,10 +419,6 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
         <span className="dk-grow" />
         {generic && <InspectorToggle />}
       </div>
-      {pages.length > 1 && (
-        <PageTabs label={t("editor.pages")} active={page.id} onShow={showPage}
-          pages={pages.map((p) => ({ id: p.id, title: p.title, count: issuesOnPage(p.groups.flatMap((g) => g.fields)) }))} />
-      )}
       {generic ? <ViewShell sections={sections} inspectorLabel={t("dock.inspector")}>{formArea}</ViewShell> : formArea}
     </section>
   );
@@ -387,23 +441,94 @@ function ElementMenu({ onDuplicate, onDelete }: { onDuplicate: () => void; onDel
   );
 }
 
-/** A group whose fields are all hidden by showIf is left out entirely. */
-function GroupView({ title, fields, all, draft, ctx, onChange }: {
+/** The groups of a page in order, neighbours with the same `section` together. */
+function sectioned(groups: GroupDef[]): { section?: string; groups: GroupDef[] }[] {
+  const parts: { section?: string; groups: GroupDef[] }[] = [];
+  for (const group of groups) {
+    const last = parts[parts.length - 1];
+    if (group.section && last?.section === group.section) last.groups.push(group);
+    else parts.push({ section: group.section, groups: [group] });
+  }
+  return parts;
+}
+
+/**
+ * One page of the editor as a section of the scroll. Until it comes near the view (or is asked for) it is an empty block of
+ * the estimated height, so a type of 11 pages mounts one or two of them, not all (Q352).
+ */
+function PageSection({ id, title, multiple, forced, scroller, size, children }: {
+  id: string;
   title: string;
+  /** More than one page: the section has a heading of its own. */
+  multiple: boolean;
+  forced: boolean;
+  scroller: React.RefObject<HTMLElement | null>;
+  /** Estimated height in px while the page is not mounted. */
+  size: number;
+  children: React.ReactNode;
+}) {
+  const [near, setNear] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const mounted = near || forced;
+  useEffect(() => {
+    if (mounted || !ref.current) return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) setNear(true); }, { root: scroller.current, rootMargin: "600px 0px" });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [mounted, scroller]);
+  return (
+    <section ref={ref} className="pgsec" data-page={id} data-mounted={mounted} aria-label={multiple ? undefined : title} aria-labelledby={multiple ? `pg-${id}` : undefined}
+      style={mounted ? undefined : { minHeight: size }}>
+      {multiple && <h2 className="pghead" id={`pg-${id}`}>{title}</h2>}
+      {mounted && children}
+    </section>
+  );
+}
+
+/** A group whose fields are all hidden by showIf is left out entirely. A collapsed group is an advanced fold. */
+function GroupView({ title, collapsed, fields, all, draft, ctx, onChange, reveal }: {
+  title: string;
+  collapsed?: boolean;
   fields: FieldDef[];
   all: FieldDef[];
   draft: Element;
   ctx: FormContext;
   onChange: (key: string, value: unknown) => void;
+  reveal?: { field: string; n: number };
 }) {
   // showIf may read fields of other groups, so the scope is the whole element.
   const scope = { fields: all, values: draft };
   const visible = visibility(scope);
-  if (!fields.some((f) => visible(f.key))) return null;
+  const shown = fields.filter((f) => visible(f.key)).length;
+  if (!shown) return null;
+  const list = <FieldList fields={fields} scope={scope} ctx={ctx} prefix="" coveragePrefix="" onChange={onChange} />;
+  if (collapsed) {
+    const key = reveal?.field.split(/[.[]/)[0];
+    return <Fold title={title} count={shown} openOn={key && fields.some((f) => f.key === key) ? reveal!.n : undefined}>{list}</Fold>;
+  }
   return (
-    <FormGroup title={title} titleLang="en" collapsible>
-      <FieldList fields={fields} scope={scope} ctx={ctx} prefix="" coveragePrefix="" onChange={onChange} />
-    </FormGroup>
+    <section className="fgp">
+      <h3 className="fgh" lang="en">{title}</h3>
+      {list}
+    </section>
+  );
+}
+
+/** Advanced fields of a group, folded away until asked for. A build error that points into it opens it (`openOn`). */
+function Fold({ title, count, openOn, children }: { title: string; count: number; openOn?: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openOn !== undefined) setOpen(true);
+  }, [openOn]);
+  return (
+    <div className={`fgp fold ${open ? "open" : "closed"}`}>
+      <button type="button" className="fgtoggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="chev" size={10} />
+        <span lang="en">{title}</span>
+        <span className="fcount">{count}</span>
+      </button>
+      {open && children}
+    </div>
   );
 }
 

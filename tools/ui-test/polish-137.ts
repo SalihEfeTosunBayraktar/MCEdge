@@ -13,6 +13,7 @@ const tr = lang === "tr";
 const before = suffix === "before";
 const project = exampleProject();
 addElement(project, "gui", "shop", { type: 1, width: 176, height: 166, components: [{ kind: "button", x: 10, y: 10, width: 60, height: 20, text: "Buy" }] });
+addElement(project, "command", "warp", { commandName: "warp" });
 addElement(project, "living_entity", "goblin", { name: "Goblin" });
 const shot = (app: App, item: string) => app.shot(evidence(`design/137/${item}-${theme}-${lang}-${suffix}.png`));
 const check = (ok: boolean, message: string) => before || assert(ok, message);
@@ -63,32 +64,33 @@ await run(async (app) => {
   check(!windowMenu.some((t) => /theme|tema/i.test(t)), `U13: no theme switch in Window: ${windowMenu.join(" | ")}`);
 
   // U20: the New popup's letters come from the names shown.
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.waitFor(`document.querySelector(".addpop")`);
   const letters = await app.eval<{ name: string; key: string }[]>(`[...document.querySelectorAll(".addpop .ptype")].map((b) => ({ name: b.querySelector(".pname")?.textContent ?? "", key: b.querySelector(".pkey")?.textContent ?? "" })).filter((x) => x.key)`);
   await shot(app, "u20-new-popup");
   const wrong = letters.filter((l) => !l.name.toLocaleLowerCase(tr ? "tr" : "en").includes(l.key.toLocaleLowerCase(tr ? "tr" : "en")));
   check(letters.length > 5 && wrong.length === 0, `U20: letters from the shown names: ${wrong.map((w) => `${w.key}/${w.name}`).join(", ")}`);
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
 
   // X1: one quiet marker per field instead of text badges.
-  await openTile(app, "ruby_tab");
+  await openTile(app, "warp"); // command.type is partly generated on every engine
   await shot(app, "x1-badges");
   check(await app.eval<boolean>(`![...document.querySelectorAll(".frow .genbadge, .frow .genmark")].some((b) => b.textContent.trim()) && !!document.querySelector(".frow .genmark")`), "X1: quiet markers, no text badges next to fields");
 
   // X3: page tabs of a long editor fit (two rows at most, none cut).
   await openTile(app, "goblin");
   await shot(app, "x3-page-tabs");
-  check(await app.eval<boolean>(`[...document.querySelectorAll(".pagetabs .ltab")].every((t) => t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().right <= window.innerWidth)`), "X3: no page tab cut or off screen");
+  check(await app.eval<boolean>(`[...document.querySelectorAll(".pageindex .pgi")].every((t) => t.scrollWidth <= t.clientWidth + 1 && t.getBoundingClientRect().right <= window.innerWidth)`), "X3: no page tab cut or off screen");
 
-  // U14: the GUI editor's toolbar is one row; position and size are in the side panel.
+  // U14: the GUI editor's toolbar is one row; position and size are in the properties card, canvas size and grid in the size badge's popover.
   await openTile(app, "shop");
   await app.click(".gwidget");
   await app.sleep(300);
   await shot(app, "u14-gui-toolbar");
   const barHeight = await app.eval<number>(`Math.round(document.querySelector(".actions[role=toolbar]").getBoundingClientRect().height)`);
   check(barHeight <= 40, `U14: GUI toolbar in one row (${barHeight} px high)`);
-  check(await app.eval<boolean>(`!document.querySelector(".actions[role=toolbar] .scrub, .actions[role=toolbar] input") && !!document.querySelector(".procpanel .sizectl .scrub")`), "U14: size and grid fields in the side panel");
+  await app.click(".dk-badgebtn");
+  check(await app.eval<boolean>(`!document.querySelector(".actions[role=toolbar] .scrub, .actions[role=toolbar] input") && !!document.querySelector(".dk-badgepop .sizectl .scrub")`), "U14: size and grid fields in the size and zoom popover (Q352 phase 5)");
 
   // X2: a new element starts with sensible defaults (the first texture, the mod's first item), so it has no problem yet.
   await app.key("Escape");

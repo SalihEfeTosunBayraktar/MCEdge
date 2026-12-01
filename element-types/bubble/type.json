@@ -110,6 +110,13 @@
               "default": "#ffffff"
             },
             {
+              "key": "captionFont",
+              "type": "font",
+              "label": "Caption font",
+              "default": "",
+              "help": "The font of the caption: Default is the game's font, or a font of Resources > Fonts. A font that is gone falls back to the default."
+            },
+            {
               "key": "captionShadow",
               "type": "boolean",
               "label": "Caption shadow",

@@ -93,7 +93,7 @@ await run(async (app) => {
   await app.shot(evidence(`design/localization/114-source-empty-${language}.png`));
 
   // New keys: upper case or no dots blocks Add; no mod id part only warns.
-  await app.click(".actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.waitFor(`document.querySelector(".dialog input.mono")`);
   const okEnabled = () => app.eval<boolean>(`!document.querySelector(".dialog button[type=submit]").disabled`);
   await app.setValue(".dialog input.mono", "AdminBookBonus");

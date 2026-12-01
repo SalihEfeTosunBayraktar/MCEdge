@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { newElement, type Element } from "../elements/model.ts";
+import { elementIdLookup, newElement, validateElement, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { listEngines } from "../engines/registry.ts";
 import { genEnv } from "../generator/generate.ts";
@@ -16,7 +16,7 @@ import { compileProcedure } from "../procedures/compile.ts";
 import type { Gen } from "../procedures/javaNames.ts";
 import { asProgram, countBlocks, IR_FORMAT, isNode, LOCAL_TYPES, walkNodes, type ProcedureIR } from "../procedures/model.ts";
 import { compileScope, globalVars, procedureFieldUses, procedureLookup, providedDependencies, PROGRAM_FIELD } from "../procedures/project.ts";
-import { GLOBAL_TRIGGERS, triggerCode } from "../procedures/triggers.ts";
+import { GLOBAL_TRIGGERS, GLOBAL_TRIGGERS_BY_ID, triggerCode } from "../procedures/triggers.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 const json = (value: unknown): Text => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
@@ -33,6 +33,12 @@ function engineTargets(): { id: string; gen: Gen; loader: Loader }[] {
 }
 
 /** Structural problems of an IR written by an agent: unknown blocks, inputs, fields or variables. */
+/** An unknown global trigger is an error: the procedure would never run in game (Q336). */
+export function triggerProblems(trigger: unknown): string[] {
+  if (trigger === undefined || trigger === "" || trigger === "no_ext_trigger" || (typeof trigger === "string" && GLOBAL_TRIGGERS_BY_ID.has(trigger))) return [];
+  return [`unknown globalTrigger "${String(trigger)}" (procedure_triggers lists them; "no_ext_trigger" for none)`];
+}
+
 export function checkProgram(ir: ProcedureIR): string[] {
   const problems: string[] = [];
   if (ir.format !== IR_FORMAT) problems.push(`format must be ${IR_FORMAT}`);
@@ -171,7 +177,7 @@ export function registerProcedureTools(server: McpServer, root: string, guard: (
       guard(() => {
         if (!ID.test(id)) throw new Error("id must be lowercase snake_case");
         const ir = program as unknown as ProcedureIR;
-        const problems = checkProgram(ir);
+        const problems = [...checkProgram(ir), ...triggerProblems(globalTrigger)];
         if (problems.length) return { ...json({ saved: false, problems }), isError: true };
         const type = types().get("procedure")!;
         const project = loadProject(root);
@@ -180,6 +186,9 @@ export function registerProcedureTools(server: McpServer, root: string, guard: (
         if (title !== undefined) element.title = title;
         if (globalTrigger !== undefined) element.globalTrigger = globalTrigger;
         if (returnType !== undefined) element.returnType = returnType;
+        const settings = validateElement(type, element, { elementIds: elementIdLookup(project.elements) })
+          .filter((i) => i.path === "globalTrigger" || i.path === "returnType");
+        if (settings.length) return { ...json({ saved: false, problems: settings.map((i) => `${i.path}: ${i.message}`) }), isError: true };
         saveElement(root, "procedure", element);
         const after = loadProject(root);
         const saved = after.elements.procedure!.find((p) => p.id === id)!;

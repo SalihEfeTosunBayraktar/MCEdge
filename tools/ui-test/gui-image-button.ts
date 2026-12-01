@@ -4,8 +4,7 @@
  * MCP write_gui_layout carries hoverImage; the generator writes two sprites (1.21.5 / 26.3) or one stacked texture
  * (1.16.5) for the new layout and keeps the halves of the old one. Screenshots go to design/gui-editor/.
  */
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { generateTarget } from "../../src/generator/generate.ts";
@@ -14,6 +13,7 @@ import { loadProject } from "../../src/ir/storage.ts";
 import { connect } from "../mcp-test/client.ts";
 import { assert, exampleProject, run, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 addElement(project, "procedure", "on_press");
@@ -76,7 +76,7 @@ try {
 const find = (dir: string, name: RegExp): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
   d.isDirectory() ? find(join(dir, d.name), name) : name.test(d.name) ? [join(dir, d.name)] : []);
 for (const engine of listEngines()) {
-  const out = mkdtempSync(join(tmpdir(), "mcedge-imgbtn-"));
+  const out = makeTempDir("mcedge-imgbtn-");
   generateTarget(loadProject(project), project, engine, out);
   /** A generated PNG by name, the GUI sprite (gui/sprites/) or the plain screen texture. */
   const png = (name: string, sprite: boolean) => {

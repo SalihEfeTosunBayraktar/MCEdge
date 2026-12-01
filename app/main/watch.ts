@@ -4,7 +4,7 @@ import { relative, resolve } from "node:path";
 import type { WebContents } from "electron";
 
 /** Folders whose changes never matter to the editor: build output, caches, version control internals. */
-const IGNORED = /^(out|build|run|\.gradle|\.git|node_modules|\.idea|\.toolchains|dist|schemas)(\/|$)|^\.mcedge\/live\/(presence-app\.json|\.gitignore)$/;
+const IGNORED = /^(out|build|run|\.gradle|\.git|node_modules|\.idea|\.toolchains|dist|schemas)(\/|$)|^\.mcedge\/live\/(presence-app\.json|engine\.json|\.gitignore)$/;
 const DEBOUNCE_MS = 120;
 
 interface Watch {

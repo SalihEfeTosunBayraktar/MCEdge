@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { useFontSource, useTextFont } from "../fonts/textFont.ts";
 import { BUBBLE_PIXEL_BLOCKS, bubbleCaption, bubbleColor, bubbleLayout, CAPTION_PIXELS, NAME_TAG_ATTACH, NAME_TAG_PAD, OVER_HEAD, OVER_NAME, speechBubble, type BubbleLayout } from "../../../../src/elements/bubbleLayout.ts";
 import type { Element, ProjectSnapshot } from "../../../shared/api.ts";
-import { timelineAt, timelineLengths, type Timing } from "../../../../src/elements/transitions.ts";
 import { animationSchedule, frameAt, type AnimationSchedule } from "../../../../src/resources/textureAnimation.ts";
-import { loadPreviewTexture, onAnimationTick } from "../textures/animatedTexture.ts";
+import { loadPreviewTexture } from "../textures/animatedTexture.ts";
+import { useTransitionTimeline } from "./TransitionTimeline.tsx";
 import { t } from "../strings.ts";
 
 /**
@@ -102,35 +103,21 @@ function drawHead(g: CanvasRenderingContext2D, x: number, y: number, size: numbe
   }));
 }
 
-/** Where the timeline's playhead is: resting (the bubble shown as it stays), playing from `base` (clock ms), or scrubbed to `age` ticks. */
-type Run = { mode: "idle" } | { mode: "play"; base: number } | { mode: "scrub"; age: number };
-
 export function BubblePreview({ snapshot, draft, onChange }: { snapshot: ProjectSnapshot; draft: Element; onChange: (key: string, value: unknown) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [nameTag, setNameTag] = useState(true);
   const [sample, setSample] = useState("Steve");
-  const [run, setRun] = useState<Run>({ mode: "idle" });
-  const [loop, setLoop] = useState(false);
   const [openedAt] = useState(() => performance.now());
-  const [now, setNow] = useState(() => performance.now());
   const background = useSheet(snapshot.dir, typeof draft.background === "string" ? draft.background : "");
   const icon = useSheet(snapshot.dir, typeof draft.icon === "string" ? draft.icon : "");
   const layout = bubbleLayout(draft);
-  const lengths = timelineLengths(layout.timing);
-  // The timeline the preview plays: an active time of 0 (until cleared) holds for a nominal while.
-  const timing: Timing = { ...layout.timing, active: lengths.appear + lengths.hold };
-  const age = run.mode === "play" ? (now - run.base) / TICK_MS : run.mode === "scrub" ? run.age : undefined;
-  const timeline = age === undefined ? { phase: "hold" as const, state: { alpha: 1, scale: 1, offset: 0 } } : timelineAt(timing, age);
+  // Q359: the caption in the bubble's caption font.
+  const font = useTextFont(useFontSource(snapshot), draft.captionFont);
+  const timeline = useTransitionTimeline(layout.timing, "bubble");
+  const { age, now } = timeline;
   /** Canvas pixels per bubble pixel and the bubble's top left on the canvas, for drawing and for dragging the icon. */
   const geometry = useRef({ k: 1, x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; iconX: number; iconY: number } | undefined>(undefined);
-
-  useEffect(() => onAnimationTick(setNow), []);
-  // At the end of the timeline: start again (loop) or rest.
-  useEffect(() => {
-    if (run.mode !== "play" || age === undefined || age < lengths.total) return;
-    setRun(loop ? { mode: "play", base: run.base + lengths.total * TICK_MS } : { mode: "idle" });
-  }, [now]);
 
   useEffect(() => {
     const g = canvas.current?.getContext("2d");
@@ -183,10 +170,17 @@ export function BubblePreview({ snapshot, draft, onChange }: { snapshot: Project
       g.font = `${Math.max(6, Math.round(8 * px))}px monospace`;
       g.textAlign = "center";
       g.textBaseline = "top";
-      const top = y - 10 * px, width = g.measureText(caption).width;
+      const top = y - 10 * px, width = font ? font.width(caption) * px : g.measureText(caption).width;
       g.fillStyle = "rgba(0,0,0,.25)";
       g.fillRect(x + (layout.width / 2) * k - width / 2 - px, top - px, width + 2 * px, 9 * px);
       const colour = `#${bubbleColor(draft.captionColor).toString(16).padStart(6, "0")}`;
+      if (font) {
+        const rgb = bubbleColor(draft.captionColor), left = (x + (layout.width / 2) * k - width / 2) / px;
+        if (draft.captionShadow === true) font.draw(g, caption, left + 1, top / px + 1, px, [0x3f, 0x3f, 0x3f]);
+        font.draw(g, caption, left, top / px, px, [(rgb >>> 16) & 255, (rgb >>> 8) & 255, rgb & 255]);
+        g.globalAlpha = 1;
+        return;
+      }
       if (draft.captionShadow === true) {
         g.fillStyle = "#3f3f3f";
         g.fillText(caption, x + (layout.width / 2) * k + px, top + px);
@@ -217,9 +211,6 @@ export function BubblePreview({ snapshot, draft, onChange }: { snapshot: Project
     onChange("iconY", ny);
   };
 
-  const playing = run.mode === "play";
-  const phaseName = { appear: t("bubble.timeline.appear"), hold: t("bubble.timeline.hold"), disappear: t("bubble.timeline.disappear"), gone: t("bubble.timeline.gone") }[timeline.phase];
-  const shownAge = age === undefined ? lengths.appear : Math.min(age, lengths.total);
   return (
     <aside className="formpreview bubblepreview" aria-label={t("preview.title")}>
       <div className="pvtitle">{t("preview.title")}</div>
@@ -227,23 +218,7 @@ export function BubblePreview({ snapshot, draft, onChange }: { snapshot: Project
         data-layout={JSON.stringify(layout)} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={() => (drag.current = undefined)} onMouseLeave={() => (drag.current = undefined)} />
       <p className="fhelp">{t("bubble.dragHint")}</p>
       <label className="check"><input type="checkbox" checked={nameTag} onChange={(e) => setNameTag(e.target.checked)} />{t("bubble.nameTag")}</label>
-      <div className="bubbletimeline" data-testid="bubble-timeline" data-phase={age === undefined ? "idle" : timeline.phase} data-age={shownAge.toFixed(2)} data-lengths={JSON.stringify(lengths)}>
-        <div className="tlbar" aria-hidden="true">
-          {(["appear", "hold", "disappear"] as const).map((part) => (
-            <span key={part} className={`tlseg ${part}${timeline.phase === part && age !== undefined ? " on" : ""}`} style={{ flexGrow: Math.max(lengths[part], lengths.total * 0.04) }}>{t(`bubble.timeline.${part}`)}</span>
-          ))}
-          <i className="tlhead" style={{ left: `${(shownAge / Math.max(1, lengths.total)) * 100}%` }} />
-        </div>
-        <div className="tlcontrols">
-          <button type="button" className="abtn" data-testid="bubble-play" onClick={() => (playing ? setRun({ mode: "scrub", age: Math.min(age ?? 0, lengths.total) }) : setRun({ mode: "play", base: performance.now() }))}>
-            {playing ? t("bubble.timeline.pause") : t("bubble.timeline.play")}
-          </button>
-          <input type="range" data-testid="bubble-scrub" aria-label={t("bubble.timeline.scrub")} min={0} max={lengths.total} step={0.5} value={shownAge}
-            onChange={(e) => setRun({ mode: "scrub", age: Number(e.target.value) })} />
-          <label className="check"><input type="checkbox" data-testid="bubble-loop" checked={loop} onChange={(e) => setLoop(e.target.checked)} />{t("bubble.timeline.loop")}</label>
-        </div>
-        <p className="fhelp" data-testid="bubble-timeline-text">{t("bubble.timeline.summary", { phase: phaseName, age: shownAge.toFixed(1), appear: lengths.appear, hold: lengths.hold, disappear: lengths.disappear })}</p>
-      </div>
+      {timeline.view}
       <label className="pvlabel" htmlFor="bubble-sample">{t("bubble.sample")}</label>
       <input id="bubble-sample" value={sample} onChange={(e) => setSample(e.target.value)} />
     </aside>

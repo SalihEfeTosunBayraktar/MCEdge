@@ -56,6 +56,10 @@ export interface Widget {
   invisible?: boolean;
   /** label, button: text size, 1 = the normal font. */
   textScale?: number;
+  /** label, button (Q359): a project font's name or a game font's id; "" or unset the default font. */
+  font?: string;
+  /** button, image_button (Q346): "above" draws it over the slots' items, "below" (default) under them, as generated. */
+  slotLayer?: string;
   /** image, label: drawing order, higher on top; above 0 over slots, items and buttons (KUYRUK 103). */
   z?: number;
   /** image: old flag for drawing over slots; counts as z 1 while `z` is unset. */
@@ -153,15 +157,20 @@ export function zOf(w: Widget): number {
   return w.overlay === true ? 1 : 0;
 }
 
+/** Q346: a visible button or image button drawn over the slots' items (the generator's aboveSlots). */
+export const aboveSlots = (w: Widget): boolean => (w.kind === "button" && w.invisible !== true || w.kind === "image_button") && w.slotLayer === "above";
+
 /**
  * Widget indices in the order the generated screen draws them: slot frames, images with z <= 0, the game's own
- * widgets (buttons, fields, check boxes), labels with z <= 0, (slot items), then images and labels with z > 0.
+ * widgets (buttons, fields, check boxes), labels with z <= 0, (slot items), buttons above the slots (Q346), then
+ * images and labels with z > 0.
  * Inside one step by z, then list order. Overlays have images and labels only, so they are simply by z.
  */
 export function drawOrder(widgets: Widget[]): number[] {
   const key = (w: Widget) => {
     const z = zOf(w);
     if (w.kind === "slot") return -1000;
+    if (aboveSlots(w)) return 0;
     const image = w.kind === "image" || w.kind === "state_image";
     if (!image && w.kind !== "label") return -300;
     if (z > 0) return z;
@@ -330,6 +339,10 @@ export function widgetFields(kind: WidgetKind, overlay: boolean): FieldDef[] {
   const pos = [f("x", "integer", "gui.field.x", { step: 1 }), f("y", "integer", "gui.field.y", { step: 1 })];
   const size = [f("width", "integer", "gui.field.width", { step: 1, min: 1 }), f("height", "integer", "gui.field.height", { step: 1, min: 1 })];
   const textScale = f("textScale", "number", "gui.field.textScale", { min: 0.25, max: 8, step: 0.25, help: t("gui.field.textScaleHelp") });
+  const font = f("font", "font", "gui.field.font", { help: t("gui.field.fontHelp") });
+  // Q346: buttons under (default) or over the slots' items.
+  const slotLayer = f("slotLayer", "select", "gui.field.slotLayer", { help: t("gui.field.slotLayerHelp"), default: "below",
+    options: (["below", "above"] as const).map((v) => ({ value: v, label: t(`gui.slotLayer.${v}`) })) });
   const deps = { dependencies: ["x", "y", "z", "world", "entity"] };
   const condition = f("condition", "procedure", "gui.field.condition", { help: t("gui.field.conditionHelp"), ...deps });
   const z = f("z", "integer", "gui.field.z", { step: 1, min: -99, max: 99, help: t(overlay ? "gui.field.zHelpOverlay" : "gui.field.zHelp") });
@@ -342,7 +355,7 @@ export function widgetFields(kind: WidgetKind, overlay: boolean): FieldDef[] {
     options: [{ value: "", label: t("gui.anchor.overlay") }, ...ANCHORS.map((a) => ({ value: a, label: t(`gui.anchor.${a}`) }))] })] : [];
   switch (kind) {
     case "label":
-      return [name, f("text", "text", "gui.field.text"), textScale, f("textProcedure", "procedure", "gui.field.textProcedure", { help: t("gui.field.textProcedureHelp"), ...deps }), condition,
+      return [name, f("text", "text", "gui.field.text"), textScale, font, f("textProcedure", "procedure", "gui.field.textProcedure", { help: t("gui.field.textProcedureHelp"), ...deps }), condition,
         f("color", "color", "gui.field.color", { help: t(overlay ? "gui.field.colorHelpOverlay" : "gui.field.colorHelp") }),
         f("align", "select", "gui.field.align", { help: t("gui.field.alignHelp"), default: "left",
           options: (["left", "center", "right"] as const).map((a) => ({ value: a, label: t(`gui.align.text.${a}`) })) }),
@@ -351,13 +364,13 @@ export function widgetFields(kind: WidgetKind, overlay: boolean): FieldDef[] {
         f("backgroundPadding", "integer", "gui.field.backgroundPadding", { min: 0, max: 8, step: 1, help: t("gui.field.backgroundPaddingHelp") }),
         ...pos, ...anchor, z];
     case "button":
-      return [name, f("text", "text", "gui.field.text"), textScale, f("invisible", "boolean", "gui.field.invisible", { help: t("gui.field.invisibleHelp") }), ...pos, ...size,
-        f("procedure", "procedure", "gui.field.procedure", { help: t("gui.field.procedureHelp"), ...deps }), condition];
+      return [name, f("text", "text", "gui.field.text"), textScale, font, f("invisible", "boolean", "gui.field.invisible", { help: t("gui.field.invisibleHelp") }), ...pos, ...size,
+        f("procedure", "procedure", "gui.field.procedure", { help: t("gui.field.procedureHelp"), ...deps }), condition, slotLayer];
     case "image_button":
       return [name, f("image", "texture", "gui.field.normalImage", { help: t("gui.field.imageButtonHelp") }),
         f("hoverImage", "texture", "gui.field.hoverImage", { help: t("gui.field.hoverImageHelp") }),
         f("pressedImage", "texture", "gui.field.pressedImage", { help: t("gui.field.pressedImageHelp") }), ...look, ...pos, ...size,
-        f("procedure", "procedure", "gui.field.procedure", { help: t("gui.field.procedureHelp"), ...deps }), condition];
+        f("procedure", "procedure", "gui.field.procedure", { help: t("gui.field.procedureHelp"), ...deps }), condition, slotLayer];
     case "toggle_button":
       return [name, f("image", "texture", "gui.field.offImage", { help: t("gui.field.offImageHelp") }),
         f("hoverImage", "texture", "gui.field.offHoverImage", { help: t("gui.field.offHoverImageHelp") }),

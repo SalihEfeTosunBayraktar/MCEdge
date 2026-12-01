@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon.tsx";
 import { Dialog, FormGroup, FormRow } from "../components/ui.tsx";
 import { t } from "../strings.ts";
 import { parseMcmeta } from "./animation.ts";
+import { reason } from "../ipcError.ts";
 
 /** File names follow resource-location rules, as Resources > Import does (src/resources/files.ts resourceName). */
 const resourceName = (name: string) => name.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "texture";
@@ -55,18 +56,17 @@ export function ImportAnimatedDialog({ snapshot, folders, onCancel, onImported }
     setBusy(true);
     setError(undefined);
     try {
-      let next = snapshot;
       for (const p of picked) {
         const path = `textures/${folder ? `${folder}/` : ""}${p.name}.png`;
         const bytes = new Uint8Array(await p.png.arrayBuffer());
         let binary = "";
         for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        next = await api.writeTexture(snapshot.dir, path, btoa(binary));
+        await api.writeTextureFile(snapshot.dir, path, btoa(binary));
         if (p.mcmeta) await api.codeWrite(snapshot.dir, `${path}.mcmeta`, await p.mcmeta.text());
       }
-      onImported(await api.reloadProject(next.dir));
+      onImported(await api.reloadProject(snapshot.dir));
     } catch (e) {
-      setError(String(e));
+      setError(reason(e));
     } finally {
       setBusy(false);
     }

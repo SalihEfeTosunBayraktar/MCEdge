@@ -1,10 +1,12 @@
 import type { Element } from "../../elements/model.ts";
-import { idExpr, itemForm, itemPkg, jfloat, list, meleeModifiers, modifierRows, qualify, stackExpr, str } from "../java.ts";
+import { idExpr, itemExpr, itemTagExpr, itemForm, itemPkg, jfloat, list, meleeModifiers, modifierRows, qualify, stackExpr, str } from "../java.ts";
 import { guiIcon, isBuiltinItemModel, itemRows, itemTraits, modelParent, override } from "../itemTraits.ts";
 import { isJavaItemModel, javaItemModel } from "../javaModels.ts";
 import { itemStates } from "../states.ts";
-import { procedureBuild, procedureMembers } from "../procedures.ts";
+import { procedureBuild, procedureCallById, procedureMembers } from "../procedures.ts";
+import { qualifiedName } from "../../procedures/javaNames.ts";
 import { guiSlots, menusClass, openGuiCall } from "./gui.ts";
+import { registryClassName } from "../registries.ts";
 import type { GenEnv, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
 
 /** Use animation constant per generation; values missing from a generation are not offered there (layer.json). */
@@ -30,7 +32,9 @@ function element(item: Element, env: GenEnv) {
   const food = item.isFood === true;
   const durability = Number(item.damageCount);
   const animation = str(item.animation);
-  const useTicks = Number(item.useDuration);
+  // A ranged item is used like a bow: as long as the player holds it when no duration is set.
+  const ranged = item.enableRanged === true;
+  const useTicks = Number(item.useDuration) > 0 || !ranged ? Number(item.useDuration) : RANGED_USE_TICKS;
   const disc = item.isMusicDisc === true;
   const traits = itemTraits(env, {
     id: item.id,
@@ -55,13 +59,23 @@ function element(item: Element, env: GenEnv) {
   const gui = boundGui(env, item);
   const opensGui = gui !== "" && item.openGUIOnRightClick === true;
   const openGui = opensGui ? itemGuiOpen(env, item, gui) : "";
-  const rightClick = [startsUsing ? "entity.startUsingItem(hand);" : "", openGui].filter(Boolean).join("\n");
+  const shooting = ranged ? rangedParts(env, item, useTicks) : undefined;
+  const startUse = !startsUsing ? "" : shooting ? `if (${shooting.canShoot}) entity.startUsingItem(hand);` : "entity.startUsingItem(hand);";
+  const rightClick = [startUse, openGui].filter(Boolean).join("\n");
   // The item left after eating goes with the finish procedure, which overrides the same method.
   const eatRef = food && str(item.eatResultItem) ? str(item.eatResultItem) : "";
   const useSound = str(item.useSound);
   const procedures = procedureMembers(env, "item", { ...item, glowConditionProcedure: item.glowCondition === true ? "" : item.glowConditionProcedure },
-    { ...(rightClick ? { onRightClickedInAir: rightClick } : {}), ...(eatRef ? { onFinishUsingItem: stackExpr(env, eatRef) } : {}) });
-  if (opensGui && !procedures.handled.has("onRightClickedInAir")) members.push(useOpensGui(env, openGui, startsUsing));
+    {
+      ...(rightClick ? { onRightClickedInAir: rightClick } : {}), ...(eatRef ? { onFinishUsingItem: stackExpr(env, eatRef) } : {}),
+      ...(shooting?.release ? { onStoppedUsing: shooting.release } : {}), ...(shooting?.tick ? { everyTickWhileUsing: shooting.tick } : {}),
+    });
+  if (opensGui && !procedures.handled.has("onRightClickedInAir")) members.push(useOpensGui(env, openGui, startUse));
+  if (shooting) {
+    members.push(...shooting.members);
+    if (shooting.release && !procedures.handled.has("onStoppedUsing")) members.push(releaseOverride(env, shooting.release));
+    if (shooting.tick && !procedures.handled.has("everyTickWhileUsing")) members.push(useTickOverride(env, shooting.tick));
+  }
   if (legacy && opensGui && guiSlots(env.generated.gui!.find((g) => g.id === gui)!) > 0) members.push(legacyInventory(Number(item.inventorySize) || 1, Number(item.inventoryStackSize) || 64));
   const tags: TagEntry[] = [...traits.tags];
   const lang: Record<string, string> = {};
@@ -83,7 +97,7 @@ function element(item: Element, env: GenEnv) {
   }
   // 1.16.5 asks the item for the sound of eating and drinking; 1.21+ takes it from the consumable (above).
   if (legacy && useSound) {
-    const sound = `new net.minecraft.util.SoundEvent(${idExpr(env, qualify(env, useSound))})`;
+    const sound = `net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${idExpr(env, qualify(env, useSound))})`;
     members.push(override("public net.minecraft.util.SoundEvent getEatingSound()", `return ${sound};`), override("public net.minecraft.util.SoundEvent getDrinkingSound()", `return ${sound};`));
   }
   // 1.21+ food reads its animation and duration from the consumable component; 1.16.5 food asks the item.
@@ -95,7 +109,7 @@ function element(item: Element, env: GenEnv) {
     if (useTicks > 0) {
       members.push(override(legacy ? `public int getUseDuration(${stack} stack)` : `public int getUseDuration(${stack} stack, net.minecraft.world.entity.LivingEntity entity)`, `return ${useTicks};`));
       // Non-food items only start being used when told to.
-      if (!food && !opensGui && !procedures.handled.has("onRightClickedInAir")) members.push(startUsing(env));
+      if (!food && !opensGui && !procedures.handled.has("onRightClickedInAir")) members.push(startUsing(env, startUse));
     }
   }
 
@@ -109,6 +123,9 @@ function element(item: Element, env: GenEnv) {
       : override(`public boolean isCorrectToolForDrops(${stack} stack, net.minecraft.world.level.block.state.BlockState state)`, "return true;"));
   }
   if (item.isPiglinCurrency === true && env.loader !== "fabric") members.push(override(`public boolean isPiglinCurrency(${stack} stack)`, "return true;"));
+  // Fabric (Q308): the item joins the mod's piglin currency tag, which PiglinCurrencyMixin adds to vanilla's gold ingot.
+  const piglinMixins = item.isPiglinCurrency === true && env.loader === "fabric" ? [piglinCurrencyMixin(env)] : [];
+  if (piglinMixins.length) tags.push({ registry: "item", tag: `${env.modId}:piglin_currency`, value: qualify(env, item.id) });
 
   // Banner patterns (1.21.5+): the item names a banner pattern tag listing its patterns. The patterns are banner
   // pattern elements, generated later, so the entries are optional.
@@ -138,6 +155,19 @@ function element(item: Element, env: GenEnv) {
     }
   }
 
+  // Banner patterns (1.16.5): a BannerPatternItem holds one pattern, named by its description line.
+  if (patterns.length && legacy) {
+    const generated = patterns.filter((p) => env.generated.banner_pattern?.some((b) => b.id === p));
+    if (disc || !generated.length) procedureBuild(env).warnings.push(`item/${item.id}: provided banner patterns are not generated (${disc ? "a music disc" : "no generated banner pattern"})`);
+    else {
+      if (patterns.length > 1) procedureBuild(env).warnings.push(`item/${item.id}: a ${env.engine.id} pattern item provides one banner pattern, only ${generated[0]} is generated`);
+      const pattern = env.generated.banner_pattern!.find((b) => b.id === generated[0])!;
+      superClass = "net.minecraft.item.BannerPatternItem";
+      superArgs = `${registryClassName(env, "BannerPatterns")}.${pattern.id.toUpperCase()}, properties`;
+      lang[`item.${env.modId}.${item.id}.desc`] = str(pattern.name);
+    }
+  }
+
   // A Java model (models/<name>.java) is drawn by an item renderer.
   const javaItem = isJavaItemModel(env, str(item.model)) ? javaItemModel(env, item.id, str(item.model), `${env.modId}:textures/item/${item.id}.png`, undefined, item.animations) : undefined;
   if (javaItem) props.push(...javaItem.props);
@@ -163,6 +193,7 @@ function element(item: Element, env: GenEnv) {
     itemModelJson: JSON.stringify(icon.modelJson, null, 2),
     itemDefinitionJson: JSON.stringify({ model: icon.definition }, null, 2),
     ...(textures ? { textures } : {}),
+    ...(piglinMixins.length ? { mixins: piglinMixins } : {}),
     ...(states ? { client: { setup: states.setup } } : {}),
     musicDisc: disc && !legacy,
     jukeboxSongJson: disc && !legacy ? JSON.stringify({
@@ -186,14 +217,19 @@ function boundGui(env: GenEnv, item: Element): string {
   return "";
 }
 
-/** Opens the bound GUI on the item's own inventory (`world`, `entity`, `hand` in scope). */
+/**
+ * Opens the bound GUI on the item's own inventory (`world`, `entity`, `hand` in scope), when the open condition
+ * procedure (if set) allows it.
+ */
 function itemGuiOpen(env: GenEnv, item: Element, gui: string): string {
   const legacy = env.mc === "1.16.5";
   const SP = legacy ? "net.minecraft.entity.player.ServerPlayerEntity" : "net.minecraft.server.level.ServerPlayer";
   const container = guiSlots(env.generated.gui!.find((g) => g.id === gui)!) > 0
     ? `new ${menusClass(env)}.ItemContainer(entity.getItemInHand(hand), ${Number(item.inventorySize) || 1}, ${Number(item.inventoryStackSize) || 64})`
     : "null";
-  return `if (!world.isClientSide() && entity instanceof ${SP}) ${openGuiCall(env, gui, `(${SP}) entity`, "entity.blockPosition()", container)}`;
+  const allowed = procedureCallById(env, item.openGUIOnRightClickProcedure, { x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: "world", entity: "entity", itemstack: "entity.getItemInHand(hand)" },
+    `item/${item.id}: openGUIOnRightClickProcedure`, "logic");
+  return `if (!world.isClientSide() && entity instanceof ${SP}${allowed ? ` && ${allowed}` : ""}) ${openGuiCall(env, gui, `(${SP}) entity`, "entity.blockPosition()", container)}`;
 }
 
 /**
@@ -248,8 +284,8 @@ function legacyInventory(size: number, limit: number): string {
         if (nbt != null && nbt.contains("Inventory")) stack.getCapability(${CAP}).ifPresent(handler -> ((${H}) handler).deserializeNBT(nbt.getCompound("Inventory")));`);
 }
 
-function useOpensGui(env: GenEnv, open: string, startsUsing: boolean): string {
-  const use = startsUsing ? "entity.startUsingItem(hand);\n        " : "";
+function useOpensGui(env: GenEnv, open: string, startUse: string): string {
+  const use = startUse ? `${startUse}\n        ` : "";
   if (env.mc === "1.16.5") {
     return override("public net.minecraft.util.ActionResult<net.minecraft.item.ItemStack> use(net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity, net.minecraft.util.Hand hand)",
       `${use}${open}
@@ -260,14 +296,119 @@ function useOpensGui(env: GenEnv, open: string, startsUsing: boolean): string {
         return net.minecraft.world.InteractionResult.SUCCESS;`);
 }
 
-/** Right click starts using the item so its use animation and duration play. */
-function startUsing(env: GenEnv): string {
+/** Right click starts using the item so its use animation and duration play (`start`: the statement, `entity` in scope). */
+function startUsing(env: GenEnv, start: string): string {
   if (env.mc === "1.16.5") {
-    return override("public net.minecraft.util.ActionResult<net.minecraft.item.ItemStack> use(net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity player, net.minecraft.util.Hand hand)",
-      "player.startUsingItem(hand);\n        return net.minecraft.util.ActionResult.consume(player.getItemInHand(hand));");
+    return override("public net.minecraft.util.ActionResult<net.minecraft.item.ItemStack> use(net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity, net.minecraft.util.Hand hand)",
+      `${start}\n        return net.minecraft.util.ActionResult.consume(entity.getItemInHand(hand));`);
   }
-  return override("public net.minecraft.world.InteractionResult use(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand)",
-    "player.startUsingItem(hand);\n        return net.minecraft.world.InteractionResult.CONSUME;");
+  return override("public net.minecraft.world.InteractionResult use(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)",
+    `${start}\n        return net.minecraft.world.InteractionResult.CONSUME;`);
+}
+
+/** Use ticks of a ranged item without a use duration (the bow's). */
+const RANGED_USE_TICKS = 72000;
+/** Ammo item of vanilla projectiles a player shoots from the inventory; other projectiles need none. */
+const VANILLA_AMMO: Record<string, string> = {
+  "minecraft:arrow": "minecraft:arrow", "minecraft:spectral_arrow": "minecraft:spectral_arrow", "minecraft:snowball": "minecraft:snowball",
+  "minecraft:egg": "minecraft:egg", "minecraft:ender_pearl": "minecraft:ender_pearl", "minecraft:trident": "minecraft:trident",
+  "minecraft:firework_rocket": "minecraft:firework_rocket", "minecraft:small_fireball": "minecraft:fire_charge", "minecraft:fireball": "minecraft:fire_charge",
+  "minecraft:experience_bottle": "minecraft:experience_bottle",
+};
+
+/**
+ * Ranged items (MCreator's "Shoots projectiles", Q301/Q315): right-click starts using when the can-shoot condition
+ * holds and ammo is found; the projectile flies on release with the bow's charge (or full power), or every 5 ticks
+ * while held when it shoots continuously. Ammo is the projectile element's item (or a vanilla projectile's item),
+ * taken from the off hand, the main hand, then the inventory, unless no ammo is needed or the player is in creative.
+ * `canShoot` is a condition in use() (`world`, `entity`, `hand` in scope); `release` and `tick` run in releaseUsing
+ * and onUseTick (`world`, `entity`, `itemstack`, `time` in scope).
+ */
+function rangedParts(env: GenEnv, item: Element, useTicks: number): { canShoot: string; release?: string; tick?: string; members: string[] } {
+  const legacy = env.mc === "1.16.5";
+  const J = (name: string) => qualifiedName(env.mc, name)!;
+  const projectile = qualify(env, str(item.projectile) || "minecraft:arrow");
+  const own = (env.generated.projectile ?? []).find((p) => `${env.modId}:${p.id}` === projectile);
+  const ammoRef = own ? str(own.projectileItem) : VANILLA_AMMO[projectile] ?? "";
+  const checksAmmo = item.projectileDisableAmmoCheck !== true && ammoRef !== "";
+  const speed = (own ? Number(own.power) || 1 : 1) * 3;
+  const stack = `${itemPkg(env)}.ItemStack`;
+  const living = legacy ? "net.minecraft.entity.LivingEntity" : "net.minecraft.world.entity.LivingEntity";
+  const player = legacy ? "net.minecraft.entity.player.PlayerEntity" : "net.minecraft.world.entity.player.Player";
+  const world = legacy ? "net.minecraft.world.World" : "net.minecraft.world.level.Level";
+  const deps = (stackExpr: string) => ({ x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: "world", entity: "entity", itemstack: stackExpr });
+  const condition = procedureCallById(env, item.rangedUseCondition, deps("entity.getItemInHand(hand)"), `item/${item.id}: rangedUseCondition`, "logic");
+  const shot = procedureCallById(env, item.onRangedItemUsed, deps("itemstack"), `item/${item.id}: onRangedItemUsed`);
+  const creative = legacy ? "player.abilities.instabuild" : "player.getAbilities().instabuild";
+  const inventory = legacy ? "player.inventory" : "player.getInventory()";
+  const type = legacy
+    ? `net.minecraftforge.registries.ForgeRegistries.ENTITIES.getValue(${idExpr(env, projectile)})`
+    : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(${idExpr(env, projectile)})`;
+  const created = legacy ? "type == null ? null : type.create(world)" : "type.create(world, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED)";
+  const arrow = J("AbstractArrow");
+  const pickup = legacy ? `${arrow}.PickupStatus` : `${arrow}.Pickup`;
+  const durability = Number(item.damageCount) > 0
+    ? `\n        ${legacy ? "itemstack.hurtAndBreak(1, entity, e -> e.broadcastBreakEvent(entity.getUsedItemHand()));"
+      : env.mc === "26.3" ? "itemstack.hurtAndBreak(1, entity, entity.getUsedItemHand());"
+        : `itemstack.hurtAndBreak(1, entity, ${living}.getSlotForHand(entity.getUsedItemHand()));`}`
+    : "";
+  const sound = own ? "" : `\n        world.playSound(null, entity.getX(), entity.getY(), entity.getZ(), ${legacy ? "net.minecraft.util.SoundEvents.ARROW_SHOOT, net.minecraft.util.SoundCategory.PLAYERS" : "net.minecraft.sounds.SoundEvents.ARROW_SHOOT, net.minecraft.sounds.SoundSource.PLAYERS"}, 1.0F, 1.0F / (entity.getRandom().nextFloat() * 0.4F + 1.2F) + power * 0.5F);`;
+  const members = [`
+    /** The ammo to shoot: EMPTY when none is needed, null when the player has none. */
+    private ${stack} findAmmo(${living} entity) {
+        ${checksAmmo ? `if (!(entity instanceof ${player})) return ${stack}.EMPTY;
+        ${player} player = (${player}) entity;
+        if (${creative}) return ${stack}.EMPTY;
+        ${itemPkg(env)}.Item ammo = ${itemExpr(env, ammoRef)};
+        if (player.getOffhandItem().getItem() == ammo) return player.getOffhandItem();
+        if (player.getMainHandItem().getItem() == ammo) return player.getMainHandItem();
+        for (int i = 0; i < ${inventory}.getContainerSize(); i++) {
+            ${stack} candidate = ${inventory}.getItem(i);
+            if (candidate.getItem() == ammo) return candidate;
+        }
+        return null;` : `return ${stack}.EMPTY;`}
+    }
+
+    /** Shoots the projectile with the given power (1 = a fully drawn bow) and uses up one ammo. */
+    private void shootProjectile(${world} world, ${living} entity, ${stack} itemstack, float power) {
+        if (world.isClientSide() || power < 0.1F) return;
+        ${stack} ammo = findAmmo(entity);
+        if (ammo == null) return;
+        ${J("EntityType")}<?> type = ${type};
+        ${J("Entity")} created = ${created};
+        if (!(created instanceof ${J("Projectile")})) return;
+        ${J("Projectile")} projectile = (${J("Projectile")}) created;
+        projectile.setOwner(entity);
+        projectile.setPos(entity.getX(), entity.getEyeY() - 0.1, entity.getZ());
+        projectile.shootFromRotation(entity, entity.${legacy ? "xRot" : "getXRot()"}, entity.${legacy ? "yRot" : "getYRot()"}, 0.0F, power * ${jfloat(speed)}, 1.0F);
+        if (projectile instanceof ${arrow}) {
+            ${arrow} shotArrow = (${arrow}) projectile;
+            if (power >= 1.0F) shotArrow.setCritArrow(true);
+            shotArrow.pickup = ammo.isEmpty() ? ${pickup}.CREATIVE_ONLY : ${pickup}.ALLOWED;
+        }
+        world.addFreshEntity(projectile);${sound}
+        if (!ammo.isEmpty()) ammo.shrink(1);${durability}${shot ? `\n        ${shot};` : ""}
+    }
+`];
+  const canShoot = `${condition ? `${condition} && ` : ""}findAmmo(entity) != null`;
+  if (item.shootConstantly === true) return { canShoot, tick: `if (!world.isClientSide() && (${useTicks} - time) % 5 == 0) shootProjectile(world, entity, itemstack, 1.0F);`, members };
+  const power = item.rangedItemChargesPower === true ? `${itemPkg(env)}.BowItem.getPowerForTime(${useTicks} - time)` : "1.0F";
+  return { canShoot, release: `if (!world.isClientSide()) shootProjectile(world, entity, itemstack, ${power});`, members };
+}
+
+/** releaseUsing running the item's own statement (`world`, `entity`, `itemstack`, `time` in scope). */
+function releaseOverride(env: GenEnv, body: string): string {
+  const pkg = itemPkg(env);
+  return env.mc === "1.16.5"
+    ? override(`public void releaseUsing(${pkg}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.LivingEntity entity, int time)`, `super.releaseUsing(itemstack, world, entity, time);\n        ${body}`)
+    : override(`public boolean releaseUsing(${pkg}.ItemStack itemstack, net.minecraft.world.level.Level world, net.minecraft.world.entity.LivingEntity entity, int time)`, `boolean result = super.releaseUsing(itemstack, world, entity, time);\n        ${body}\n        return result;`);
+}
+
+/** onUseTick running the item's own statement (same scope as releaseOverride). */
+function useTickOverride(env: GenEnv, body: string): string {
+  const legacy = env.mc === "1.16.5";
+  return override(`public void onUseTick(${legacy ? "net.minecraft.world.World" : "net.minecraft.world.level.Level"} world, ${legacy ? "net.minecraft.entity.LivingEntity" : "net.minecraft.world.entity.LivingEntity"} entity, ${itemPkg(env)}.ItemStack itemstack, int time)`,
+    `super.onUseTick(world, entity, itemstack, time);\n        ${body}`);
 }
 
 /** After eating, the player also gets the eat result item (like a bowl after stew). */
@@ -296,3 +437,19 @@ function eatResult(env: GenEnv, ref: string): string {
 }
 
 export default { element } satisfies TypeModule;
+
+/** Fabric: piglins barter with the items of the mod's piglin_currency tag too, as NeoForge's isPiglinCurrency. */
+function piglinCurrencyMixin(env: GenEnv): { id: string; code: string } {
+  const m = "org.spongepowered.asm.mixin";
+  return { id: "PiglinCurrencyMixin", code: `package ${env.project.mod.package}.mixin;
+
+/** Generated by MCEdge. Items of #${env.modId}:piglin_currency are barter currency like the gold ingot. */
+@${m}.Mixin(net.minecraft.world.entity.monster.piglin.PiglinAi.class)
+public abstract class PiglinCurrencyMixin {
+    @${m}.injection.Inject(method = "isBarterCurrency(Lnet/minecraft/world/item/ItemStack;)Z", at = @${m}.injection.At("HEAD"), cancellable = true)
+    private static void ${env.modId}$isBarterCurrency(net.minecraft.world.item.ItemStack stack, ${m}.injection.callback.CallbackInfoReturnable<Boolean> result) {
+        if (stack.is(${itemTagExpr(env, `${env.modId}:piglin_currency`)})) result.setReturnValue(true);
+    }
+}
+` };
+}

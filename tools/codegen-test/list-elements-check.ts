@@ -2,15 +2,15 @@
 // filters (type, query, folder) and paging work, and each result carries its folder.
 // usage: node tools/codegen-test/list-elements-check.ts
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildBigProject } from "./big-fixture.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const root = join(import.meta.dirname, "../..");
-const base = mkdtempSync(join(tmpdir(), "mcedge-list-"));
+const base = makeTempDir("mcedge-list-");
 const dir = join(base, "p");
 buildBigProject(dir);
 

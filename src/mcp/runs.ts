@@ -5,6 +5,7 @@ import { logPath, runGradle, type GradleRun, type GradleSetup } from "../build/g
 import { enableRcon, type RconConfig } from "../build/rcon.ts";
 import { clientLogName, DEFAULT_PLAYER, isPlayerName, nextPlayer } from "../build/players.ts";
 import type { ProbeOptions } from "../generator/typeModule.ts";
+import type { EngineRun } from "../build/engineBusy.ts";
 import { clientTasks, DEBUG_PORT, muteClient, serverTasks, testServerPort } from "../build/runs.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -24,8 +25,12 @@ export class Run {
   rcon?: RconConfig;
   /** Last exit code, once the run ended. */
   exitCode?: number;
-  start(setup: GradleSetup, tasks: string[], logName: string, engine?: string) {
+  /** Fails when this run is going, before anything is generated for a second start (Q336 F9). */
+  assertFree() {
     if (this.run) throw new Error("already running; stop it first");
+  }
+  start(setup: GradleSetup, tasks: string[], logName: string, engine?: string) {
+    this.assertFree();
     this.log.length = 0;
     this.engine = engine;
     this.exitCode = undefined;
@@ -60,6 +65,10 @@ export interface Runs {
   runningPlayers(): string[];
   server: Run;
   debug: Run;
+  /** Everything of an engine that runs now (clients, server, debug client, Gradle task), for the engine busy check (Q328). */
+  running(): EngineRun[];
+  /** What runs now, with an engine or not (a Gradle mod's runs have none), in words. */
+  names(): string[];
   /** Starts the client or the server the way run_client / run_server do; `probe` builds the server with the test probe (run_scenario, tick_profile). */
   start(kind: "client" | "server", engine?: string, options?: { player?: string; join?: boolean; probe?: ProbeOptions }): Promise<Run>;
 }
@@ -83,6 +92,12 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
   const srv = new Run();
   const debug = new Run();
   const gradle = new Run();
+  const running = (): EngineRun[] => [
+    ...[...clients].filter(([, r]) => r.run && r.engine).map(([player, r]): EngineRun => ({ engine: r.engine!, kind: "client", player })),
+    ...(srv.run && srv.engine ? [{ engine: srv.engine, kind: "server" } as EngineRun] : []),
+    ...(debug.run && debug.engine ? [{ engine: debug.engine, kind: "debug" } as EngineRun] : []),
+    ...(gradle.run && gradle.engine ? [{ engine: gradle.engine, kind: "gradle" } as EngineRun] : []),
+  ];
 
   const start = async (kind: "client" | "server", engine?: string, options: { player?: string; join?: boolean; probe?: ProbeOptions } = {}): Promise<Run> => {
     if (kind === "client") {
@@ -90,9 +105,9 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
       if (!isPlayerName(player)) throw new Error(`bad player name "${player}": 3 to 16 letters, digits or _`);
       const run = client(player);
       if (run.run) throw new Error(`a client of ${player} is already running; stop it first or use another player name (${nextPlayer(runningPlayers())} is free)`);
-      // A client of another player already runs from the generated project: start from it as it is, so the running
-      // game's build is not changed under it.
-      const generate = ![...clients.values()].some((r) => r.run && r.engine === engine);
+      // A client, server or debug client of the engine already runs from the generated project: start from it as it is,
+      // so the running game's build is not changed under it (a build or Gradle task in the way is refused by setupFor).
+      const generate = !running().some((r) => r.engine === engine && r.kind !== "gradle");
       const setup = await setupFor(engine, { generate });
       // Clients an agent starts are silent (MCEDGE_TEST_SOUND=1 keeps the sound).
       muteClient(setup.projectDir);
@@ -102,8 +117,9 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
       if (options.join) run.push(`[mcedge] ${player} joins the test server on port ${testServerPort(setup.projectDir)}`);
       return run;
     }
+    srv.assertFree();
     const setup = await setupFor(engine, { probe: options.probe });
-    if (srv.run) throw new Error("already running; stop it first");
+    srv.assertFree();
     const tasks = serverTasks(setup);
     // RCON on a fresh port and password, so server_command can reach this server.
     srv.rcon = await enableRcon(setup.projectDir);
@@ -151,6 +167,7 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
 
   server.registerTool("debug_client", { description: `Start the client with a JDWP agent on localhost:${DEBUG_PORT} (non-blocking) for a Java debugger. Read output with debug_log; stop with stop_debug_client.`, inputSchema: engineArg },
     ({ engine }) => guard(async () => {
+      debug.assertFree();
       const setup = await setupFor(engine);
       muteClient(setup.projectDir);
       debug.start(setup, clientTasks(setup, listEngines().find((e) => e.id === engine)?.minecraft ?? "", { debug: true }), "mcedge-debug.log", engine);
@@ -168,10 +185,17 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
       inputSchema: { ...engineArg, tasks: z.array(z.string()).min(1), lines: z.number().int().positive().max(LOG_LINES_KEPT).optional() },
     },
     ({ engine, tasks, lines }) => guard(async () => {
+      gradle.assertFree();
       const setup = await setupFor(engine);
-      const code = await gradle.start(setup, tasks, "mcedge-console.log").done;
+      const code = await gradle.start(setup, tasks, "mcedge-console.log", engine).done;
       return text(`exit code ${code}\n${gradle.tail(lines ?? 60)}`, code !== 0);
     }),
   );
-  return { client, runningPlayers, server: srv, debug, start };
+  const names = () => [
+    ...runningPlayers().map((player) => `the client of ${player}`),
+    ...(srv.run ? ["the server"] : []),
+    ...(debug.run ? ["the debug client"] : []),
+    ...(gradle.run ? ["a Gradle task"] : []),
+  ];
+  return { client, runningPlayers, server: srv, debug, running, names, start };
 }

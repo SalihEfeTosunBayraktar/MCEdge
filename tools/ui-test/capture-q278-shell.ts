@@ -21,7 +21,7 @@ for (const lang of ["en", "tr"] as const) {
       const strip = (e) => e.outerHTML;
       const rail = document.querySelector("nav.rail").cloneNode(true);
       return { menubar: strip(document.querySelector("header.menubar")), rail: strip(rail), status: strip(document.querySelector("footer.status")),
-        railTitles: [...rail.querySelectorAll(".rlabel")].map((e) => e.textContent), edtab: document.querySelector(".edtabs") ? document.querySelector(".edtabs").outerHTML : "" };
+        railTitles: [...rail.querySelectorAll(".rlabel")].map((e) => e.textContent), edtab: document.querySelector(".ctxbar") ? document.querySelector(".ctxbar").outerHTML : "" };
     })()`);
     if (lang === "en") {
       const r = await app.rect(".guistage");

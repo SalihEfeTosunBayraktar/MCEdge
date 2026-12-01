@@ -26,7 +26,7 @@ await run(async (app) => {
   await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector("code")?.textContent === "ruby").id = "rubytile"`);
   await app.click("#rubytile", undefined, { double: true });
   await app.waitFor(`document.querySelector(".edhead")`);
-  await app.eval(`[...document.querySelectorAll(".ltab")].find((t) => t.querySelector(".pcount") && t.textContent.includes("Özellik"))?.click()`);
+  await app.eval(`[...document.querySelectorAll(".pageindex .pgi")].find((t) => t.querySelector(".pcount") && t.textContent.includes("Özellik"))?.click()`);
   await app.waitFor(`document.querySelector('.frow[data-field="stackSize"] .ferr')`);
   const stack = await app.eval<string>(`document.querySelector('.frow[data-field="stackSize"] .ferr').textContent`);
   assert(stack === "en çok 99 olmalı", `the field row is Turkish: ${stack}`);

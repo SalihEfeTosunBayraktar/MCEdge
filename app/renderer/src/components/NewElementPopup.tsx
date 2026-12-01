@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displayNameField, newElement, REGISTRY_PROVIDERS, typeFields, type ElementType } from "../../../../src/elements/model.ts";
 import { hidden } from "../experience.ts";
-import { pascal } from "../../../../src/generator/java.ts";
-import { customStub } from "../../../../src/generator/types/custom_element.ts";
+import { customStub, pascal } from "../../../../src/generator/customStub.ts";
 import type { Coverage, ProjectSnapshot } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { catalog, CATALOG_GROUPS, type CatalogEntry, type CatalogGroup } from "../catalog.ts";
@@ -20,6 +19,8 @@ interface Props {
   engineName: string;
   onCreated: (snapshot: ProjectSnapshot, ref: ElementRef) => void;
   onCancel: () => void;
+  /** New folder (the element grid's, Q352 phase 3): offered in the popup's header when given. */
+  onNewFolder?: () => void;
 }
 
 /** Display label of a catalog entry: the type's own name once it has a type.json. */
@@ -53,7 +54,7 @@ function typeLetters(entries: CatalogEntry[]): Map<string, string> {
  * Inventory-panel popup anchored to New: pick a type (click or its letter), then name it. Every type with a
  * type.json can be created; the rest are listed as coming soon.
  */
-export function NewElementPopup({ snapshot, coverage, engineName, onCreated, onCancel }: Props) {
+export function NewElementPopup({ snapshot, coverage, engineName, onCreated, onCancel, onNewFolder }: Props) {
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<ElementType>();
   // The template gallery step (Q252) instead of the type list.
@@ -112,6 +113,7 @@ export function NewElementPopup({ snapshot, coverage, engineName, onCreated, onC
             <span>{t("new.title")}</span>
             <span className="pophint">{t("new.hint")}</span>
             <button type="button" className="abtn" data-testid="new-from-starter" onClick={() => setStarters(true)}><Icon name="tiles" /><span>{t("starter.fromNew")}</span></button>
+            {onNewFolder && <button type="button" className="abtn" data-testid="new-folder" onClick={onNewFolder}><Icon name="folder" /><span>{t("folders.new")}</span></button>}
           </div>
           <label className="search popsearch">
             <Icon name="search" />

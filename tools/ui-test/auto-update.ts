@@ -15,11 +15,11 @@
  * Refuses to run when MCEdge is already installed for this user; the desktop MCEdge.lnk must stay as it was.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ps = (command: string) => spawnSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).stdout.trim();
@@ -34,7 +34,7 @@ async function until(what: string, test: () => boolean, timeoutMs: number): Prom
 
 const current = (JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string }).version;
 const next = current.replace(/\d+$/, (patch) => String(Number(patch) + 1));
-const work = mkdtempSync(join(tmpdir(), "mcedge-auto-update-"));
+const work = makeTempDir("mcedge-auto-update-");
 const installDir = join(work, "installed");
 const exe = join(installDir, "MCEdge.exe");
 const desktopLink = join(ps("[Environment]::GetFolderPath('Desktop')"), "MCEdge.lnk");

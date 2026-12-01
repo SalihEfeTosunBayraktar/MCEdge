@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../mcp-test/client.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openDetails, run, type App, evidence } from "./cdp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/147");
@@ -27,8 +27,11 @@ await setup.call("set_variables", { variables: [
 await setup.close();
 
 const deleteOn = (app: App) => app.eval<boolean>(`!![...document.querySelectorAll(".actions .abtn")].find((b) => b.textContent.includes("Delete selected") && !b.disabled)`);
-// Q284: the selection is edited in the inspector; with none selected it shows only its hints.
-const panelEmpty = (app: App) => app.eval<boolean>(`!!document.querySelector(".tagsinsp .dk-sec .hint") && !document.querySelector(".tagsinsp .form")`);
+// Q284, Q352 phase 7: the selection is edited in the details drawer (opened here from Details); with none selected it shows only its hints.
+const panelEmpty = async (app: App) => {
+  await openDetails(app);
+  return app.eval<boolean>(`!!document.querySelector(".tagsinsp .gdsection .hint") && !document.querySelector(".tagsinsp .form")`);
+};
 const rows = (app: App) => app.eval<string[]>(`[...document.querySelectorAll(".grid tbody tr")].map((r) => r.textContent)`);
 const pickRow = (app: App, text: string) => app.eval(`[...document.querySelectorAll(".grid tbody tr")].find((r) => r.textContent.includes(${JSON.stringify(text)}))?.click()`);
 const settle = async (app: App) => {

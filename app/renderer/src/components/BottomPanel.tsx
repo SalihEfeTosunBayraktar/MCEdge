@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isRunKey, runKey, type ExperienceLevel, type LiveState, type TaskSource, type ValidationIssue } from "../../../shared/api.ts";
+import { useBuildLines } from "../buildLog.ts";
 import { hidden } from "../experience.ts";
 import type { ProblemAction } from "../../../../src/ir/problems.ts";
 import type { EngineBuild } from "../model.ts";
@@ -122,14 +123,8 @@ export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction
   const [shown, setShown] = useState<string | undefined>();
   const [menu, setMenu] = useState<{ x: number; y: number; source: TaskSource }>();
   const current = shown && builds[shown] ? shown : engineIds.find((id) => builds[id].status === "running") ?? engineIds.at(-1);
-  const log = useRef<HTMLPreElement>(null);
   const box = useRef<HTMLElement>(null);
   const consoleKey = runKey(engineId, "gradle");
-  const lines = panel === "gradle" ? builds[consoleKey]?.lines ?? [] : current ? builds[current].lines : [];
-  useEffect(() => {
-    // Block body on purpose: Chromium's scrollTo returns a Promise, which React would treat as a cleanup.
-    log.current?.scrollTo(0, log.current.scrollHeight);
-  }, [lines.length, panel]);
 
   return (
     <section ref={box} className={`bottom-panel ${isAgents(panel) || panel === "scenarios" ? "tall" : ""}`}>
@@ -166,7 +161,7 @@ export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction
       ) : panel === "scenarios" && scenariosDir ? (
         <ScenariosView dir={scenariosDir} engineId={engineId} />
       ) : panel === "gradle" && hasConsole ? (
-        <GradleConsole lines={lines} log={log} engineId={engineId} running={["running", "waiting"].includes(builds[consoleKey]?.status ?? "")}
+        <GradleConsole logKey={consoleKey} engineId={engineId} running={["running", "waiting"].includes(builds[consoleKey]?.status ?? "")}
           onRun={onGradle} onStop={onStopGradle} />
       ) : (
         <div className="build-view">
@@ -190,13 +185,8 @@ export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction
             )}
           </ul>
           <div className="buildmain">
-            {explain && current && !isRunKey(current) && builds[current].status === "failed" && !builds[current].stopped && (
-              <BuildExplain dir={explain.dir} engineId={explain.mapped ? current : undefined} lines={lines} level={explain.level} onOpen={explain.onOpen} onAsk={explain.onAsk} />
-            )}
-            <pre ref={log} className="log" onContextMenu={onNewTask && ((e) => {
-              const line = lineAt(e, lines);
-              if (line) (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY, source: { kind: "build", text: line } }));
-            })}>{lines.join("\n")}</pre>
+            <BuildLog logKey={current} explain={explain} explained={!!current && !isRunKey(current) && builds[current].status === "failed" && !builds[current].stopped}
+              mapped={explain?.mapped} onMenu={onNewTask && ((x, y, text) => setMenu({ x, y, source: { kind: "build", text } }))} />
           </div>
         </div>
       )}
@@ -205,16 +195,49 @@ export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction
   );
 }
 
+/** The lines of one run and a ref for the `pre` that shows them, scrolled to the end as lines arrive. Only this view re-renders per flush (Q335). */
+function useLogScroll(logKey: string | undefined): [string[], React.RefObject<HTMLPreElement | null>] {
+  const lines = useBuildLines(logKey);
+  const log = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    // Block body on purpose: Chromium's scrollTo returns a Promise, which React would treat as a cleanup.
+    log.current?.scrollTo(0, log.current.scrollHeight);
+  }, [lines.length]);
+  return [lines, log];
+}
+
+/** The streaming log of the shown build or run, with the explained errors of a failed build above it. */
+function BuildLog({ logKey, explained, explain, mapped, onMenu }: {
+  logKey: string | undefined;
+  explained: boolean;
+  explain: Props["explain"];
+  mapped?: boolean;
+  onMenu?: (x: number, y: number, text: string) => void;
+}) {
+  const [lines, log] = useLogScroll(logKey);
+  return (
+    <>
+      {explain && explained && (
+        <BuildExplain dir={explain.dir} engineId={mapped ? logKey : undefined} lines={lines} level={explain.level} onOpen={explain.onOpen} onAsk={explain.onAsk} />
+      )}
+      <pre ref={log} className="log" onContextMenu={onMenu && ((e) => {
+        const line = lineAt(e, lines);
+        if (line) (e.preventDefault(), onMenu(e.clientX, e.clientY, line));
+      })}>{lines.join("\n")}</pre>
+    </>
+  );
+}
+
 /** Gradle tasks typed by hand, run in the selected engine's generated project; Up/Down walk the history. */
-function GradleConsole({ lines, log, engineId, running, onRun, onStop }: {
-  lines: string[];
-  log: React.RefObject<HTMLPreElement | null>;
+function GradleConsole({ logKey, engineId, running, onRun, onStop }: {
+  logKey: string;
   engineId: string;
   running: boolean;
   onRun: (args: string[]) => void;
   onStop: () => void;
 }) {
   const [command, setCommand] = useState("");
+  const [lines, log] = useLogScroll(logKey);
   const history = useRef<string[]>([]);
   const cursor = useRef(0);
   const submit = () => {

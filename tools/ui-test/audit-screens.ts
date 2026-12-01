@@ -8,10 +8,11 @@
  *
  * Output: design/audit-2026-11-10/{hello,etr}/<screen>-<theme>-<lang>.png and metrics-<project>-<theme>-<lang>.json.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { copyProject, exampleProject, launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { copyProject, exampleProject, expandFolders, launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
+import { openCollapsedGroups } from "./pages.ts";
 
 const OUT = process.env.AUDIT_OUT ?? evidence("design/audit-2026-11-10");
 const ETR = "C:\\MyProjects\\AI-Assisted\\ETREconomy-MCEdge";
@@ -74,7 +75,7 @@ const closeOverlays = async (app: App) => {
   await app.sleep(150);
   // Escape does not close the New popup or the export dialog (finding U-?): close them the way a user would.
   await app.eval(`(() => {
-    if (document.querySelector(".addpop")) document.querySelector(".view .actions .abtn.primary")?.click();
+    if (document.querySelector(".addpop")) document.querySelector(".ctxlead .abtn.primary")?.click();
     const dialog = document.querySelector(".dialog");
     if (dialog) [...dialog.querySelectorAll("button")].find((b) => /^(Close|Cancel|Kapat|İptal|Vazgeç)$/.test(b.textContent.trim()))?.click();
   })()`);
@@ -109,7 +110,7 @@ async function runPass(pass: Pass) {
       for (const [type, name] of CREATE) {
         await step(`create ${type}`, async () => {
           await home(app);
-          await app.click(".view .actions .abtn.primary");
+          await app.click(".ctxlead .abtn.primary");
           await app.waitFor(`document.querySelector(".addpop")`);
           await app.setValue(".addpop .popsearch input", type);
           await app.sleep(150);
@@ -142,7 +143,7 @@ async function runPass(pass: Pass) {
       // Element list: New popup, name step, context menu, wide rail.
       await step("new popup", async () => {
         await home(app);
-        await app.click(".view .actions .abtn.primary");
+        await app.click(".ctxlead .abtn.primary");
         await app.waitFor(`document.querySelector(".addpop")`);
         await shoot(app, pass, "new-element-popup");
         await app.eval(`[...document.querySelectorAll(".addpop .ptype")].find((b) => b.querySelector(".pname").textContent.match(/^(Item|Eşya)$/))?.click()`);
@@ -176,10 +177,11 @@ async function runPass(pass: Pass) {
           await home(app);
           await openTile(app, tile);
           await shoot(app, pass, `editor-${stem}`);
-          const pages = await app.eval<number>(`document.querySelectorAll(".pagetabs .ltab").length`);
+          const pages = await app.eval<number>(`document.querySelectorAll(".pageindex .pgi").length`);
           for (let p = 1; p < pages; p++) {
-            await app.eval(`document.querySelectorAll(".pagetabs .ltab")[${p}].click()`);
+            await app.eval(`document.querySelectorAll(".pageindex .pgi")[${p}].click()`);
             await app.sleep(300);
+            await openCollapsedGroups(app);
             await shoot(app, pass, `editor-${stem}-p${p + 1}`);
           }
           if (stem === "gui" || stem === "procedure") {
@@ -222,7 +224,7 @@ async function runPass(pass: Pass) {
           });
           if (pass.full) {
             await step("loc dialogs", async () => {
-              await app.click(".actions .abtn.primary");
+              await app.click(".ctxlead .abtn.primary");
               await shoot(app, pass, "dialog-localization-add-key");
               await closeOverlays(app);
               await app.eval(`document.querySelectorAll(".actions .abtn")[1].click()`);
@@ -236,7 +238,7 @@ async function runPass(pass: Pass) {
           await step(`${id} select row`, async () => {
             // A project without tags or variables (examples/hello) has an empty list: New adds one and selects it.
             if (await app.eval<boolean>(`!!document.querySelector(".grid tbody tr")`)) await app.click(".grid tbody tr");
-            else await app.click(".view .abtn.primary");
+            else await app.click(".ctxlead .abtn.primary");
             await shoot(app, pass, `section-${id}-selected`);
           });
         }
@@ -256,21 +258,23 @@ async function runPass(pass: Pass) {
 
     if (pass.full) {
       await step("texture editor", async () => {
-        await app.eval(`document.querySelectorAll(".rail .rtab")[1].click()`);
+        await app.eval(`document.querySelector(".rail .rtab[data-section=resources]").click()`);
+        await app.sleep(300);
+        await expandFolders(app);
         await app.waitFor(`document.querySelector(".texcell:not(.draft)")`);
         await app.click(".texcell:not(.draft)", undefined, { double: true });
         await app.waitFor(`document.querySelector(".ptools")`, 10000);
         await app.sleep(500);
         await shoot(app, pass, "texture-editor");
-        await app.eval(`document.querySelectorAll(".rail .rtab")[1].click()`);
+        await app.eval(`document.querySelector(".rail .rtab[data-section=resources]").click()`);
         await app.sleep(300);
-        await app.click(".actions .abtn.primary");
+        await app.click(".ctxlead .abtn.primary");
         await app.sleep(300);
         await shoot(app, pass, "dialog-new-texture");
         await closeOverlays(app);
       });
       await step("resources import menu", async () => {
-        await app.eval(`document.querySelectorAll(".rail .rtab")[1].click()`);
+        await app.eval(`document.querySelector(".rail .rtab[data-section=resources]").click()`);
         await app.sleep(300);
         await app.eval(`document.querySelectorAll(".actions .abtn")[1].click()`);
         await app.sleep(200);
@@ -278,7 +282,7 @@ async function runPass(pass: Pass) {
         await closeOverlays(app);
       });
       await step("export jar", async () => {
-        await app.eval(`document.querySelectorAll(".rail .rtab")[0].click()`);
+        await app.eval(`document.querySelector(".rail .rtab").click()`);
         await app.key("e", 2);
         await app.sleep(800);
         await shoot(app, pass, "dialog-export-jar");
@@ -333,7 +337,7 @@ async function runPass(pass: Pass) {
 }
 
 async function welcome(theme: Theme, lang: "en" | "tr", recentDir: string) {
-  const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+  const userData = makeTempDir("mcedge-ui-data-");
   writeFileSync(join(userData, "app-state.json"), JSON.stringify({
     exportFolders: {}, preferences: { language: lang, theme, fontScale: 1, uiFont: "", codeFont: "", level: "java", mode: "advanced" },
     recent: [{ dir: recentDir, name: "hello", openedAt: new Date().toISOString() }, { dir: "C:\\missing\\old-mod", name: "old-mod", openedAt: "2026-10-01T10:00:00Z" }],

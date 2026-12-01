@@ -17,10 +17,12 @@ export type ToolchainKind = "jdk" | "gradle" | "jdtls";
 interface ToolchainEntry {
   /** Extracted folder name; a trailing "*" matches the single folder with that prefix. */
   folder: string;
-  /** Archive URL; {os} and {arch} are filled with Adoptium's platform names. */
+  /** Archive URL; {os} and {arch} are filled with Adoptium's platform names, {release} with `release`. */
   download: string;
-  /** Expected SHA-256 of the archive; a mismatch fails the download. */
-  sha256?: string;
+  /** The pinned JDK release. */
+  release?: string;
+  /** Expected SHA-256 of the archive (per "<os>-<arch>" for the JDKs); another archive fails the download. */
+  sha256: string | Record<string, string>;
   /** The archive has no top folder: it is extracted into `folder`. */
   flat?: boolean;
 }
@@ -59,7 +61,10 @@ export async function ensureToolchain(kind: ToolchainKind, version: string | num
   if (existing) return existing;
 
   const entry = entryFor(kind, version);
-  const url = entry.download.replace("{os}", adoptiumOs()).replace("{arch}", adoptiumArch());
+  const platform = `${adoptiumOs()}-${adoptiumArch()}`;
+  const expected = typeof entry.sha256 === "string" ? entry.sha256 : entry.sha256[platform];
+  if (!expected) throw new Error(`${kind} ${version} is not published for ${platform}`);
+  const url = entry.download.replace("{os}", adoptiumOs()).replace("{arch}", adoptiumArch()).replace("{release}", encodeURIComponent(entry.release ?? ""));
   const response = await fetch(url, { redirect: "follow" });
   if (!response.ok || !response.body) throw new Error(`download failed (${response.status}): ${url}`);
 
@@ -76,7 +81,7 @@ export async function ensureToolchain(kind: ToolchainKind, version: string | num
     });
     await pipeline(counted, createWriteStream(archive));
     const digest = hash.digest("hex");
-    if (entry.sha256 && digest !== entry.sha256) throw new Error(`${kind} ${version}: checksum mismatch (got ${digest}): ${url}`);
+    if (digest !== expected) throw new Error(`${kind} ${version}: checksum mismatch (got ${digest}): ${url}`);
     mkdirSync(toolchainsDir(), { recursive: true });
     // A flat archive goes to a side folder first and is renamed in whole, so a failed extraction leaves no half folder.
     const target = entry.flat ? join(toolchainsDir(), `${entry.folder}.partial`) : toolchainsDir();

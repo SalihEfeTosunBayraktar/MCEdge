@@ -1,5 +1,5 @@
 import type { Element } from "../../elements/model.ts";
-import { idExpr, jstr, list, OPERATIONS_1165, pascal, qualify, str } from "../java.ts";
+import { attributeExpr1165, idExpr, jstr, list, OPERATIONS_1165, pascal, qualify, str } from "../java.ts";
 import { override } from "../itemTraits.ts";
 import { procedureCall, procedureMembers } from "../procedures.ts";
 import { registeredHolder, registeredValue, registryClass } from "../registries.ts";
@@ -8,18 +8,19 @@ import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../type
 /**
  * Potion effects: a MobEffect (1.16.5: Effect) subclass per element, registered in <Mod>MobEffects, with its icon
  * at textures/mob_effect/<id>.png. Procedure fields become overrides; "expired" listens to the loader's effect
- * events (Forge/NeoForge only). HUD/inventory visibility and honey curing use loader hooks Fabric does not have.
+ * events (Forge/NeoForge only). HUD/inventory visibility: NeoForge's client extensions, client mixins on Fabric (Q308).
+ * Honey curing: the honey bottle's consumable also removes the effect (NeoForge's and Fabric API's default component events).
  */
 
 type Row = Record<string, unknown>;
 const REG = "MobEffects";
 
 /** Attribute holder for a modifier: this mod's attributes come from their registry class (registered later). */
-function attributeRef(env: GenEnv, ref: string): string {
+function attributeRef(env: GenEnv, effect: Element, ref: string): string | undefined {
   const id = qualify(env, ref);
   const own = id.startsWith(`${env.modId}:`) && (env.generated.attribute ?? []).some((a) => `${env.modId}:${a.id}` === id);
   const constant = id.slice(id.indexOf(":") + 1).toUpperCase();
-  if (env.mc === "1.16.5") return own ? registeredValue(env, "Attributes", constant) : `net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES.getValue(${idExpr(env, id)})`;
+  if (env.mc === "1.16.5") return own ? registeredValue(env, "Attributes", constant) : attributeExpr1165(env, `potion_effect/${effect.id}`, ref);
   return own ? registeredHolder(env, "Attributes", constant) : `net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.get(${idExpr(env, id)}).orElseThrow()`;
 }
 
@@ -45,7 +46,10 @@ function element(effect: Element, env: GenEnv): ElementContext {
   }
   const init: string[] = [];
   const clientInit: string[] = [];
-  const modifiers = list<Row>(effect.modifiers).filter((m) => str(m.attribute));
+  const modifiers = list<Row>(effect.modifiers).flatMap((m): Row[] => {
+    const attribute = str(m.attribute) && attributeRef(env, effect, str(m.attribute));
+    return attribute ? [{ ...m, attribute }] : [];
+  });
   let ctor: string[];
   let header: string;
 
@@ -53,7 +57,7 @@ function element(effect: Element, env: GenEnv): ElementContext {
     header = `public class ${cls} extends net.minecraft.potion.Effect`;
     ctor = [
       `super(net.minecraft.potion.EffectType.${str(effect.mobEffectCategory)}, ${color(effect.color)});`,
-      ...modifiers.map((m, i) => `this.addAttributeModifier(${attributeRef(env, str(m.attribute))}, java.util.UUID.nameUUIDFromBytes(${jstr(`${env.modId}:${effect.id}_${i}`)}.getBytes()).toString(), ${Number(m.amount)}, net.minecraft.entity.ai.attributes.AttributeModifier.Operation.${OPERATIONS_1165[str(m.operation)]});`),
+      ...modifiers.map((m, i) => `this.addAttributeModifier(${m.attribute}, java.util.UUID.nameUUIDFromBytes(${jstr(`${env.modId}:${effect.id}_${i}`)}.getBytes()).toString(), ${Number(m.amount)}, net.minecraft.entity.ai.attributes.AttributeModifier.Operation.${OPERATIONS_1165[str(m.operation)]});`),
     ];
     if (instant) members.push(override("public boolean isInstantenous()", "return true;"));
     if (soundLegacy && !procedures.handled.has("onStarted")) {
@@ -94,9 +98,17 @@ function element(effect: Element, env: GenEnv): ElementContext {
     ctor = [
       `super(net.minecraft.world.effect.MobEffectCategory.${str(effect.mobEffectCategory)}, ${color(effect.color)}${particleArg});`,
       ...(sound ? [`this.withSoundOnAdded(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getValue(${idExpr(env, qualify(env, sound))}));`] : []),
-      ...modifiers.map((m, i) => `this.addAttributeModifier(${attributeRef(env, str(m.attribute))}, ${idExpr(env, `${env.modId}:effect.${effect.id}_${i}`)}, ${Number(m.amount)}, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.${str(m.operation)});`),
+      ...modifiers.map((m, i) => `this.addAttributeModifier(${m.attribute}, ${idExpr(env, `${env.modId}:effect.${effect.id}_${i}`)}, ${Number(m.amount)}, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.${str(m.operation)});`),
     ];
     const holder = registeredHolder(env, REG, effect.id.toUpperCase());
+    // Fabric API has no effect removal event: MCEdge's hook reports effects that expired or were removed (Q301).
+    const fabricExpired = env.loader === "fabric" ? procedureCall(env, "potion_effect", effect, "onExpired", { x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: "entity.level()", entity: "entity" }) : undefined;
+    if (fabricExpired) {
+      init.push(`${env.project.mod.package}.procedures.EffectRemovedEvents.LISTENERS.add((entity, instance) -> {
+            if (instance.is(${holder})) ${fabricExpired};
+            return false;
+        });`);
+    }
     if (env.loader === "neoforge") {
       const expired = procedureCall(env, "potion_effect", effect, "onExpired", { x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: "entity.level()", entity: "entity" });
       if (expired) {
@@ -144,12 +156,62 @@ ${members.join("")}}
 `;
   const source: JavaSourceFile = { path: `${pkg.replaceAll(".", "/")}/potion/${cls}.java`, code };
   return {
+    ...(env.loader === "fabric" ? { mixins: fabricVisibilityMixins(env) } : {}),
     effectClass: `${pkg}.potion.${cls}`,
     effectSource: source,
     init,
     clientInitCode: clientInit,
     textures: str(effect.icon) ? [{ from: str(effect.icon), to: `mob_effect/${effect.id}` }] : [],
   };
+}
+
+/**
+ * Fabric: the HUD and the inventory screen draw the player's active effects; these client mixins hand them the list
+ * without the mod's effects that are hidden there. 1.21.5 draws in Gui and EffectsInInventory.renderEffects, 26.x
+ * extracts in Hud.extractEffects and EffectsInInventory.extractRenderState.
+ */
+function fabricVisibilityMixins(env: GenEnv): { id: string; code: string; client: boolean }[] {
+  const effects = env.generated.potion_effect ?? [];
+  const m = "org.spongepowered.asm.mixin";
+  const I = "net.minecraft.world.effect.MobEffectInstance";
+  const v26 = env.mc === "26.3";
+  const graphics = v26 ? "Lnet/minecraft/client/gui/GuiGraphicsExtractor;" : "Lnet/minecraft/client/gui/GuiGraphics;";
+  const places = [
+    { id: "EffectHudVisibilityMixin", field: "renderStatusInHUD", target: v26 ? "net.minecraft.client.gui.Hud" : "net.minecraft.client.gui.Gui",
+      method: `${v26 ? "extractEffects" : "renderEffects"}(${graphics}Lnet/minecraft/client/DeltaTracker;)V`, where: "HUD" },
+    { id: "EffectInventoryVisibilityMixin", field: "renderStatusInInventory", target: "net.minecraft.client.gui.screens.inventory.EffectsInInventory",
+      method: `${v26 ? "extractRenderState" : "renderEffects"}(${graphics}II)V`, where: "inventory screen" },
+  ];
+  return places.flatMap(({ id, field, target, method, where }) => {
+    const hidden = effects.filter((e) => e[field] !== true).map((e) => `instance.is(${registeredHolder(env, REG, e.id.toUpperCase())})`);
+    if (!hidden.length) return [];
+    const code = `package ${env.project.mod.package}.mixin;
+
+/** Generated by MCEdge. Leaves the mod's effects that are hidden in the ${where} out of the effects it draws. */
+@${m}.Mixin(${target}.class)
+public abstract class ${id} {
+    @${m}.injection.Redirect(method = "${method}", at = @${m}.injection.At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getActiveEffects()Ljava/util/Collection;"))
+    private java.util.Collection<${I}> ${env.modId}$shownEffects(net.minecraft.client.player.LocalPlayer player) {
+        return player.getActiveEffects().stream().filter(instance -> !(${hidden.join(" || ")})).toList();
+    }
+}
+`;
+    return [{ id, code, client: true }];
+  });
+}
+
+/** Fabric (Q308): one default component change of the honey bottle that also removes every honey-cured effect. */
+function fabricHoneyCure(contexts: ElementContext[], env: GenEnv): string[] {
+  const cured = contexts.filter((ctx) => ctx.isCuredbyHoney === true);
+  if (env.loader !== "fabric" || !cured.length) return [];
+  const c = "net.minecraft.world.item.component";
+  const removes = cured.map((ctx) => `            effects.add(new net.minecraft.world.item.consume_effects.RemoveStatusEffectsConsumeEffect(${registeredHolder(env, REG, String(ctx.constant))}));`);
+  return [`net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents.MODIFY.register(context -> context.modify(net.minecraft.world.item.Items.HONEY_BOTTLE, ${env.mc === "26.3" ? "(builder, registries, item)" : "builder"} -> {
+            ${c}.Consumable original = ${c}.Consumables.HONEY_BOTTLE;
+            java.util.List<net.minecraft.world.item.consume_effects.ConsumeEffect> effects = new java.util.ArrayList<>(original.onConsumeEffects());
+${removes.join("\n")}
+            builder.set(net.minecraft.core.component.DataComponents.CONSUMABLE, new ${c}.Consumable(original.consumeSeconds(), original.animation(), original.sound(), original.hasConsumeParticles(), effects));
+        }));`];
 }
 
 export default {
@@ -165,7 +227,7 @@ export default {
     });
     return {
       sources: [reg.source, ...contexts.map((ctx) => ctx.effectSource as JavaSourceFile)],
-      init: [reg.init],
+      init: [reg.init, ...fabricHoneyCure(contexts, env)],
       clientInit: contexts.flatMap((ctx) => ctx.clientInitCode as string[]),
     };
   },

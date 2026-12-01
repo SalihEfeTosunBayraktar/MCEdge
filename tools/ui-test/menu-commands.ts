@@ -4,15 +4,15 @@
  * process. Screenshots go to design/menu-commands/. Gradle-backed commands: gradle-commands.ts.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, exampleProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/menu-commands");
 const appVersion = (JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string }).version;
-const files = mkdtempSync(join(tmpdir(), "mcedge-import-"));
+const files = makeTempDir("mcedge-import-");
 const ogg = join(files, "Magic Ding.ogg");
 writeFileSync(ogg, Buffer.from("OggS fixture"));
 const nbt = join(files, "small_house.nbt");
@@ -90,7 +90,7 @@ await run(async (app) => {
   const entries = list.stdout.split(/\r?\n/).filter(Boolean);
   assert(entries.includes("hellomcedge/mcedge.json") && entries.includes("hellomcedge/sounds/magic_ding.ogg"), `zip entries: ${entries.slice(0, 5)}`);
   assert(!entries.some((e) => e.startsWith("hellomcedge/out/")), "out/ left out");
-  const extract = mkdtempSync(join(tmpdir(), "mcedge-unzip-"));
+  const extract = makeTempDir("mcedge-unzip-");
   spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", zip, "-C", extract]);
   assert(readFileSync(join(extract, "hellomcedge", "mcedge.json"), "utf8") === readFileSync(join(project, "mcedge.json"), "utf8"), "zip content round-trips");
 

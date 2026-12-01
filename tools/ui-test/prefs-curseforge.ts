@@ -7,13 +7,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, REPO, run, evidence } from "./cdp.ts";
+import { plainSecret } from "../../src/secrets.ts";
 
 const lang = process.argv[2] ?? "en";
 const theme = (process.argv[3] ?? "dark") as "dark" | "light";
 const strings = JSON.parse(readFileSync(join(REPO, "config", "ui-strings", `${lang}.json`), "utf8")) as Record<string, string>;
 
 await run(async (app) => {
-  const saved = () => (JSON.parse(readFileSync(join(app.userData, "app-state.json"), "utf8")) as { preferences?: { curseforgeKey?: string } }).preferences?.curseforgeKey;
+  // Sealed on disk (Q341), opened the way the app does.
+  const saved = () => plainSecret((JSON.parse(readFileSync(join(app.userData, "app-state.json"), "utf8")) as { preferences?: { curseforgeKey?: string } }).preferences?.curseforgeKey);
   await app.waitFor(`document.querySelector(".welcome")`);
   await app.click(".welcome-link", strings["menu.preferences"]);
   await app.waitFor(`document.querySelector(".prefsdialog")`);

@@ -981,17 +981,14 @@
     "pages": {
       "visual": "Görünüm",
       "bounding_boxes": "Sınır kutuları",
-      "seat": "Oturma",
       "state_properties": "Blok durumu özellikleri",
       "states": "Durumlar",
       "animations": "Animasyonlar",
       "properties": "Özellikler",
-      "advanced": "Gelişmiş özellikler",
+      "extra": "Ek ayarlar",
       "tile_entity": "Blok varlığı",
-      "energy_fluid": "Enerji ve sıvı depolama",
       "triggers": "Tetikleyiciler",
-      "generation": "Oluşum",
-      "integrations": "Entegrasyonlar"
+      "generation": "Oluşum"
     },
     "groups": {
       "Block base": "Blok tabanı",
@@ -1020,7 +1017,10 @@
       "Fluid tank": "Sıvı deposu",
       "Events": "Olaylar",
       "Ore generation": "Maden oluşumu",
-      "Recipe viewer": "Tarif görüntüleyici"
+      "Recipe viewer": "Tarif görüntüleyici",
+      "Scale": "Ölçek",
+      "Spans several blocks": "Birden çok bloğa yayılır",
+      "Block features": "Blok özellikleri"
     },
     "fields": {
       "blockBase": {
@@ -1153,6 +1153,69 @@
       "specialInformationProcedure": {
         "label": "İpucu satırları prosedürü",
         "help": "Sabit liste yerine ipucu satırlarını veren isteğe bağlı prosedür."
+      },
+      "hologramSign": {
+        "label": "Hologram tabela",
+        "help": "Bloğun üstünde, oyuncuların sağ tıkla düzenlediği havada duran yazı: satırlar, renk veya gökkuşağı, boyut, yükseklik ve yön."
+      },
+      "hologramLines": {
+        "label": "Satır sayısı"
+      },
+      "hologramText": {
+        "label": "Başlangıç yazısı",
+        "help": "Satırlar \\n ile ayrılır."
+      },
+      "hologramColor": {
+        "label": "Başlangıç rengi"
+      },
+      "hologramRainbow": {
+        "label": "Başlangıçta gökkuşağı"
+      },
+      "hologramBackground": {
+        "label": "Başlangıçta koyu arka plan"
+      },
+      "hologramScale": {
+        "label": "Başlangıç boyutu"
+      },
+      "hologramHeight": {
+        "label": "Başlangıç yüksekliği (bloğun üstünden blok)"
+      },
+      "hologramFacing": {
+        "label": "Başlangıç yönü",
+        "options": {
+          "Billboard": "Oyuncuya döner",
+          "Vertical": "Dik durur, oyuncuya döner",
+          "Fixed": "Sabit, bloğun baktığı yöne"
+        }
+      },
+      "connectedPattern": {
+        "label": "Bağlanan mobilya",
+        "help": "Yanındaki aynı blokla görünüşü değişir. Masa: ayaklar yalnız dış köşelerde. Koltuk: sıra, köşe ve açık uçlarda kolçak. Küp model türünde bloğun dokularıyla hazır model çizilir; özel model kuzeye bakan blok için çizilir.",
+        "options": {
+          "": "Yok",
+          "Table": "Masa",
+          "Sofa": "Koltuk"
+        }
+      },
+      "connectedLegModel": {
+        "label": "Ayak modeli",
+        "help": "Kuzeybatı köşesindeki ayak; öbür köşeler için döndürülür. Boşsa hazır ayak."
+      },
+      "connectedInnerModel": {
+        "label": "İç köşe modeli",
+        "help": "Kuzeye bakar, ikinci sırtı batıdadır. Boşsa hazır köşe."
+      },
+      "connectedOuterModel": {
+        "label": "Dış köşe modeli",
+        "help": "Kuzeye bakar, ikinci önü batıdadır. Boşsa hazır köşe."
+      },
+      "connectedLeftArmModel": {
+        "label": "Sol kolçak modeli",
+        "help": "Kuzeye bakan koltuğun batısındaki kolçak. Boşsa hazır kolçak."
+      },
+      "connectedRightArmModel": {
+        "label": "Sağ kolçak modeli",
+        "help": "Kuzeye bakan koltuğun doğusundaki kolçak. Boşsa hazır kolçak."
       },
       "rotationMode": {
         "label": "Dönüş",
@@ -1483,7 +1546,7 @@
       },
       "hasPostProcess": {
         "label": "Son işlem çizimi",
-        "help": "Bloğu son işlem çizim adımına işaretler; parlayan bloklar için kullanılır. Bunu kaldıran Minecraft 26.x'te kullanılamaz."
+        "help": "Bloğu son işlem çizim adımına işaretler; parlayan bloklar için kullanılır."
       },
       "isReplaceable": {
         "label": "Değiştirilebilir",
@@ -2011,6 +2074,35 @@
       "inventoryDropWhenDestroyed": {
         "label": "Kırılınca eşyaları düşür"
       },
+      "displaySlots": {
+        "label": "Sergileme yuvaları",
+        "help": "Eşyası blokta çizilen yuvalar. Yuvaya sağ tıklamak eldeki eşyayı koyar, boş el bir tane alır, eğilerek hepsini alır. Konumlar kuzeye bakan blok için pikseldir."
+      },
+      "displaySlots.slot": {
+        "label": "Yuva"
+      },
+      "displaySlots.face": {
+        "label": "Gösterildiği yer",
+        "options": {
+          "Top": "Üst (yatık)",
+          "Front": "Ön"
+        }
+      },
+      "displaySlots.x": {
+        "label": "X"
+      },
+      "displaySlots.y": {
+        "label": "Y"
+      },
+      "displaySlots.z": {
+        "label": "Z"
+      },
+      "displaySlots.size": {
+        "label": "Boyut (blok)"
+      },
+      "displaySlots.showCount": {
+        "label": "Adedi göster"
+      },
       "inventoryComparatorPower": {
         "label": "Karşılaştırıcı çıkışı",
         "help": "Karşılaştırıcılar doluluk seviyesini okur."
@@ -2184,7 +2276,7 @@
       },
       "rvCategory": {
         "label": "Tarif kategorisi",
-        "help": "Bu bloğu JEI / REI içinde bir makine olarak gösterir: tarifleriyle bir kategori, katalizör olarak blok."
+        "help": "Bu bloğu JEI / REI içinde bir makine olarak gösterir: tarifleriyle bir kategori, katalizör olarak blok. Arayüzü olan blok tariflerini o arayüzde gösterir: yuvaları (çıktılar: çıktı yuvaları; girdiler: huni giriş yuvaları, yoksa diğerleri) ve yüzde durum resimleri tarif süresince ilerleme olarak."
       },
       "rvTitle": {
         "label": "Kategori başlığı",
@@ -2221,11 +2313,27 @@
       },
       "rvRecipes.time": {
         "label": "Süre (tick)",
-        "help": "0: gösterilmez."
+        "help": "0: gösterilmez; arayüzün ilerlemesi o zaman 200 tick sürer."
       },
       "rvRecipes.energy": {
         "label": "Enerji (FE)",
         "help": "0: gösterilmez."
+      },
+      "scaleX": {
+        "label": "Ölçek X",
+        "help": "Modeli, çarpışma kutularını, oturma noktalarını ve birden çok bloğa yayılan bloğun kapladığı hücreleri birlikte ölçeklendirir; merkez, bloğun alt orta noktasıdır (küçülen blok zeminde kalır). 1 normal boyuttur."
+      },
+      "scaleY": {
+        "label": "Ölçek Y",
+        "help": "Yüksekliği ölçeklendirir. Ölçek X'e bak."
+      },
+      "scaleZ": {
+        "label": "Ölçek Z",
+        "help": "Derinliği ölçeklendirir. Ölçek X'e bak."
+      },
+      "scaleLinked": {
+        "label": "Ölçeği birlikte tut",
+        "help": "Açıkken bir eksen değişince üçü de aynı değere ayarlanır."
       }
     }
   },
@@ -2284,6 +2392,10 @@
       },
       "captionColor": {
         "label": "Yazı rengi"
+      },
+      "captionFont": {
+        "label": "Yazı tipi",
+        "help": "Baloncuk yazısının yazı tipi: Varsayılan oyunun yazısıdır, ya da Kaynaklar > Yazı tipleri'nden bir yazı tipi. Silinen yazı tipinin yerine varsayılan kullanılır."
       },
       "captionShadow": {
         "label": "Yazı gölgesi"
@@ -2761,6 +2873,14 @@
           "RARE": "Nadir",
           "EPIC": "Destansı"
         }
+      },
+      "igniterUses": {
+        "label": "Tutuşturucu kullanım sayısı",
+        "help": "Tutuşturucu kırılmadan önce kaç kez kullanılabilir."
+      },
+      "igniterSound": {
+        "label": "Tutuşturucu kullanım sesi",
+        "help": "Tutuşturucu portalı yaktığında çalar."
       },
       "creativeTabs": {
         "label": "Yaratıcı sekmeler",
@@ -4238,6 +4358,43 @@
       "canControlStrafe": {
         "label": "Binici yan hareketi yönetir"
       },
+      "seats": {
+        "label": "Koltuklar",
+        "help": "Her yolcu için bir satır, ilki sürücü. Ayak noktasından blok olarak, varlıkla birlikte döner: X sağa, Y yukarı (oturma yüzeyi), Z ileri. Boşsa varsayılan yerde tek yolcu."
+      },
+      "seats.x": {
+        "label": "X"
+      },
+      "seats.y": {
+        "label": "Yükseklik (Y)"
+      },
+      "seats.z": {
+        "label": "Z"
+      },
+      "vehicle": {
+        "label": "Araçtır",
+        "help": "Doğma kategorisi yerine \"Diğer\" kullanılır (Huzurlu modda kalır), kendi yapay zekâsı olmaz, kendiliğinden kaybolmaz."
+      },
+      "flight": {
+        "label": "Uçak gibi uçar",
+        "help": "Sürücünün ileri ve geri tuşları gaz, baktığı yön dümendir. Tutunma hızının altında uçak alçalır, yerdeyse tekerlek üstünde gider."
+      },
+      "flightSpeed": {
+        "label": "En yüksek uçuş hızı (saniyede blok)"
+      },
+      "stallSpeed": {
+        "label": "Tutunma hızı (saniyede blok)"
+      },
+      "fuel": {
+        "label": "Yakıt",
+        "help": "Aracı çalıştıran eşyalar; envanterinden (bağlı GUI) alınır, envanteri yoksa eşyayla sağ tıklanarak yüklenir. Boşsa yakıt gerekmez."
+      },
+      "fuel.item": {
+        "label": "Eşya veya blok"
+      },
+      "fuel.seconds": {
+        "label": "Eşya başına saniye"
+      },
       "waterMob": {
         "label": "Su varlığı"
       },
@@ -4534,7 +4691,7 @@
     "fields": {
       "name": {
         "label": "Tablo yolu",
-        "help": "blocks/my_block, entities/my_mob veya chests/my_chest gibi bir yol. Vanilla bir yolu yeniden kullanmak onu geçersiz kılar."
+        "help": "blocks/my_block, entities/my_mob veya chests/my_chest gibi bir yol; boş bırakılırsa öğe kimliği kullanılır. Vanilla bir yolu yeniden kullanmak onu geçersiz kılar."
       },
       "namespace": {
         "label": "Ad alanı",
@@ -4645,9 +4802,42 @@
       "baseTexture": {
         "label": "Arka plan görseli"
       },
+      "worldTarget": {
+        "label": "Kimin üstünde",
+        "options": {
+          "Players": "Oyuncular",
+          "Mobs": "Canlılar",
+          "Living": "Oyuncular ve canlılar",
+          "Entity": "Tek varlık türü"
+        }
+      },
+      "worldEntity": {
+        "label": "Varlık türü"
+      },
+      "worldScale": {
+        "label": "Boyut",
+        "help": "1: tuvalin bir pikseli isim etiketi pikseli kadardır (0,025 blok)."
+      },
+      "worldOffset": {
+        "label": "Yükseklik (baş ya da isim etiketinin üstünden blok)"
+      },
+      "worldOverBubble": {
+        "label": "Durum balonunun üstünde",
+        "help": "Varlık durum balonu gösterirken yukarı kayar."
+      },
+      "worldDistance": {
+        "label": "Görüş mesafesi (blok)"
+      },
+      "worldLookAt": {
+        "label": "Yalnız bakılan varlık"
+      },
+      "worldShowSelf": {
+        "label": "Kendi üstünde de (üçüncü şahıs)"
+      },
       "overlayTarget": {
         "label": "Üzerine çiz",
         "options": {
+          "AboveEntity": "Oyuncu ve varlıkların üstü",
           "Ingame": "Oyun içi",
           "MainMenu": "Ana menü",
           "IngameMenu": "Oyun içi menü",
@@ -5747,8 +5937,8 @@
           "entity_uses_totem": "Varlık totem kullandığında",
           "explosion_occurs": "Patlama olduğunda",
           "farmland_trampled": "Tarla çiğnendiğinde",
-          "gem_dropped": "Mücevher düştüğünde",
-          "gem_expired": "Mücevherin süresi dolduğunda",
+          "gem_dropped": "Oyuncu eşya attığında",
+          "gem_expired": "Yerdeki eşyanın süresi dolduğunda",
           "item_crafted": "Eşya üretildiğinde",
           "item_destroyed": "Eşya yok olduğunda",
           "item_smelted": "Eşya eritildiğinde",
@@ -5781,7 +5971,7 @@
           "player_xp_change": "Oyuncunun deneyimi değiştiğinde",
           "player_xp_level_change": "Oyuncunun deneyim seviyesi değiştiğinde",
           "radial_slice_chosen": "Radyal menü dilimi seçildiğinde",
-          "sapling_glow": "Fidan parladığında",
+          "sapling_glow": "Fidan ağaca dönüştüğünde",
           "village_siege": "Köy kuşatıldığında",
           "world_ticks": "Dünya her tikte",
           "server_ticks": "Sunucu her tikte"
@@ -5944,7 +6134,8 @@
         }
       },
       "recipeSlots": {
-        "label": "Malzemeler"
+        "label": "Malzemeler",
+        "help": "Bir iksir yuvasında iksir türü seçilebilir: minecraft:potion{potion:minecraft:water} yalnız su şişesi demektir."
       },
       "recipeReturnStack": {
         "label": "Sonuç"
@@ -6894,6 +7085,250 @@
       "tabs.duration": {
         "label": "Baloncuk süresi (tik)",
         "help": "-1: baloncuğun kendi süresi (çalışma zamanı resminde 100 tik), 0: kaldırılana kadar."
+      }
+    }
+  },
+  "hologram": {
+    "name": "Hologram",
+    "description": "Bir bloğun üstünde ya da bir varlığın başının üstünde süzülen yazı, ikon ve eşya satırları; prosedürler yerleştirir ve kaldırır.",
+    "pages": {
+      "design": "Tasarım"
+    },
+    "groups": {
+      "Lines": "Satırlar",
+      "Placement": "Yerleşim",
+      "Behaviour": "Davranış"
+    },
+    "fields": {
+      "lines": {
+        "label": "Satırlar",
+        "help": "Yukarıdan aşağıya. Yazı satırları çevrilebilir: her biri bir dil anahtarı alır, hologram.<mod kimliği>.<hologram kimliği>.<satır numarası>."
+      },
+      "lines.kind": {
+        "label": "Satır",
+        "options": {
+          "text": "Yazı",
+          "icon": "İkon (proje dokusu)",
+          "item": "Eşya modeli"
+        }
+      },
+      "lines.text": {
+        "label": "Yazı"
+      },
+      "lines.icon": {
+        "label": "İkon resmi",
+        "help": ".png.mcmeta dosyası olan, üst üste kare karelerden oluşan bir şerit animasyon olarak oynar."
+      },
+      "lines.item": {
+        "label": "Eşya"
+      },
+      "lines.size": {
+        "label": "Boyut (piksel)",
+        "help": "Bir yazı satırı 10 piksel yüksekliğindedir."
+      },
+      "textColor": {
+        "label": "Yazı rengi"
+      },
+      "font": {
+        "label": "Yazı tipi",
+        "help": "Yazı satırlarının yazı tipi: Varsayılan oyunun yazısıdır, ya da Kaynaklar > Yazı tipleri'nden bir yazı tipi. Silinen yazı tipinin yerine varsayılan kullanılır."
+      },
+      "textShadow": {
+        "label": "Yazı gölgesi"
+      },
+      "textBackground": {
+        "label": "Yazının arkasında koyu zemin",
+        "help": "İsim etiketi gibi."
+      },
+      "scale": {
+        "label": "Dünyadaki boyut",
+        "help": "1: isim etiketi boyu, blok başına 40 piksel."
+      },
+      "facing": {
+        "label": "Yön",
+        "options": {
+          "billboard": "Her zaman kameraya döner",
+          "vertical": "Kameraya döner, dik kalır",
+          "fixed": "Sabit yön"
+        }
+      },
+      "rotation": {
+        "label": "Yön (derece)",
+        "help": "0: güneyden okunur, 90: batıdan, 180: kuzeyden, 270: doğudan."
+      },
+      "offset": {
+        "label": "Yükseklik (blok)",
+        "help": "Hologramın alt kenarının, bloğunun üstünden ya da izlediği varlığın başından yüksekliği."
+      },
+      "viewDistance": {
+        "label": "Görüş mesafesi (blok)",
+        "help": "Daha uzaktaki bir kamera için çizilmez."
+      },
+      "appear": {
+        "label": "Şununla belirir",
+        "help": "Herhangi bir birleşim; hiçbiri: anında.",
+        "options": {
+          "fade": "Belirerek",
+          "scale": "Büyüyerek (fırlama)",
+          "slide_up": "Aşağıdan yukarı kayarak",
+          "slide_down": "Yukarıdan aşağı kayarak"
+        }
+      },
+      "appearTicks": {
+        "label": "Belirme süresi (tik)"
+      },
+      "appearEasing": {
+        "label": "Belirme eğrisi",
+        "options": {
+          "linear": "Doğrusal",
+          "ease_out": "Yavaşlayarak (hızlı başlar)",
+          "ease_in_out": "Başta ve sonda yavaş",
+          "back": "Aşıp yerine oturur"
+        }
+      },
+      "disappear": {
+        "label": "Şununla kaybolur",
+        "help": "Herhangi bir birleşim; hiçbiri: anında.",
+        "options": {
+          "fade": "Silinerek",
+          "scale": "Küçülerek",
+          "slide_up": "Yukarı kayıp giderek",
+          "slide_down": "Aşağı kayıp giderek"
+        }
+      },
+      "disappearTicks": {
+        "label": "Kaybolma süresi (tik)"
+      },
+      "disappearEasing": {
+        "label": "Kaybolma eğrisi",
+        "options": {
+          "linear": "Doğrusal",
+          "ease_out": "Yavaşlayarak (hızlı başlar)",
+          "ease_in_out": "Başta ve sonda yavaş",
+          "back": "Aşıp yerine oturur"
+        }
+      },
+      "duration": {
+        "label": "Aktif süre (tik)",
+        "help": "Yerleştirildiğinden kaybolmaya başlayana kadar geçen tik (belirme süresi dahil); 0: kaldırılana kadar. Hologram yerleştir bloğunun süresi -1 olduğunda kullanılır."
+      }
+    }
+  },
+  "toast": {
+    "name": "Bildirim",
+    "description": "Ekranın bir köşesinde başlık, yazı ve ikonla çıkan küçük bir bildirim; prosedürler oyunculara gösterir.",
+    "pages": {
+      "design": "Tasarım"
+    },
+    "groups": {
+      "Content": "İçerik",
+      "Look": "Görünüş",
+      "Placement": "Yerleşim",
+      "Behaviour": "Davranış"
+    },
+    "fields": {
+      "title": {
+        "label": "Başlık",
+        "help": "Çevrilebilir (dil anahtarı toast.<mod kimliği>.<bildirim kimliği>.title). {title}, Bildirim göster bloğunun verdiği başlıkla doldurulur."
+      },
+      "text": {
+        "label": "Yazı",
+        "help": "Her satır bir sıra; kutu en uzun satıra göre genişler. Çevrilebilir (toast.<mod kimliği>.<bildirim kimliği>.text). {text}, Bildirim göster bloğunun verdiği yazıyla doldurulur."
+      },
+      "icon": {
+        "label": "İkon resmi",
+        "help": "İsteğe bağlı. .png.mcmeta dosyası olan, üst üste kare karelerden oluşan bir şerit animasyon olarak oynar."
+      },
+      "iconSize": {
+        "label": "İkon boyutu (piksel)"
+      },
+      "titleColor": {
+        "label": "Başlık rengi"
+      },
+      "textColor": {
+        "label": "Yazı rengi"
+      },
+      "font": {
+        "label": "Yazı tipi",
+        "help": "Başlık ve metnin yazı tipi: Varsayılan oyunun yazısıdır, ya da Kaynaklar > Yazı tipleri'nden bir yazı tipi. Silinen yazı tipinin yerine varsayılan kullanılır."
+      },
+      "backgroundColor": {
+        "label": "Arka plan rengi"
+      },
+      "backgroundOpacity": {
+        "label": "Arka plan opaklığı (%)"
+      },
+      "borderColor": {
+        "label": "Kenarlık rengi"
+      },
+      "width": {
+        "label": "Genişlik (piksel)",
+        "help": "GUI pikseliyle en az genişlik; daha uzun bir satır kutuyu genişletir."
+      },
+      "corner": {
+        "label": "Köşe",
+        "help": "Aynı anda gösterilen bildirimler köşeden uzağa doğru dizilir.",
+        "options": {
+          "top_left": "Sol üst",
+          "top_right": "Sağ üst",
+          "bottom_left": "Sol alt",
+          "bottom_right": "Sağ alt"
+        }
+      },
+      "margin": {
+        "label": "Kenarlardan uzaklık (piksel)"
+      },
+      "appear": {
+        "label": "Şununla belirir",
+        "help": "Herhangi bir birleşim; hiçbiri: anında.",
+        "options": {
+          "fade": "Belirerek",
+          "scale": "Büyüyerek (fırlama)",
+          "slide_up": "Aşağıdan yukarı kayarak",
+          "slide_down": "Yukarıdan aşağı kayarak"
+        }
+      },
+      "appearTicks": {
+        "label": "Belirme süresi (tik)"
+      },
+      "appearEasing": {
+        "label": "Belirme eğrisi",
+        "options": {
+          "linear": "Doğrusal",
+          "ease_out": "Yavaşlayarak (hızlı başlar)",
+          "ease_in_out": "Başta ve sonda yavaş",
+          "back": "Aşıp yerine oturur"
+        }
+      },
+      "disappear": {
+        "label": "Şununla kaybolur",
+        "help": "Herhangi bir birleşim; hiçbiri: anında.",
+        "options": {
+          "fade": "Silinerek",
+          "scale": "Küçülerek",
+          "slide_up": "Yukarı kayıp giderek",
+          "slide_down": "Aşağı kayıp giderek"
+        }
+      },
+      "disappearTicks": {
+        "label": "Kaybolma süresi (tik)"
+      },
+      "disappearEasing": {
+        "label": "Kaybolma eğrisi",
+        "options": {
+          "linear": "Doğrusal",
+          "ease_out": "Yavaşlayarak (hızlı başlar)",
+          "ease_in_out": "Başta ve sonda yavaş",
+          "back": "Aşıp yerine oturur"
+        }
+      },
+      "duration": {
+        "label": "Aktif süre (tik)",
+        "help": "Gösterildiğinden kaybolmaya başlayana kadar geçen tik (belirme süresi dahil)."
+      },
+      "sound": {
+        "label": "Ses",
+        "help": "Bildirim çıktığında oyuncuya çalınır; boşsa ses yok."
       }
     }
   }

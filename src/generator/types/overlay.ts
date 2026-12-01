@@ -5,6 +5,8 @@ import { modClassName } from "../registries.ts";
 import type { ElementContext, GenEnv, TypeModule } from "../typeModule.ts";
 import { textureAnimationsSource } from "../textureAnimations.ts";
 import { imageFilterOf } from "../../resources/imageFilter.ts";
+import { withFont } from "../fonts.ts";
+import { checkWorldOverlay, isWorldOverlay, worldOverlayOutputs } from "../worldOverlays.ts";
 import { imageStates, labelText, stateDraw, stateExpression, stateMembers, stateTextures, zOf, type GuiWidget } from "./gui.ts";
 import SCREENS from "../data/screens.json" with { type: "json" };
 import { anchorParts, fixedScaleOf, scaleModeOf, widgetAnchor } from "../../elements/overlayLayout.ts";
@@ -31,6 +33,7 @@ const int = (value: unknown, fallback: number) => (Number.isFinite(Number(value)
 const argb = (color: unknown) => `0xFF${(/^#[0-9a-fA-F]{6}$/.test(str(color)) ? str(color).slice(1) : "FFFFFF").toUpperCase()}`;
 
 function element(overlay: Element, env: GenEnv): ElementContext {
+  checkWorldOverlay(env, overlay);
   const lang: Record<string, string> = {};
   const textures: NonNullable<ElementContext["textures"]> = [];
   if (str(overlay.baseTexture)) textures.push({ from: str(overlay.baseTexture), to: `screens/${overlay.id}` });
@@ -104,7 +107,7 @@ function method(env: GenEnv, overlay: ElementContext): string {
       const component = legacy
         ? (dynamic ? `new net.minecraft.util.text.StringTextComponent(${dynamic})` : `new net.minecraft.util.text.TranslationTextComponent(${key})`)
         : (dynamic ? `net.minecraft.network.chat.Component.literal(${dynamic})` : `net.minecraft.network.chat.Component.translatable(${key})`);
-      draw(labelText(env.mc, w, x, y, "mc.font", component, argb(w.color)));
+      draw(labelText(env.mc, w, x, y, "mc.font", withFont(env, component, w.font), argb(w.color)));
     } else if (w.kind === "image" && str(w.image)) {
       draw(blit(`${id}_${i}`, x, y, String(int(w.width, 16)), String(int(w.height, 16))));
     } else if (w.kind === "state_image") {
@@ -175,8 +178,12 @@ function registration(env: GenEnv, overlay: ElementContext, owner: string, ancho
 
 export default {
   element,
-  runtime(overlays, env) {
-    if (!overlays.length) return {};
+  runtime(all, env) {
+    if (!all.length) return {};
+    // Q355: overlays above entities are drawn in the world by a class of their own.
+    const world = worldOverlayOutputs(env, all.filter(isWorldOverlay));
+    const overlays = all.filter((o) => !isWorldOverlay(o));
+    if (!overlays.length) return { sources: [...world.sources, textureAnimationsSource(env)], clientInit: world.clientInit };
     const pkg = env.project.mod.package;
     const cls = `${modClassName(env)}Overlays`;
     const owner = `${pkg}.client.${cls}`;
@@ -204,7 +211,7 @@ ${ordered.map((o) => `        ${registration(env, o, owner, anchors.get(o) ?? ""
 ${overlays.map((o) => method(env, o)).join("\n\n")}
 ${overlays.flatMap((o) => stateMembersOf.get(o) ?? []).map((m) => `\n${m}\n`).join("")}}
 `;
-    return { sources: [{ path: `${pkg.replaceAll(".", "/")}/client/${cls}.java`, code }, textureAnimationsSource(env)], clientInit: [`${owner}.register();`] };
+    return { sources: [{ path: `${pkg.replaceAll(".", "/")}/client/${cls}.java`, code }, textureAnimationsSource(env), ...world.sources], clientInit: [`${owner}.register();`, ...world.clientInit] };
   },
 } satisfies TypeModule;
 

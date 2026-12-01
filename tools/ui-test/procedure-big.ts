@@ -69,7 +69,7 @@ await run(async (app) => {
   await app.shot(`${OUT}/after-big-light.png`);
   await app.setTheme("dark");
 
-  await app.click("button.abtn", "Back").catch(() => app.key("Escape"));
+  await app.click(".ctxbar [data-crumb=section]").catch(() => app.key("Escape"));
   await app.sleep(500);
   await open(app, "goldsellerleftclick");
   assert(!(await app.eval<boolean>(`!!document.querySelector(".procbig")`)), "no split hint on a small procedure");

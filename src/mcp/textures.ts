@@ -1,10 +1,11 @@
 import { exportTexture } from "../resources/exportTexture.ts";
 import { PLAYBACK_MODES, playbackModeOf, withPlaybackMode, type PlaybackMode } from "../resources/textureAnimation.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { insidePath } from "../fsSafe.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { typeFields, valuesOfType } from "../elements/model.ts";
+import { texturesInUse } from "../ir/textureUse.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { readPng, writePng, type Rgba } from "../generator/png.ts";
 import { loadProject } from "../ir/storage.ts";
@@ -43,11 +44,7 @@ const hex = (d: Uint8Array, i: number) => `#${[...d.subarray(i, i + 4)].map((v) 
 
 /** Project PNGs by their project path ("textures/..."), kept inside the project. */
 export function textureStore(root: string) {
-  const file = (path: string) => {
-    const f = resolve(root, path);
-    if (relative(root, f).startsWith("..")) throw new Error("path outside project");
-    return f;
-  };
+  const file = (path: string) => insidePath(root, path, "path outside project");
   const load = (path: string): Rgba => {
     if (!existsSync(file(path))) throw new Error(`no texture ${path}`);
     return readPng(readFileSync(file(path)));
@@ -363,7 +360,9 @@ export function registerTextureTools(server: McpServer, root: string, guard: Gua
       mkdirSync(dirname(file(to)), { recursive: true });
       writeFileSync(file(to), readFileSync(file(path)));
       const meta = existsSync(`${file(path)}.mcmeta`);
+      // The copy gets the source's animation, or none: a target's old .mcmeta would turn a still copy into a broken strip (Q336).
       if (meta) writeFileSync(`${file(to)}.mcmeta`, readFileSync(`${file(path)}.mcmeta`));
+      else rmSync(`${file(to)}.mcmeta`, { force: true });
       return json({ path: to, from: path, animation: meta });
     }),
   );
@@ -381,11 +380,7 @@ export function registerTextureTools(server: McpServer, root: string, guard: Gua
     ({ path }) => guard(() => {
       const project = loadProject(root);
       const { byId } = typeRegistry();
-      const users = Object.entries(project.elements).flatMap(([typeId, list]) => {
-        const t = byId.get(typeId);
-        return t ? list.filter((e) => valuesOfType(typeFields(t), e, "texture").includes(path)).map((e) => `${typeId}/${e.id}`) : [];
-      });
-      if (project.mod.logo === path) users.push("mod logo");
+      const users = texturesInUse(project.elements, (id) => byId.get(id), project.mod.logo).get(path) ?? [];
       if (users.length) throw new Error(`${path} is used by ${users.join(", ")}`);
       rmSync(file(path));
       // Its animation goes with it.

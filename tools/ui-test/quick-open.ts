@@ -46,7 +46,7 @@ await run(async (app) => {
 
   // Element: opens its editor tab.
   await go(app, "vending machine", "element", "block/wending_machine", "quick-open-element");
-  assert(await app.eval<boolean>(`document.querySelector(".edtabs .edtab.on")?.dataset.tab === "element:block/wending_machine"`), "the element opened in its editor");
+  assert(await app.eval<boolean>(`document.querySelector(".ctxbar .here")?.dataset.tab === "element:block/wending_machine"`), "the element opened in its editor");
 
   // Texture: opens the texture editor.
   await go(app, "adminbook", "texture", "textures/items/adminbook.png");

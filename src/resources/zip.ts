@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
+import { insidePath } from "../fsSafe.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * Writes a zip of `dir` (files under `prefix/` inside the archive), skipping folders `skip` says to skip.
@@ -85,20 +87,19 @@ export function unzipToFolder(file: string, target: string): string[] {
   const zip = readFileSync(file);
   let end = -1;
   for (let i = zip.length - 22; i >= Math.max(0, zip.length - 65557); i--) if (zip.readUInt32LE(i) === 0x06054b50) { end = i; break; }
-  if (end < 0) throw new Error("not a zip file");
+  if (end < 0) throw new UserError("error.zip.notZip");
   const count = zip.readUInt16LE(end + 10);
   let at = zip.readUInt32LE(end + 16);
   const written: string[] = [];
   for (let n = 0; n < count; n++) {
-    if (zip.readUInt32LE(at) !== 0x02014b50) throw new Error("broken zip directory");
+    if (zip.readUInt32LE(at) !== 0x02014b50) throw new UserError("error.zip.broken");
     const method = zip.readUInt16LE(at + 10), size = zip.readUInt32LE(at + 20);
     const nameLength = zip.readUInt16LE(at + 28), extra = zip.readUInt16LE(at + 30), comment = zip.readUInt16LE(at + 32);
     const local = zip.readUInt32LE(at + 42);
     const name = zip.subarray(at + 46, at + 46 + nameLength).toString("utf8").replaceAll("\\", "/");
     at += 46 + nameLength + extra + comment;
     if (name.endsWith("/")) continue;
-    const out = resolve(target, name);
-    if (relative(target, out).startsWith("..")) throw new Error(`zip entry outside the folder: ${name}`);
+    const out = insidePath(target, name, `zip entry outside the folder: ${name}`, false);
     const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     const body = zip.subarray(start, start + size);
     if (method !== 0 && method !== 8) throw new Error(`zip entry ${name}: unsupported compression ${method}`);

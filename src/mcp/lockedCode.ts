@@ -5,6 +5,7 @@ import { listEngines } from "../engines/registry.ts";
 import { generateTarget } from "../generator/generate.ts";
 import { LOCK_DIR, lockedChanges, lockedElements, lockElementCode, unlockElementCode } from "../generator/lockedCode.ts";
 import { loadProject } from "../ir/storage.ts";
+import type { ClaimEngine } from "../build/engineBusy.ts";
 
 /** Locked generated code per element and Build > Regenerate code, for agents (KUYRUK 131). */
 
@@ -12,7 +13,7 @@ type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Guard = (fn: () => Promise<Text> | Text) => Promise<Text>;
 const json = (value: unknown, isError = false): Text => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError } : {}) });
 
-export function registerLockedCodeTools(server: McpServer, root: string, guard: Guard): void {
+export function registerLockedCodeTools(server: McpServer, root: string, guard: Guard, claimEngine: ClaimEngine): void {
   server.registerTool(
     "lock_element_code",
     {
@@ -66,7 +67,14 @@ export function registerLockedCodeTools(server: McpServer, root: string, guard: 
       const project = loadProject(root);
       const locked = lockedElements(root);
       return json(chosen.map((engine) => {
-        const { skipped, warnings } = generateTarget(project, root, engine, join(root, "out", engine.id));
+        const release = claimEngine(engine.id);
+        const { skipped, warnings } = (() => {
+          try {
+            return generateTarget(project, root, engine, join(root, "out", engine.id));
+          } finally {
+            release();
+          }
+        })();
         const lockedFiles = locked.flatMap((l) => l.engines.find((e) => e.engine === engine.id)?.files ?? []);
         return { engine: engine.id, out: `out/${engine.id}`, skipped, warnings, lockedFiles: lockedFiles.length };
       }));

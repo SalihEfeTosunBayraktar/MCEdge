@@ -1,6 +1,6 @@
 /**
  * Q279: the Dock layout in the screens outside the GUI and texture editors. Hidden window, a copy of ETREconomy-MCEdge.
- * Element grid (view bar, path strip, inspector), element editor (one bar, page tabs, sections, inspector), Resources (the
+ * Element grid (view bar, context bar path, selection bar, details drawer), element editor (one bar, page tabs, sections, inspector), Resources (the
  * filter stays in the window), Preferences (category list), bottom panel (grip, remembered height, 200 px of content kept)
  * and New project (Create reachable), at 1280x720 at 100 % and 150 % text, en and tr, dark and light. Asserts no page
  * overflow in any of them; screenshots in design/279/after/.
@@ -59,27 +59,27 @@ async function pass(lang: "en" | "tr", theme: "dark" | "light") {
     await app.waitFor(`document.querySelector(".tiles .tile")`, 60000);
     await app.sleep(800);
 
-    // 1. Element grid: one 40 px bar, path strip, inspector; nothing dimmed before a selection.
+    // 1. Element grid: one 40 px bar, path in the context bar, no selection bar (nor dimmed buttons) before a selection (Q352 phase 3).
     await shoot(app, "grid", lang, theme, async () => {
       const m = await app.eval<{ bar: number; actions: number; disabled: number }>(`({ bar: document.querySelector(".view > .findbar").getBoundingClientRect().height, actions: document.querySelectorAll(".view .actions .abtn").length,
-        disabled: [...document.querySelectorAll(".view .crumbrow .abtn")].filter((b) => b.disabled).length })`);
+        disabled: document.querySelectorAll(".selbar, .ctxbar .abtn:disabled").length })`);
       assert(Math.abs(m.bar - 40) < 0.5, `grid bar is 40 px, was ${m.bar}`);
-      assert(m.disabled === 0, "no dimmed buttons in the path strip before a selection");
+      assert(m.disabled === 0, "no selection bar or dimmed buttons before a selection");
     });
     await app.eval(`(() => { const f = [...document.querySelectorAll(".foldertile")].find((e) => /items/i.test(e.textContent)); f?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); })()`);
     await app.sleep(600);
     await app.eval(`document.querySelector(".tile:not(.foldertile)")?.click()`);
     await app.sleep(300);
     await shoot(app, "grid-selected", lang, theme, async () => {
-      assert(await app.eval<boolean>(`!!document.querySelector(".dk-view .dk-insp, .dk-view .dk-strip")`), "the grid has the inspector (or its strip)");
+      assert(await app.eval<boolean>(`!!document.querySelector(".selbar")`), "the grid has the selection bar");
     });
-    // The inspector opens from the strip and shows the element.
+    // The details drawer opens from the selection bar and shows the element.
     await view(app, 1.5);
-    if (await app.eval<boolean>(`!!document.querySelector(".dk-view .dk-strip")`)) await app.click(".dk-view .dk-strip .dkstripbtn");
-    await app.waitFor(`document.querySelector(".dk-view .dk-insp .gi-head")`, 5000);
+    await app.eval(`document.querySelectorAll(".selbar .abtn")[3].click()`);
+    await app.waitFor(`document.querySelector(".griddrawer .gi-head")`, 5000);
     await view(app, 1);
 
-    // 2. Element editor: one bar, page tabs, sections, inspector.
+    // 2. Element editor: one bar, page index beside one scroll of sections, inspector (Q352).
     await app.key("k", 2);
     await app.waitFor(`document.querySelector(".quickopen input")`);
     await app.type("adminkey");
@@ -88,28 +88,29 @@ async function pass(lang: "en" | "tr", theme: "dark" | "light") {
     await app.waitFor(`document.querySelector(".edhead")`, 15000);
     await app.sleep(500);
     await shoot(app, "editor", lang, theme, async () => {
-      const m = await app.eval<{ bar: number; tabs: number; inspector: boolean }>(`({ bar: document.querySelector(".edhead").getBoundingClientRect().height, tabs: document.querySelector(".pagetabbar").getBoundingClientRect().height,
-        inspector: !!document.querySelector(".dk-view .dk-insp, .dk-view .dk-strip") })`);
+      const m = await app.eval<{ bar: number; tabs: number; index: number; inspector: boolean }>(`({ bar: document.querySelector(".edhead").getBoundingClientRect().height, tabs: document.querySelectorAll(".pagetabbar").length,
+        index: document.querySelectorAll(".pageindex .pgi").length, inspector: !!document.querySelector(".dk-view .dk-insp, .dk-view .dk-strip") })`);
       assert(Math.abs(m.bar - 40) < 0.5, `editor bar is 40 px, was ${m.bar}`);
-      assert(m.tabs <= 34, `page tabs are one row, were ${m.tabs}`);
+      assert(m.tabs === 0 && m.index > 1, `no page tab row, a page index instead: ${JSON.stringify(m)}`);
       assert(m.inspector, "the editor has the inspector");
     });
-    // A long type (Living entity) keeps every page reachable: the More pages menu lists them at 150 % text.
+    // A long type (Living entity) keeps every page reachable: the index lists them all and scrolls inside itself at 150 % text.
     await app.key("k", 2);
     await app.waitFor(`document.querySelector(".quickopen input")`);
-    await app.type("worker");
+    await app.type("worker_lumber");
     await app.sleep(350);
-    await app.eval(`[...document.querySelectorAll(".quickrow")].find((x) => x.querySelector(".quickdetail")?.textContent.includes(" · "))?.click()`);
+    await app.eval(`[...document.querySelectorAll(".quickrow")].find((x) => /^(Living entity|Canlı)/.test(x.querySelector(".quickdetail")?.textContent ?? ""))?.click()`);
     await app.waitFor(`document.querySelector(".edhead")`, 15000);
     await app.sleep(400);
     await view(app, 1.5);
-    const pages = await app.eval<number>(`document.querySelectorAll(".pagetabs .ltab").length`);
+    const pages = await app.eval<number>(`document.querySelectorAll(".pageindex .pgi").length`);
     assert(pages > 8, `Living entity has many pages, ${pages}`);
-    assert(await app.eval<boolean>(`!!document.querySelector(".pagemore")`), "More pages menu appears when the tabs do not fit");
-    await app.click(".pagemore button");
-    await app.sleep(200);
-    await app.shot(`${OUT}/editor-pages-menu-1280x720-150-${lang}-${theme}.png`);
-    await app.key("Escape");
+    const last = await app.eval<string>(`document.querySelector(".pageindex .pgi:last-child").dataset.page`);
+    await app.click(".pageindex .pgi:last-child");
+    await app.sleep(250);
+    assert(await app.eval<boolean>(`document.querySelector(".pageindex .pgi.on")?.dataset.page === ${JSON.stringify(last)}`), "the last page of a long type is reachable at 150 % text");
+    assert(await app.eval<boolean>(`document.documentElement.scrollWidth <= innerWidth && document.querySelector(".formscroll").scrollWidth <= document.querySelector(".formscroll").clientWidth`), "no horizontal overflow at 150 % text");
+    await app.shot(`${OUT}/editor-pages-index-1280x720-150-${lang}-${theme}.png`);
     await view(app, 1);
 
     // 3. Resources: the filter stays in the window.

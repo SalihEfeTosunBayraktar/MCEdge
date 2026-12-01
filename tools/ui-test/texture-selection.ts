@@ -4,7 +4,7 @@
  * resize_texture_canvas and adjust_texture. LIGHT=1 also takes the light screenshot. Screenshots go to design/133/.
  */
 import { connect } from "../mcp-test/client.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openSection, run, type App, evidence } from "./cdp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/133");
@@ -54,7 +54,7 @@ await run(async (app) => {
     await app.drag(await cell(app, 1, 1), await cell(app, 4, 4));
     await app.drag(await cell(app, 2, 2), await cell(app, 10, 8), 6);
     await app.shot(`${OUT}/after-moved-dark.png`);
-    const bar = await app.eval<number[]>(`[...document.querySelectorAll(".painter .actions .abtn")].map((b) => Math.round(b.getBoundingClientRect().top))`);
+    const bar = await app.eval<number[]>(`[...document.querySelectorAll(".ctxbar .ctxtools .abtn")].filter((b) => b.offsetParent).map((b) => Math.round(b.getBoundingClientRect().top))`);
     assert(new Set(bar).size === 1, `the toolbar is one row: ${[...new Set(bar)]}`);
     await save(app);
     assert((await opaque(mcp)).sort().join(" ") === square(9, 7), `moved to 9,7: ${(await opaque(mcp)).join(" ")}`);
@@ -79,6 +79,7 @@ await run(async (app) => {
 
     // Hue +120 turns the red green; desaturate makes it grey; both on every frame without a selection.
     await app.key("d", CTRL);
+    await openSection(app, "Adjust colours");
     await app.setValue(".paintform input[type=range][aria-label=Hue]", "120");
     await app.click(".abtn.applyhue");
     await save(app);
@@ -90,6 +91,7 @@ await run(async (app) => {
     assert(grey.slice(1, 3) === grey.slice(3, 5) && grey.slice(3, 5) === grey.slice(5, 7), `desaturated: ${grey}`);
 
     // Canvas 32 x 32 with the picture in the centre: the square moves 8 right and down, the size doubles, no scaling.
+    await openSection(app, "Canvas");
     await app.setField("Canvas size", "32");
     await app.setValue(".paintform input[aria-label='Canvas height']", "32");
     await app.setValue(".paintform select[aria-label='Keep the picture at']", "center");

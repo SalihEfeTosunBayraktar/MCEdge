@@ -3,10 +3,11 @@ import { VARIABLE_SCOPES, VARIABLE_TYPES } from "../../../../src/ir/types.ts";
 import type { ProjectSnapshot, Variable } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { useAutosave } from "../hooks/useAutosave.ts";
+import { mergeKeyed } from "../live/merge.ts";
 import { t } from "../strings.ts";
 import { useRevealQuery } from "../hooks/reveal.ts";
-import { ActionButton, DataTable, FindBar, FindSelect, FormRow, Problems } from "./ui.tsx";
-import { InspectorToggle, ViewShell, type DockSection } from "../dock/Dock.tsx";
+import { ActionButton, ContextLead, DataTable, FindBar, FindSelect, FormRow, Problems } from "./ui.tsx";
+import { DrawerToggle, ViewShell, useDrawer, type DockSection } from "../dock/Dock.tsx";
 
 const DEFAULT_INITIAL: Record<Variable["type"], string> = {
   number: "0", logic: "false", string: "", itemstack: "minecraft:air", blockstate: "minecraft:air", direction: "north",
@@ -22,14 +23,16 @@ interface Props {
 
 /** Read-only variable list; the selected variable is edited in the side panel. Rows are keyed by index. */
 export function VariablesView({ snapshot, onSaved }: Props) {
-  const [variables, setVariables] = useAutosave<Variable[]>(snapshot.project.variables, async (next) =>
-    onSaved(await api.saveVariables(snapshot.dir, next)),
+  const [variables, setVariables] = useAutosave<Variable[]>(snapshot.project.variables, async (next, base) =>
+    onSaved(await api.saveVariables(snapshot.dir, next, base)),
+    (base, mine, theirs) => mergeKeyed(base, mine, theirs, (variable) => variable.name),
   );
   const [query, setQuery] = useState("");
   useRevealQuery("variables", setQuery);
   const [scope, setScope] = useState<Scope>("all");
   const [sort, setSort] = useState<Sort>("name");
   const [selected, setSelected] = useState<number>();
+  const drawer = useDrawer();
 
   const rows = variables
     .map((v, index) => ({ v, index }))
@@ -50,6 +53,7 @@ export function VariablesView({ snapshot, onSaved }: Props) {
     setVariables([...variables, { name, type: "number", scope: scope === "all" ? "global_world" : scope, initial: DEFAULT_INITIAL.number }]);
     if (!name.toLowerCase().includes(query.trim().toLowerCase())) setQuery("");
     setSelected(variables.length);
+    drawer.show();
   };
   const remove = () => {
     setVariables(variables.filter((_, i) => i !== selected));
@@ -94,12 +98,12 @@ export function VariablesView({ snapshot, onSaved }: Props) {
 
   return (
     <section className="view">
+      <ContextLead><ActionButton icon="plus" label={t("variables.add")} tone="primary" onClick={add} /></ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("variables.search")}
         meta={t("variables.count", { count: variables.length })}
         actions={<>
           {current && <ActionButton icon="trash" label={t("action.deleteSelected")} tone="danger" onClick={remove} />}
-          <ActionButton icon="plus" label={t("variables.add")} tone="primary" onClick={add} />
-          <InspectorToggle />
+          <DrawerToggle open={drawer.open} onToggle={drawer.toggle} />
         </>}>
         <FindSelect icon="filter" label={t("find.filter")} value={scope} onChange={setScope} options={[
           { value: "all", label: t("variables.allScopes") },
@@ -110,7 +114,7 @@ export function VariablesView({ snapshot, onSaved }: Props) {
           { value: "type", label: t("sort.type") },
         ]} />
       </FindBar>
-      <ViewShell sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="tagsinsp">
+      <ViewShell sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="tagsinsp" drawer={drawer.open} onCloseDrawer={drawer.close}>
         <DataTable rows={rows} rowKey={(r) => String(r.index)} selected={selected === undefined ? undefined : String(selected)}
           onSelect={(key) => setSelected(Number(key))} empty={variables.length ? t("list.noMatch") : t("variables.empty")}
           columns={[

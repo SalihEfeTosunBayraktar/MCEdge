@@ -22,13 +22,14 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".guistage")`);
   let l = await labels(app);
   assert(!l.includes("Delete") && !l.includes("Duplicate") && l.includes("Element"), `GUI toolbar has an Element menu: ${l}`);
-  assert((await danger(app)).join() === "Remove selected", `only Remove selected (the widget) is red: ${await danger(app)}`);
+  // The widget's Remove floats over a selection (Q352 phase 5): without one nothing is red beside the Element menu.
+  assert((await danger(app)).length === 0, `nothing is red without a selected widget: ${await danger(app)}`);
   await app.click(".abtn", "Element");
   await app.waitFor(`document.querySelector(".elementmenu .menulist")`);
   await app.shot(`${OUT}/after-element-menu-gui.png`);
   await app.click(".elementmenu .menulist button", "Duplicate");
-  await app.waitFor(`document.querySelector(".edname")?.textContent.includes("machine") && document.querySelector(".edname").textContent !== "machine" && document.querySelector(".guistage")`);
-  const copy = await app.eval<string>(`document.querySelector(".edname").textContent`);
+  await app.waitFor(`document.querySelector(".ctxbar .here .etname")?.textContent.includes("machine") && document.querySelector(".ctxbar .here .etname").textContent !== "machine" && document.querySelector(".guistage")`);
+  const copy = await app.eval<string>(`document.querySelector(".ctxbar .here .etname").textContent`);
   console.log("duplicate opened", copy);
   await app.click(".abtn", "Element");
   await app.click(".elementmenu .menulist button", "Delete");
@@ -36,11 +37,11 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".dialog .abtn.danger:not([disabled])")`);
   await app.click(".dialog .abtn.danger", "Delete");
   // Closing the copy returns to the element it was made from.
-  await app.waitFor(`document.querySelector(".edname")?.textContent === "machine"`);
+  await app.waitFor(`document.querySelector(".ctxbar .here .etname")?.textContent === "machine"`);
   await app.sleep(500);
   assert(existsSync(join(project, "elements/guis/machine.json")), "the original GUI is still there");
   assert(!existsSync(join(project, "elements/guis/machine_copy.json")), "Delete removed the copy");
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.waitFor(`document.querySelector(".tile")`);
 
   await app.click(".tile", "on_press", { double: true });

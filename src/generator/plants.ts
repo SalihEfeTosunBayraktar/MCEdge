@@ -137,26 +137,69 @@ export function plantParts(env: GenEnv, block: Element): PlantParts {
   }
 
   // ---- Placing condition
-  const condition = procedureCall(env, "block", block, "placingCondition", { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: `(${n.accessor}) world`, blockstate: "state" });
-  if (condition) {
+  const placing = placingCondition(env, block);
+  if (placing) parts.members.push(placing);
+
+  // ---- Bone meal (vanilla double plants and saplings keep their own)
+  if (block.isBonemealable === true && (base === "Plant" || base === "GrowablePlant")) {
+    const bonemeal = bonemealParts(env, block, base === "GrowablePlant" ? "this.grow(world, pos, state);" : "");
+    parts.interface = bonemeal.interface;
+    parts.members.push(bonemeal.members);
+  }
+
+  // ---- Shape of a growable plant without its own boxes (sugar cane's)
+  if (base === "GrowablePlant" && !list(block.boundingBoxes).length) {
+    const shape = legacy ? "net.minecraft.util.math.shapes.VoxelShape" : "net.minecraft.world.phys.shapes.VoxelShape";
+    const ctx = legacy ? "net.minecraft.util.math.shapes.ISelectionContext" : "net.minecraft.world.phys.shapes.CollisionContext";
     parts.members.push(`
     @Override
-    ${legacy ? "public" : "protected"} boolean canSurvive(${S} state, ${n.reader} world, ${n.pos} pos) {
-        return super.canSurvive(state, world, pos) && (!(world instanceof ${n.accessor}) || ${condition});
+    public ${shape} getShape(${S} state, ${n.getter} world, ${n.pos} pos, ${ctx} context) {
+        return ${n.blk}.Block.box(2, 0, 2, 14, 16, 14);
     }
 `);
   }
 
-  // ---- Bone meal (vanilla double plants and saplings keep their own)
-  if (block.isBonemealable === true && (base === "Plant" || base === "GrowablePlant")) {
-    parts.interface = legacy ? `${n.blk}.IGrowable` : `${n.blk}.BonemealableBlock`;
-    const at = { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: "world", blockstate: "state" };
-    const target = procedureCall(env, "block", block, "isBonemealTargetCondition", { ...at, world: `(${n.accessor}) world` });
-    const success = procedureCall(env, "block", block, "bonemealSuccessCondition", at);
-    const perform = procedureCall(env, "block", block, "onBonemealSuccess", at);
-    const grow = base === "GrowablePlant" ? "this.grow(world, pos, state);" : "";
-    const source = env.mc === "26.3" ? ", net.minecraft.world.level.block.BonemealSource source" : "";
-    parts.members.push(legacy ? `
+  if (block.plantGenerate === true) {
+    if (legacy) parts.members.push(patch1165(env, block));
+    else parts.files.push(...patchFiles(env, block));
+    if (legacy) {
+      const owner = `${env.project.mod.package}.block.${pascal(block.id)}Block.Patch`;
+      parts.init.push(`modBus.addListener(${owner}::register);`, `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(${owner}::addToBiome);`);
+    } else if (env.loader === "fabric") {
+      parts.init.push(fabricPatch(env, block));
+    }
+  }
+  return parts;
+}
+
+const pascal = (id: string) => id.split("_").map((p) => p[0].toUpperCase() + p.slice(1)).join("");
+
+/** canSurvive with the element's placement condition procedure, or "" when it has none (Q301: every block base). */
+export function placingCondition(env: GenEnv, block: Element): string {
+  const legacy = env.mc === "1.16.5";
+  const n = names(env);
+  const S = n.state;
+  const condition = procedureCall(env, "block", block, "placingCondition", { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: `(${n.accessor}) world`, blockstate: "state" });
+  if (!condition) return "";
+  return `
+    @Override
+    ${legacy ? "public" : "protected"} boolean canSurvive(${S} state, ${n.reader} world, ${n.pos} pos) {
+        return super.canSurvive(state, world, pos) && (!(world instanceof ${n.accessor}) || ${condition});
+    }
+`;
+}
+
+/** The bone meal interface and its methods with the element's procedures; `grow` runs without a success procedure. */
+export function bonemealParts(env: GenEnv, block: Element, grow: string): { interface: string; members: string } {
+  const legacy = env.mc === "1.16.5";
+  const n = names(env);
+  const S = n.state;
+  const at = { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: "world", blockstate: "state" };
+  const target = procedureCall(env, "block", block, "isBonemealTargetCondition", { ...at, world: `(${n.accessor}) world` });
+  const success = procedureCall(env, "block", block, "bonemealSuccessCondition", at);
+  const perform = procedureCall(env, "block", block, "onBonemealSuccess", at);
+  const source = env.mc === "26.3" ? ", net.minecraft.world.level.block.BonemealSource source" : "";
+  const members = legacy ? `
     @Override
     public boolean isValidBonemealTarget(${n.getter} world, ${n.pos} pos, ${S} state, boolean client) {
         return ${target ? `!(world instanceof ${n.accessor}) || ${target}` : "true"};
@@ -186,35 +229,9 @@ export function plantParts(env: GenEnv, block: Element): PlantParts {
     public void performBonemeal(${n.server} world, ${n.random} random, ${n.pos} pos, ${S} state${source}) {
         ${perform ? `${perform};` : grow}
     }
-`);
-  }
-
-  // ---- Shape of a growable plant without its own boxes (sugar cane's)
-  if (base === "GrowablePlant" && !list(block.boundingBoxes).length) {
-    const shape = legacy ? "net.minecraft.util.math.shapes.VoxelShape" : "net.minecraft.world.phys.shapes.VoxelShape";
-    const ctx = legacy ? "net.minecraft.util.math.shapes.ISelectionContext" : "net.minecraft.world.phys.shapes.CollisionContext";
-    parts.members.push(`
-    @Override
-    public ${shape} getShape(${S} state, ${n.getter} world, ${n.pos} pos, ${ctx} context) {
-        return ${n.blk}.Block.box(2, 0, 2, 14, 16, 14);
-    }
-`);
-  }
-
-  if (block.plantGenerate === true) {
-    if (legacy) parts.members.push(patch1165(env, block));
-    else parts.files.push(...patchFiles(env, block));
-    if (legacy) {
-      const owner = `${env.project.mod.package}.block.${pascal(block.id)}Block.Patch`;
-      parts.init.push(`modBus.addListener(${owner}::register);`, `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(${owner}::addToBiome);`);
-    } else if (env.loader === "fabric") {
-      parts.init.push(fabricPatch(env, block));
-    }
-  }
-  return parts;
+`;
+  return { interface: legacy ? `${n.blk}.IGrowable` : `${n.blk}.BonemealableBlock`, members };
 }
-
-const pascal = (id: string) => id.split("_").map((p) => p[0].toUpperCase() + p.slice(1)).join("");
 
 /** Tree grower of a sapling from its configured feature ids (secondary trees by chance). */
 function treeGrower(env: GenEnv, block: Element): string {

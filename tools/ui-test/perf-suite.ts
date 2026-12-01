@@ -19,10 +19,10 @@
  * Nothing shows on screen: the window is cdp.ts's hidden one. Never set UI_TEST_VISIBLE.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPO, copyProject, launchApp, type App } from "./cdp.ts";
+import { REPO, copyProject, launchApp, type App, expandFolders } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = join(REPO, "design", "280");
 const SOURCE = process.env.PERF_PROJECT ?? "C:\\MyProjects\\AI-Assisted\\ETREconomy-MCEdge";
@@ -210,9 +210,21 @@ async function run(label: string, flags: Set<string>, soakSeconds: number, coldR
 
   const dir = copyProject(SOURCE, "etr");
   console.error("placeholder textures added to the copy:", fillMissingTextures(dir));
+  // Q356: PERF_JUNK_PNGS=N adds N screenshot-sized PNGs outside textures/ (docs/ is not copied, so tools/ and showcase/ stand in), as a
+  // real project has them; Resources > Textures must not list or read them.
+  const junk = Number(process.env.PERF_JUNK_PNGS ?? 0);
+  if (junk > 0) {
+    const sample = join(REPO, "design", "288-289", "rp_all_gone.png");
+    for (let i = 0; i < junk; i++) {
+      const folder = join(dir, i % 2 ? "tools" : "showcase", "recipes");
+      mkdirSync(folder, { recursive: true });
+      copyFileSync(sample, join(folder, `junk${i}.png`));
+    }
+    console.error("junk PNGs added outside textures/:", junk);
+  }
   // Diag starts on the welcome list with the project in the recent list, so the first open (the one that refreshes a
   // project's schemas) is a measured step; the timing pass opens it through launchApp as every UI test does.
-  const userData = diag ? mkdtempSync(join(tmpdir(), "mcedge-perf-data-")) : undefined;
+  const userData = diag ? makeTempDir("mcedge-perf-data-") : undefined;
   if (userData) {
     const preferences = { language: "en", theme: "dark", fontScale: 1, uiFont: "", codeFont: "", level: "java", mode: "advanced" };
     writeFileSync(join(userData, "app-state.json"), JSON.stringify({ exportFolders: {}, recent: [{ dir, name: "perf", openedAt: new Date().toISOString() }], preferences }));
@@ -378,8 +390,52 @@ async function run(label: string, flags: Set<string>, soakSeconds: number, coldR
   await app.eval(`document.querySelector(".rail .rtab")?.click()`);
   await step("open_resources_tab", async () => {
     await app.click(".rtab", "Resources");
-    await app.waitFor(`document.querySelector(".texcell")`, 20000);
+    // Q364: the folders start collapsed, so the list is on screen when its first heading (or, before Q364, texture) is.
+    await app.waitFor(`document.querySelector(".texcell, .gfold")`, 20000);
   });
+  // Open the folders (outside the timed step) so the texture counts and the editor step below see the textures.
+  await expandFolders(app);
+  await app.waitFor(`document.querySelector(".texcell")`, 20000);
+  metrics.list_resources_textures_dom_n = await app.eval<number>(`document.querySelectorAll(".texcell").length`);
+  // Q285: the other long lists, opened the way a user does; the DOM counts show how many rows are drawn of how many exist.
+  await step("open_localization_tab", async () => {
+    await app.click(".rtab", "Localization");
+    await app.waitFor(`document.querySelector(".locgrid tbody tr[data-key]")`, 30000);
+  });
+  metrics.list_localization_dom_n = await app.eval<number>(`document.querySelectorAll(".locgrid tbody tr[data-key]").length`);
+  await app.eval(`document.querySelector(".rail .rtab")?.click()`);
+  await app.waitFor(`document.querySelector(".tiles .tile")`);
+  // The type filter lists every element of the type flat (the folder view shows only one level): the biggest type is the long list.
+  const pickOption = (index: number, option: string) => app.eval(`(() => { const s = document.querySelectorAll(".findbar .fsel select")[${index}]; const o = ${option}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, o); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await app.setValue(".findbar input", "");
+  await step("open_element_list_big_type", async () => {
+    await pickOption(0, `[...s.options].map((x) => x.value).find((v) => /procedure/.test(v)) ?? "all"`);
+    await app.waitFor(`document.querySelector(".tiles .tile")`, 20000);
+  });
+  metrics.list_element_tiles_dom_n = await app.eval<number>(`document.querySelectorAll(".tiles .tile").length`);
+  // Q352 phase 3: selecting a tile in the big grid (click until the next frame after the selection shows), median of 12.
+  const selectMs = await app.eval<number[]>(`(async () => {
+    const out = [];
+    const tiles = [...document.querySelectorAll(".tiles .tile:not(.foldertile)")].slice(0, 12);
+    for (const tile of tiles) {
+      const t0 = performance.now();
+      tile.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      out.push(performance.now() - t0);
+    }
+    return out;
+  })()`);
+  metrics.select_tile_median_ms = round(median(selectMs));
+  await step("open_element_details_view", async () => {
+    await pickOption(2, `"details"`);
+    await app.waitFor(`document.querySelector(".elemtable tbody tr[data-key]")`, 20000);
+  });
+  metrics.list_element_details_dom_n = await app.eval<number>(`document.querySelectorAll(".elemtable tbody tr[data-key]").length`);
+  await pickOption(2, `"tiles"`);
+  await pickOption(0, `"all"`);
+  await app.waitFor(`document.querySelector(".tiles .tile")`);
+  await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".texcell")`, 20000);
   await step("open_texture_editor", async () => {
     const t0 = Date.now();
     await app.eval(`document.querySelector(".texcell[data-path]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);

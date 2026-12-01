@@ -41,14 +41,14 @@ await run(async (app) => {
     await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Ruby").id = "rubytile"`);
     await app.click("#rubytile", undefined, { double: true });
     await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby"`);
-    await app.click(".ltab", "Properties");
+    await app.click(".pageindex .pgi", "Properties");
     await app.eval(`document.querySelector('.frow[data-field="stackSize"] > label').id = "stacklabel"`);
     await newTaskFrom(app, "stacklabel", "Field stackSize of item/ruby", "Ruby should stack to 16");
     await app.shot(`${OUT}/146-from-field-dark.png`);
 
     // 3. From a problem row (an invalid value the agent wrote).
     await mcp.call("create_element", { type: "item", id: "sapphire", values: { name: "Sapphire", stackSize: 500 } });
-    await app.click(".abtn", "Back to elements");
+    await app.click(".ctxbar [data-crumb=section]");
     await app.click(".ptab", "Problems");
     await app.waitFor(`[...document.querySelectorAll(".problems li")].some((li) => li.textContent.includes("item/sapphire.stackSize"))`, 10000);
     await tag(app, ".problems li", "item/sapphire.stackSize", "problemrow");

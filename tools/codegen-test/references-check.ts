@@ -1,14 +1,14 @@
 // Reference finder and unused report (src/ir/references.ts) on a throwaway project built here: every reference form.
 // usage: node tools/codegen-test/references-check.ts
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { findAllReferences, referencesOf, unusedElements } from "../../src/ir/references.ts";
 import { loadReferenceInput } from "../../src/ir/referenceInput.ts";
 import { buildRefsProject } from "./refs-fixture.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const root = mkdtempSync(join(tmpdir(), "mcedge-refs-"));
+const root = makeTempDir("mcedge-refs-");
 try {
   const dir = join(root, "p");
   buildRefsProject(dir);

@@ -3,15 +3,21 @@ import { blockExpr, derivedConstant, idExpr, itemExpr, itemForm, itemPkg, jfloat
 import { override } from "../itemTraits.ts";
 import type { Remap } from "../png.ts";
 import type { Context } from "../render.ts";
-import { procedureBuild, procedureMembers } from "../procedures.ts";
-import { growablePlantBase, PLANT_BASES, plantParts } from "../plants.ts";
+import { buildWarning, procedureBuild, procedureCallById, procedureMembers } from "../procedures.ts";
+import { bonemealParts, growablePlantBase, placingCondition, PLANT_BASES, plantParts } from "../plants.ts";
 import { blockEntityRuntime, blockInventory, openGuiOverride } from "../blockInventory.ts";
+import { checkDisplay, displayUse } from "../blockDisplay.ts";
+import { builtInFurniture, connectedBlock, patternBlockstate, patternCode, patternModels, patternShape } from "../connectedBlock.ts";
+import { checkHologramSign, isHologramSign, signLang, signOpen } from "../hologramSigns.ts";
+import { fabricBlockHooks, fabricBlockHooksSource } from "../fabricBlockHooks.ts";
 import { javaBlockModel, javaItemModel } from "../javaModels.ts";
 import { blockProperties, blockstateWithStates, propertyCode, stateCondition, stateHelper, stateRows } from "../states.ts";
-import { customModel, customModelSlot } from "../models.ts";
+import { customModel, customModelElements, customModelSlot } from "../models.ts";
+import { blockScale, CUBE_RENDERS, effectiveScale, isScaled, MODEL_MAX, MODEL_MIN, scaledBlock, scaleModelElements, type BlockScale } from "../../elements/blockScale.ts";
 import { mappedSlots } from "../../resources/modelTextures.ts";
 import { tooltipProcedureMember } from "../tooltips.ts";
 import type { ElementContext, GenEnv, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
+import { isMultiBlock } from "../../elements/multiBlock.ts";
 import { multiBlockBase, multiBlockCells, PART_PROPERTY, multiBlockClass, multiBlockFields, multiBlockMembers, multiBlockstate, partBoxes } from "../multiBlock.ts";
 
 /** MCreator step sound names that differ from the SoundType constant. */
@@ -132,6 +138,17 @@ const slotFile = (slot: string) => slot.toLowerCase().replace(/[^a-z0-9_]+/g, "_
 const SIDES = { textureTop: "top", textureLeft: "left", textureFront: "front", textureRight: "right", textureBack: "back" } as const;
 
 function element(block: Element, env: GenEnv): ElementContext {
+  // Q297: a scaled block's model, boxes, seats and cells are all the scaled ones; built-in shapes other than the full
+  // cube keep their size.
+  const scale = isScaled(effectiveScale(block)) ? effectiveScale(block) : undefined;
+  if (!scale && isScaled(blockScale(block))) procedureBuild(env).warnings.push(`block/${block.id}: the scale is only applied to plain blocks drawn as a full cube or with a project JSON or OBJ model; it is left out`);
+  block = scaledBlock(block);
+  // Q368: connected furniture.
+  const connected = connectedBlock(env, block, !isMultiBlock(block), !!scale);
+  const pattern = connected.pattern;
+  block = connected.block;
+  checkDisplay(env, block);
+  checkHologramSign(env, block);
   const n = names(env);
   const legacy = env.mc === "1.16.5";
   const base = str(block.blockBase);
@@ -148,7 +165,7 @@ function element(block: Element, env: GenEnv): ElementContext {
   // has no inventory); a missing model falls back to the cube.
   if (render === 4 && !(base === "" && javaBlockModel(env, block, `${env.modId}:textures/block/${block.id}.png`))) render = 10;
   // Energy and tanks live in the block entity as well.
-  if ((render === 4 || block.hasEnergyStorage === true || block.isFluidTank === true) && block.hasInventory !== true) {
+  if ((render === 4 || isHologramSign(block) || block.hasEnergyStorage === true || block.isFluidTank === true) && block.hasInventory !== true) {
     block = { ...block, hasInventory: true, inventorySize: 0, guiBoundTo: "", openGUIOnRightClick: false, inventoryInSlotIDs: [], inventoryOutSlotIDs: [] };
   }
   const javaItem = render === 4 && !str(block.itemTexture) ? javaItemModel(env, block.id, str(block.customModelName), `${env.modId}:textures/block/${block.id}.png`) : undefined;
@@ -200,7 +217,10 @@ function element(block: Element, env: GenEnv): ElementContext {
   else if (block.soundOnStep !== "STONE") props.push(`.sound(${n.blk}.SoundType.${SOUNDS[str(block.soundOnStep)] ?? str(block.soundOnStep)})`);
   if (block.unbreakable === true) props.push(".strength(-1F, 3600000F)");
   else props.push(`.strength(${jfloat(block.hardness)}, ${jfloat(block.resistance)})`);
-  if (Number(block.luminance) !== 0) props.push(`.lightLevel(s -> ${block.luminance})`);
+  // A light procedure (Q301) gives each block state its light level; it only sees the state.
+  const light = procedureCallById(env, block.luminanceProcedure, { blockstate: "s" }, `block/${id}: luminanceProcedure`, "number");
+  if (light) props.push(`.lightLevel(s -> (int) Math.max(0, Math.min(15, ${light})))`);
+  else if (Number(block.luminance) !== 0) props.push(`.lightLevel(s -> ${block.luminance})`);
   if (block.requiresCorrectTool === true) props.push(".requiresCorrectToolForDrops()");
   const sign = base === "Sign" || base === "HangingSign";
   // Signs never collide, like vanilla signs.
@@ -209,11 +229,13 @@ function element(block: Element, env: GenEnv): ElementContext {
   if (Number(block.speedFactor) !== 1) props.push(`.speedFactor(${jfloat(block.speedFactor)})`);
   if (Number(block.jumpFactor) !== 1) props.push(`.jumpFactor(${jfloat(block.jumpFactor)})`);
   // Vanilla doors, trapdoors and pots let light and the view through.
-  // Custom models are rarely full cubes, so they never hide their neighbours' faces.
-  const customShape = base === "" && [2, 3, 4].includes(render);
+  // Custom models are rarely full cubes, so they never hide their neighbours' faces; neither does a scaled cube.
+  const furniture = builtInFurniture(pattern, render);
+  const customShape = base === "" && (furniture || [2, 3, 4].includes(render) || !!scale);
   if ((block.hasTransparency === true || customShape || ["Leaves", "Door", "TrapDoor", "FlowerPot"].includes(base)) && block.isNotColidable !== true) props.push(".noOcclusion()");
   if (block.emissiveRendering === true) props.push(env.mc === "26.3" ? ".emissiveRendering(s -> true)" : ".emissiveRendering((s, w, p) -> true)");
-  if (block.hasPostProcess === true && env.mc !== "26.3") props.push(".hasPostProcess((s, w, p) -> true)");
+  // 26.x marks the position to post-process (vanilla's postProcessSelf); before, a predicate.
+  if (block.hasPostProcess === true) props.push(env.mc === "26.3" ? ".postProcess((s, w, p) -> p)" : ".hasPostProcess((s, w, p) -> true)");
   if (block.forceRedstoneConductor === true) props.push(".isRedstoneConductor((s, w, p) -> true)");
   else if (block.hasTransparency === true) props.push(".isRedstoneConductor((s, w, p) -> false)");
   if (["Fence", "Wall", "FenceGate", "PressurePlate", "Sign", "HangingSign"].includes(base) && !legacy) props.push(".forceSolidOn()");
@@ -223,6 +245,9 @@ function element(block: Element, env: GenEnv): ElementContext {
   if (legacy && destroyTool !== "Not specified") props.push(`.harvestTool(net.minecraftforge.common.ToolType.get("${destroyTool}")).harvestLevel(${harvestLevel})`);
   const plant = PLANT_BASES.includes(base) ? plantParts(env, block) : undefined;
   if (plant) props.push(...plant.props);
+  // Placement condition and bone meal of the other bases (plants have their own, Q301); vanilla saplings and double plants keep theirs.
+  const bonemeal = block.isBonemealable === true && !plant ? bonemealParts(env, block, "") : undefined;
+  if (block.isBonemealable === true && (base === "Sapling" || base === "DoublePlant")) buildWarning(env, `block/${id}: ${base} blocks keep the vanilla bone meal behaviour; the bone meal procedures are not used`);
 
   // ---- Class and constructor
   const blk = n.blk;
@@ -303,6 +328,13 @@ function element(block: Element, env: GenEnv): ElementContext {
     defaults.push(".setValue(WATERLOGGED, false)");
     stateProps.push("WATERLOGGED");
   }
+  if (pattern) {
+    const code = patternCode(env, pattern);
+    fields.push(...code.fields);
+    defaults.push(...code.defaults);
+    stateProps.push(...code.stateProps);
+    members.push(...code.members);
+  }
   // Custom properties and state rows (plain blocks): extra state properties, per-state models and boxes.
   const customProps = base === "" ? blockProperties(env, block) : [];
   if (base !== "" && list(block.customProperties).length) procedureBuild(env).warnings.push(`block/${id}: custom properties are only generated for blocks without a base`);
@@ -317,7 +349,8 @@ function element(block: Element, env: GenEnv): ElementContext {
   if (rotation === 5) known.set("axis", ["x", "y", "z"]);
   if ((rotation === 1 || rotation === 3) && block.enablePitch === true) known.set("face", ["floor", "wall", "ceiling"]);
   if (waterlogged) known.set("waterlogged", ["false", "true"]);
-  const rows = base === "" ? stateRows(env, block, known) : [];
+  const rows = base === "" && !pattern ? stateRows(env, block, known) : [];
+  if (pattern && list(block.states).length) procedureBuild(env).warnings.push(`block/${id}: connected furniture has no state overrides; they are left out`);
   if (stateProps.length) {
     members.push(override(`protected void createBlockStateDefinition(${n.builder} builder)`, `super.createBlockStateDefinition(builder);\n        builder.add(${stateProps.join(", ")});`));
     const facing = rotation === 1 ? "context.getHorizontalDirection().getOpposite()"
@@ -332,7 +365,7 @@ function element(block: Element, env: GenEnv): ElementContext {
         // On the clicked face: top and bottom faces put it on the floor or ceiling.
         : pitch ? `(${yAxis} ? state.setValue(FACE, context.getClickedFace() == ${n.dir}.UP ? ${face}.FLOOR : ${face}.CEILING).setValue(FACING, context.getHorizontalDirection()) : state.setValue(FACE, ${face}.WALL).setValue(FACING, context.getClickedFace()))`
           : rotation ? `state.setValue(FACING, ${facing})` : "state";
-    members.push(override(`public ${S} getStateForPlacement(${n.place} context)`, `${S} state = super.getStateForPlacement(context);\n        return state == null ? null : ${placed}${water};`));
+    members.push(override(`public ${S} getStateForPlacement(${n.place} context)`, `${S} state = super.getStateForPlacement(context);\n        return state == null ? null : ${pattern ? `connect(${placed}${water}, context.getLevel(), context.getClickedPos())` : `${placed}${water}`};`));
     if (rotation === 5) {
       members.push(override(`${prot} ${S} rotate(${S} state, ${n.rot} rot)`, `if (rot == ${n.rot}.CLOCKWISE_90 || rot == ${n.rot}.COUNTERCLOCKWISE_90) {
             if (state.getValue(AXIS) == ${n.dir}.Axis.X) return state.setValue(AXIS, ${n.dir}.Axis.Z);
@@ -346,11 +379,15 @@ function element(block: Element, env: GenEnv): ElementContext {
   }
   if (waterlogged) {
     members.push(override(`${prot} ${n.fluidState} getFluidState(${S} state)`, `return state.getValue(WATERLOGGED) ? ${n.fluids}.WATER.getSource(false) : super.getFluidState(state);`));
+  }
+  if (waterlogged || pattern) {
+    const tick = (ticks: string) => (waterlogged ? `if (state.getValue(WATERLOGGED)) ${ticks}.scheduleTick(pos, ${n.fluids}.WATER, ${n.fluids}.WATER.getTickDelay(world));\n        ` : "");
+    const updated = (call: string) => (pattern ? `return connect(${call}, world, pos);` : `return ${call};`);
     members.push(legacy
       ? override(`public ${S} updateShape(${S} state, ${n.dir} facing, ${S} facingState, net.minecraft.world.IWorld world, ${n.pos} pos, ${n.pos} facingPos)`,
-        `if (state.getValue(WATERLOGGED)) world.getLiquidTicks().scheduleTick(pos, ${n.fluids}.WATER, ${n.fluids}.WATER.getTickDelay(world));\n        return super.updateShape(state, facing, facingState, world, pos, facingPos);`)
+        `${tick("world.getLiquidTicks()")}${updated("super.updateShape(state, facing, facingState, world, pos, facingPos)")}`)
       : override(`protected ${S} updateShape(${S} state, net.minecraft.world.level.LevelReader world, net.minecraft.world.level.ScheduledTickAccess ticks, ${n.pos} pos, ${n.dir} facing, ${n.pos} facingPos, ${S} facingState, net.minecraft.util.RandomSource random)`,
-        `if (state.getValue(WATERLOGGED)) ticks.scheduleTick(pos, ${n.fluids}.WATER, ${n.fluids}.WATER.getTickDelay(world));\n        return super.updateShape(state, world, ticks, pos, facing, facingPos, facingState, random);`));
+        `${tick("ticks")}${updated("super.updateShape(state, world, ticks, pos, facing, facingPos, facingState, random)")}`));
   }
 
   // Shape
@@ -391,7 +428,11 @@ ${facings("ceiling")}
   };
   // State rows with their own boxes come first, while their properties match.
   const stateShapes = rows.filter((r) => r.row.hasCustomBoundingBox === true);
-  if ((base === "" || (plant && boxes.length)) && (!full || stateShapes.length)) {
+  if (pattern && furniture && full) {
+    const shape = patternShape(env, pattern);
+    fields.push(...shape.fields);
+    members.push(override(`public ${n.shape} getShape(${S} state, ${n.getter} world, ${n.pos} pos, ${n.ctx} context)`, shape.body));
+  } else if ((base === "" || (plant && boxes.length)) && (!full || stateShapes.length)) {
     const own = stateShapes.map((r) => `if (${stateCondition(r)}) {\n            ${shapeBody(list<Box>(r.row.boundingBoxes)).replaceAll("\n", "\n    ")}\n        }\n        `).join("");
     // A multi-block's parts each have their slice of the boxes.
     const body = cells
@@ -420,7 +461,12 @@ ${facings("ceiling")}
   }
   if (block.canProvidePower === true) {
     members.push(override(`${prot} boolean isSignalSource(${S} state)`, "return true;"));
-    members.push(override(`${prot} int getSignal(${S} state, ${n.getter} world, ${n.pos} pos, ${n.dir} direction)`, `return ${block.emittedRedstonePower};`));
+    const accessor = legacy ? "net.minecraft.world.IWorld" : "net.minecraft.world.level.LevelAccessor";
+    const power = procedureCallById(env, block.emittedRedstonePowerProcedure, { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: `(${accessor}) world`, direction: "direction", blockstate: "state" },
+      `block/${id}: emittedRedstonePowerProcedure`, "number");
+    members.push(override(`${prot} int getSignal(${S} state, ${n.getter} world, ${n.pos} pos, ${n.dir} direction)`,
+      power ? `if (world instanceof ${accessor}) return (int) Math.max(0, Math.min(15, ${power}));
+        return ${block.emittedRedstonePower};` : `return ${block.emittedRedstonePower};`));
   }
   if (legacy) {
     if (block.offsetType !== "NONE") members.push(override("public net.minecraft.block.AbstractBlock.OffsetType getOffsetType()", `return net.minecraft.block.AbstractBlock.OffsetType.${str(block.offsetType)};`));
@@ -480,7 +526,8 @@ ${facings("ceiling")}
       // Fabric: the block handles the axe before the axe's own transformers.
       const hurt = env.mc === "26.3" ? "stack.hurtAndBreak(1, player, hand)" : "stack.hurtAndBreak(1, player, net.minecraft.world.entity.LivingEntity.getSlotForHand(hand))";
       members.push(override(`protected net.minecraft.world.InteractionResult useItemOn(net.minecraft.world.item.ItemStack stack, ${S} state, net.minecraft.world.level.Level world, ${n.pos} pos, net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand, net.minecraft.world.phys.BlockHitResult hit)`,
-        `if (!stack.is(net.minecraft.tags.ItemTags.AXES)) return super.useItemOn(stack, state, world, pos, player, hand, hit);
+        `${[displayUse(env, block, "player", "net.minecraft.world.InteractionResult.SUCCESS")].filter(Boolean).map((l) => `${l}
+        `).join("")}if (!stack.is(net.minecraft.tags.ItemTags.AXES)) return super.useItemOn(stack, state, world, pos, player, hand, hit);
         ${S} result = ${target}.withPropertiesOf(state);
         world.playSound(player, pos, net.minecraft.sounds.SoundEvents.AXE_STRIP${env.mc === "26.3" ? ".value()" : ""}, net.minecraft.sounds.SoundSource.BLOCKS, 1F, 1F);
         world.setBlock(pos, result, 11);
@@ -572,7 +619,15 @@ ${facings("ceiling")}
   if (javaItem) itemProps.push(...javaItem.props);
 
   // ---- Models
-  const models = blockModels(block, env, render, side, tex);
+  const models = blockModels(block, env, render, side, tex, scale);
+  if (pattern) {
+    if (furniture) models.splice(0, models.length, ...models.filter((m) => m.name !== id));
+    const flat = render === 11 || render === 110;
+    const face = (key: keyof typeof SIDES) => (flat ? tex() : side(key));
+    models.push(...patternModels(env, pattern, block, furniture,
+      { up: face("textureTop"), down: tex(), north: face("textureFront"), east: face("textureLeft"), south: face("textureBack"), west: face("textureRight"), particle: str(block.particleTexture) ? tex("particle") : tex() },
+      (name, kind) => blockModels({ ...block, customModelName: name, customModelTextures: {} } as Element, env, kind === "obj" ? 3 : 2, side, tex)[0].json));
+  }
   // A multi-block's other parts draw nothing; their particles are the block's.
   if (cells) {
     const own = (models.find((m) => m.name === id)?.json as { textures?: Record<string, string> } | undefined)?.textures;
@@ -593,10 +648,15 @@ ${facings("ceiling")}
     const rside = (key: keyof typeof SIDES) => (str(r.row[key]) ? rtex(SIDES[key]) : rtex());
     // The slot mapping belongs to the block's own model, not to a state's.
     const rowBlock = { ...block, ...r.row, id, blockBase: "", customModelTextures: {} } as Element;
-    models.push(...blockModels(rowBlock, env, rowRender, rside, rtex).map((m) => ({ name: m.name === id ? `${id}_${sfx}` : m.name.replace(id, `${id}_${sfx}`), json: m.json })));
+    models.push(...blockModels(rowBlock, env, rowRender, rside, rtex, scale).map((m) => ({ name: m.name === id ? `${id}_${sfx}` : m.name.replace(id, `${id}_${sfx}`), json: m.json })));
   }
   const blockRef = blockExpr(env, id);
   const client: Required<NonNullable<ElementContext["client"]>> = { colors: [], itemColors: [], setup: [] };
+  // Q308: Fabric hooks for the beacon colour, enchanting power and fluid overlay.
+  const hooks = fabricBlockHooks(env, block, blockRef);
+  members.push(...hooks.members);
+  tags.push(...hooks.tags);
+  client.setup.push(...hooks.clientSetup);
   if (signParts) client.setup.push(...signParts.setup);
   const layer = renderLayer(block, base, render);
   if (layer && env.mc === "1.21.5" && env.loader === "neoforge") {
@@ -605,6 +665,10 @@ ${facings("ceiling")}
     const type = `net.minecraft.client.renderer.RenderType.${{ cutout: "cutout", cutout_mipped: "cutoutMipped", translucent: "translucent" }[layer]}()`;
     client.setup.push(legacy ? `net.minecraft.client.renderer.RenderTypeLookup.setRenderLayer(${blockRef}, ${type});`
       : `net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(${blockRef}, ${type});`);
+  } else if (layer === "translucent" && env.mc === "26.3") {
+    // 26.x takes the chunk layer from the textures (cut out where they have clear pixels); translucency is forced per
+    // texture in the model (Q308).
+    for (const model of models) forceTranslucent(model.json as Record<string, unknown>);
   }
   const itemTinted = tint !== "" && block.isItemTinted === true && block.hasBlockItem === true;
   if (tint) client.colors.push(blockColorRegistration(env, tint, render === 14, blockRef));
@@ -618,18 +682,19 @@ ${facings("ceiling")}
     : undefined;
 
   return {
+    ...(isHologramSign(block) ? { lang: signLang(env) } : {}),
     ...(hasItem ? itemForm(env, id, block.creativeTabs) : { tabItems: [], vanillaTab: "" }),
     hasItem,
     hasInventory: block.hasInventory === true,
     itemConstant: derivedConstant(pascalConst(block), "Item"),
     wallConstant: derivedConstant(pascalConst(block), "Wall"),
     superClass: classes[base],
-    interfaces: interfaceList([waterlogged ? (legacy ? "net.minecraft.block.IWaterLoggable" : `${blk}.SimpleWaterloggedBlock`) : "", inventory?.interface ?? "", plant?.interface ?? ""]),
+    interfaces: interfaceList([waterlogged ? (legacy ? "net.minecraft.block.IWaterLoggable" : `${blk}.SimpleWaterloggedBlock`) : "", inventory?.interface ?? "", plant?.interface ?? "", bonemeal?.interface ?? "", ...hooks.interfaces]),
     superArgs,
     propsType: legacy ? "net.minecraft.block.AbstractBlock.Properties" : `${blk}.state.BlockBehaviour.Properties`,
     fields: fields.map((f) => `    ${f}\n`).join(""),
     defaultState: (defaults.length ? `\n        this.registerDefaultState(this.stateDefinition.any()${defaults.join("")});` : "") + ctor.map((line) => `\n        ${line}`).join(""),
-    members: [...members, ...blockProcedureMembers(env, block, inventory?.openGui ?? "")].join(""),
+    members: [...members, ...(plant ? [] : [placingCondition(env, block)]), ...(bonemeal ? [bonemeal.members] : []), ...blockProcedureMembers(env, block, signOpen(env, block) || (inventory?.openGui ?? ""), stripped !== "")].join(""),
     // A sign item places the standing or the wall sign.
     itemSuperArgs: sign ? (legacy ? `properties${itemProps.join("")}, block, ${blockExpr(env, `${id}_wall`)}`
       : `block, ${blockExpr(env, `${id}_wall`)}, ${base === "Sign" && env.mc === "26.3" ? "net.minecraft.core.Direction.DOWN, " : ""}properties${itemProps.join("")}`)
@@ -655,11 +720,12 @@ ${facings("ceiling")}
     strip,
     blockstateJson: JSON.stringify(((single: Record<string, unknown>) => (cells ? multiBlockstate(single, cells.length, `${env.modId}:block/${id}_part`) : single))((rows.length
       ? blockstateWithStates(blockstate(block, env, rotation, tex) as Record<string, unknown>, rows, known, (r) => `${env.modId}:block/${id}_state${r.index}`, block.multipartModel === true)
-      : blockstate(block, env, rotation, tex)) as Record<string, unknown>), null, 2),
+      : pattern ? patternBlockstate(pattern, blockstate(block, env, rotation, tex) as Record<string, unknown>, `${env.modId}:block/${id}`)
+        : blockstate(block, env, rotation, tex)) as Record<string, unknown>), null, 2),
     // A flat item icon: the item texture, or the block texture for cross-shaped plants and crops.
     itemModelJson: javaItem ? JSON.stringify(javaItem.modelJson, null, 2) : JSON.stringify(str(block.itemTexture) || [12, 120, 13].includes(render) || base === "Door" || base === "Sign" || base === "HangingSign"
       ? { parent: "minecraft:item/generated", textures: { layer0: str(block.itemTexture) ? `${env.modId}:item/${id}` : tex() }, ...itemDisplay(block) }
-      : { parent: itemModelParent(block, env), ...itemDisplay(block) }, null, 2),
+      : { parent: furniture ? `${env.modId}:block/${id}_inventory` : itemModelParent(block, env), ...itemDisplay(block) }, null, 2),
     itemDefinitionJson: JSON.stringify({ model: javaItem ? javaItem.definition : { type: "minecraft:model", model: `${env.modId}:item/${id}`, ...(itemTints ? { tints: itemTints } : {}) } }, null, 2),
     client,
     lootJson: lootTable(block, env, cells !== undefined),
@@ -667,7 +733,17 @@ ${facings("ceiling")}
     models,
     textures,
     tags,
+    mixins: hooks.mixins,
   };
+}
+
+/** 26.x model textures as {sprite, force_translucent}; "#slot" references follow them, the particle stays plain. */
+function forceTranslucent(model: Record<string, unknown>): void {
+  const textures = model.textures as Record<string, unknown> | undefined;
+  if (!textures) return;
+  for (const [slot, value] of Object.entries(textures)) {
+    if (typeof value === "string" && !value.startsWith("#") && slot !== "particle") textures[slot] = { sprite: value, force_translucent: true };
+  }
 }
 
 const pascalClass = (block: Element) => block.id.split("_").map((p) => p[0].toUpperCase() + p.slice(1)).join("") + "Block";
@@ -883,7 +959,7 @@ function oreGen1165(env: GenEnv, block: Element): string {
 function customSound(env: GenEnv, block: Element): string {
   const sound = (key: string) => {
     const id = idExpr(env, qualify(env, str(block[key]) || "minecraft:block.stone.break"));
-    return env.mc === "1.16.5" ? `() -> new net.minecraft.util.SoundEvent(${id})` : `net.minecraft.sounds.SoundEvent.createVariableRangeEvent(${id})`;
+    return env.mc === "1.16.5" ? `() -> net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${id})` : `net.minecraft.sounds.SoundEvent.createVariableRangeEvent(${id})`;
   };
   return env.mc === "1.16.5"
     ? `new net.minecraftforge.common.util.ForgeSoundType(1F, 1F, ${["breakSound", "stepSound", "placeSound", "hitSound", "fallSound"].map(sound).join(", ")})`
@@ -983,7 +1059,7 @@ export function tintSource(tint: string, grassBlock: boolean): string {
 }
 
 /** Block models of a block: name (file under models/block) and JSON. */
-function blockModels(block: Element, env: GenEnv, render: number, side: (k: keyof typeof SIDES) => string, tex: (s?: string) => string): { name: string; json: unknown }[] {
+function blockModels(block: Element, env: GenEnv, render: number, side: (k: keyof typeof SIDES) => string, tex: (s?: string) => string, scale?: BlockScale): { name: string; json: unknown }[] {
   const id = block.id;
   const base = str(block.blockBase);
   const all = tex();
@@ -991,7 +1067,10 @@ function blockModels(block: Element, env: GenEnv, render: number, side: (k: keyo
   const withParticle = (textures: Record<string, string>) => (particle ? { ...textures, particle } : textures);
   const top = side("textureTop");
   const front = side("textureFront");
-  const m = (name: string, parent: string, textures: Record<string, string>) => ({ name, json: { parent: `minecraft:block/${parent}`, textures: withParticle(textures) } });
+  const m = (name: string, parent: string, textures: Record<string, string>, extra: Record<string, unknown> = {}) =>
+    ({ name, json: { parent: `minecraft:block/${parent}`, textures: withParticle(textures), ...extra } });
+  // A scaled full cube (Q297) keeps its vanilla parent and textures and replaces the parent's one element.
+  const cube = (tinted: boolean, texture: (face: string) => string) => (scale && CUBE_RENDERS.includes(render) ? scaledCube(env, block, scale, tinted, texture) : {});
   switch (base) {
     case "Stairs": {
       const t = { bottom: all, top, side: front };
@@ -1050,7 +1129,7 @@ function blockModels(block: Element, env: GenEnv, render: number, side: (k: keyo
   // A project model (models/<name>.json or .obj) is the parent; the block's particle texture stays its own.
   if (render === 2 || render === 3) {
     const kind = render === 2 ? "json" : "obj";
-    const custom = customModel(env, `block/${id}`, str(block.customModelName), kind);
+    const custom = customModel(env, `block/${id}`, str(block.customModelName), kind, scale);
     const own = particle ?? (str(block.texture) ? all : undefined);
     if (custom) {
       // Mapped slots override the model's textures; a child model's textures win over its parent's on every loader.
@@ -1061,11 +1140,11 @@ function blockModels(block: Element, env: GenEnv, render: number, side: (k: keyo
         else procedureBuild(env).warnings.push(`block/${id}: model texture "${slot}" is not a material of models/${str(block.customModelName)}.obj; it is left out`);
       }
       if (own) textures.particle = own;
-      return [{ name: id, json: { parent: custom, ...(Object.keys(textures).length ? { textures } : {}) } }];
+      return [{ name: id, json: { parent: custom, ...(Object.keys(textures).length ? { textures } : {}), ...(kind === "json" && scale ? scaledElements(env, block, scale) : {}) } }];
     }
   }
-  if (render === 11) return [m(id, "cube_all", { all })];
-  if (render === 110) return [m(id, "leaves", { all })];
+  if (render === 11) return [m(id, "cube_all", { all }, cube(false, (face) => `#${face}`))];
+  if (render === 110) return [m(id, "leaves", { all }, cube(true, () => "#all"))];
   if (render === 12) return [m(id, "cross", { cross: all })];
   if (render === 120) return [m(id, "tinted_cross", { cross: all })];
   if (render === 13) return [m(id, "crop", { crop: all })];
@@ -1073,7 +1152,44 @@ function blockModels(block: Element, env: GenEnv, render: number, side: (k: keyo
   if (render === 150) return [m(id, "tinted_flower_pot_cross", { plant: all })];
   // Grass block: the left texture is the tinted side overlay.
   if (render === 14) return [m(id, "grass_block", { bottom: all, top, side: front, overlay: side("textureLeft"), particle: particle ?? all })];
-  return [m(id, "cube", { down: all, up: top, north: front, east: side("textureLeft"), south: side("textureBack"), west: side("textureRight"), particle: particle ?? front })];
+  return [m(id, "cube", { down: all, up: top, north: front, east: side("textureLeft"), south: side("textureBack"), west: side("textureRight"), particle: particle ?? front },
+    cube(false, (face) => `#${face}`))];
+}
+
+const CUBE_FACES = ["down", "up", "north", "south", "west", "east"] as const;
+
+/**
+ * The one element of a scaled full cube (Q297), as the vanilla cube / leaves model draws it: every face keeps its texture
+ * variable (and the leaves' tint index) and the whole texture (uv 0..16), so the texture shrinks or stretches with the
+ * cube instead of being cropped; a face culls against its neighbour only while it still lies on the cell's edge.
+ */
+function scaledCube(env: GenEnv, block: Element, scale: BlockScale, tinted: boolean, texture: (face: string) => string): { elements: unknown[] } {
+  const faces = Object.fromEntries(CUBE_FACES.map((face) => [face, { uv: [0, 0, 16, 16], texture: texture(face), ...(tinted ? { tintindex: 0 } : {}), cullface: face }]));
+  const scaled = scaleModelElements([{ from: [0, 0, 0], to: [16, 16, 16], faces }], scale);
+  const el = scaled.elements[0] as { from: number[]; to: number[]; faces: Record<string, Record<string, unknown>> };
+  const [mx, my, mz] = el.from, [Mx, My, Mz] = el.to;
+  const edge: Record<string, boolean> = { down: my === 0, up: My === 16, north: mz === 0, south: Mz === 16, west: mx === 0, east: Mx === 16 };
+  for (const face of CUBE_FACES) if (!edge[face]) delete el.faces[face].cullface;
+  if (scaled.outside) procedureBuild(env).warnings.push(`block/${block.id}: the scaled cube reaches past ${MODEL_MIN}..${MODEL_MAX} pixels, which the game refuses (the block shows the missing model); use a smaller scale`);
+  return { elements: [el] };
+}
+
+/**
+ * A scaled block's own copy of its JSON model's elements (Q297): a child model's elements replace its parent's on every
+ * loader, so the shared project model stays as it is.
+ */
+function scaledElements(env: GenEnv, block: Element, scale: BlockScale): { elements?: unknown[] } {
+  const warn = (text: string) => procedureBuild(env).warnings.push(`block/${block.id}: ${text}`);
+  const name = str(block.customModelName);
+  const elements = customModelElements(env, name);
+  if (!elements) {
+    warn(`models/${name}.json has no elements of its own to scale; the model keeps its size`);
+    return {};
+  }
+  const scaled = scaleModelElements(elements, scale);
+  if (scaled.skewed.length) warn(`the scale differs across the turn of ${scaled.skewed.join(", ")}; turned elements keep their angle, so they are drawn sheared`);
+  if (scaled.outside) warn("the scaled model reaches past -16..32 pixels, which the game refuses (the block shows the missing model); use a smaller scale");
+  return { elements: scaled.elements };
 }
 
 /** The block item model's `display` transforms (JSON text of the item display field), when it holds an object. */
@@ -1243,9 +1359,12 @@ export default {
     const sources = [...(runtime.sources ?? [])];
     if (blocks.some((b) => b.growablePlant === true)) sources.push(growablePlantBase(env));
     if (blocks.some((b) => b.multiBlock === true)) sources.push(multiBlockBase(env));
+    sources.push(...fabricBlockHooksSource(env, blocks));
     return { ...runtime, sources };
   },
-  global: (blocks: ElementContext[]): Context => ({
+  global: (blocks: ElementContext[], env: GenEnv): Context => ({
+    // Fabric energy blocks use Team Reborn Energy, bundled into the mod jar (Q308).
+    fabricEnergy: env.loader === "fabric" && blocks.some((b) => b.hasInventory === true && b.hasEnergyStorage === true),
     blockModels: blocks.flatMap((b) => (b.models as { name: string; json: unknown }[]).map((m) => ({ id: m.name, json: JSON.stringify(m.json, null, 2) }))),
   }),
   files: (blocks: ElementContext[]): ResourceFile[] => {
@@ -1268,8 +1387,21 @@ export default {
  * Overrides running the block's procedures. An update tick procedure runs on random ticks or on a schedule:
  * the block schedules its first tick when placed and the next one after each tick.
  */
-function blockProcedureMembers(env: GenEnv, block: Element, openGui: string): string[] {
+function blockProcedureMembers(env: GenEnv, block: Element, openGui: string, strips: boolean): string[] {
   const legacy = env.mc === "1.16.5";
+  const display: string[] = [];
+  if (legacy) {
+    // One method handles every click here, so the display slots come before the GUI and the procedure.
+    const use = displayUse(env, block, "entity", "net.minecraft.util.ActionResultType.SUCCESS");
+    if (use && !openGui && !str(block.onRightClicked)) {
+      display.push(override("public net.minecraft.util.ActionResultType use(net.minecraft.block.BlockState blockstate, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.entity.player.PlayerEntity entity, net.minecraft.util.Hand hand, net.minecraft.util.math.BlockRayTraceResult hit)",
+        `if (hand == net.minecraft.util.Hand.MAIN_HAND) {\n            ${use}\n        }\n        return super.use(blockstate, world, pos, entity, hand, hit);`));
+    } else if (use) openGui = `${use}\n        ${openGui}`;
+  } else if (!(strips && env.loader === "fabric")) {
+    const use = displayUse(env, block, "player", "net.minecraft.world.InteractionResult.SUCCESS");
+    if (use) display.push(override("protected net.minecraft.world.InteractionResult useItemOn(net.minecraft.world.item.ItemStack stack, net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand, net.minecraft.world.phys.BlockHitResult hit)",
+      `${use}\n        return super.useItemOn(stack, state, world, pos, player, hand, hit);`));
+  }
   const random = block.tickRandomly === true;
   const rate = Number(block.tickRate) || 0;
   const ticks = typeof block.onTickUpdate === "string" && block.onTickUpdate !== "";
@@ -1280,6 +1412,7 @@ function blockProcedureMembers(env: GenEnv, block: Element, openGui: string): st
     ...(openGui ? { onRightClicked: openGui } : {}),
   });
   if (openGui && !handled.has("onRightClicked")) members.push(openGuiOverride(env, openGui));
+  members.push(...display);
   const S = legacy ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
   // Random ticks without an update procedure (a plant that always ticks).
   if (!handled.has("onTickUpdate")) {

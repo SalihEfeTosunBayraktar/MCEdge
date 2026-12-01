@@ -4,7 +4,7 @@ import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.t
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { t } from "../strings.ts";
 import { procedureWarnings, projectChoices } from "./checks.ts";
-import { ProcedureWorkspace, type WorkspaceApi } from "./ProcedureWorkspace.tsx";
+import { ProcedureWorkspace, type WorkspaceApi } from "./LazyWorkspace.tsx";
 
 /**
  * Block program inside another element's form (advancement trigger, command arguments, AI goals, ...): a

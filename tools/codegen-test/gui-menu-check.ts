@@ -20,7 +20,8 @@ for (const engine of ["forge-1.16.5", "neoforge-1.21.5", "neoforge-26.3", "fabri
   const menu = readFileSync(join(out, "world/inventory/RubyGuiMenu.java"), "utf8");
   const tick = menu.slice(menu.indexOf("public void broadcastChanges()"));
   assert.ok(menu.includes("private boolean ticking;"), `${engine}: tick guard field`);
-  assert.ok(/super\.broadcastChanges\(\);\s*if \(this\.world\.isClientSide\(\) \|\| this\.ticking\) return;\s*this\.ticking = true;\s*try \{\s*\S*GuiTickWrite\S*\(/.test(tick), `${engine}: tick runs once, behind the guard`);
+  // ruby_gui is also a mob's inventory: the menu's position follows the mob before the tick procedure (Q371).
+  assert.ok(/super\.broadcastChanges\(\);\s*if \(this\.world\.isClientSide\(\) \|\| this\.ticking\) return;\s*this\.ticking = true;\s*try \{\s*(?:if \(this\.container instanceof [\w.]+\.EntityContainer\) \{[^}]*this\.z = at\.getZ\(\);\s*\}\s*)?\S*GuiTickWrite\S*\(/.test(tick), `${engine}: tick runs once, behind the guard`);
   assert.ok(/\} finally \{\s*this\.ticking = false;\s*\}/.test(tick), `${engine}: guard reset in finally`);
   const program = readFileSync(join(out, "procedures/GuiTickWriteProcedure.java"), "utf8");
   assert.ok(program.includes("setGuiSlotItem("), `${engine}: the tick procedure writes a GUI slot (the recursion case)`);

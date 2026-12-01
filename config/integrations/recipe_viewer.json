@@ -81,7 +81,7 @@
           "type": "boolean",
           "label": "Recipe category",
           "default": false,
-          "help": "Shows this block as a machine in JEI / REI: a category with its recipes, the block as the catalyst."
+          "help": "Shows this block as a machine in JEI / REI: a category with its recipes, the block as the catalyst. A block with a GUI shows its recipes in that GUI: its slots (outputs: the output slots; inputs: the hopper input slots, else the others) and its percent state images as progress over the recipe time."
         },
         {
           "key": "rvTitle",
@@ -174,7 +174,7 @@
               "label": "Time (ticks)",
               "default": 0,
               "min": 0,
-              "help": "0: not shown."
+              "help": "0: not shown; a GUI's progress then runs over 200 ticks."
             },
             {
               "key": "energy",

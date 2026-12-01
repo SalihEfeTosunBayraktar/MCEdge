@@ -3,14 +3,14 @@
 // chosen" trigger, find_references sees a procedure and a menu opening a menu, and the generator writes the new menu
 // into radial_menus.json. usage: node tools/codegen-test/radial-mcp-check.ts
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { makeTempDir } from "../test-temp.ts";
 
 const root = join(import.meta.dirname, "../..");
-const base = mkdtempSync(join(tmpdir(), "mcedge-radial-mcp-"));
+const base = makeTempDir("mcedge-radial-mcp-");
 const dir = join(base, "p");
 cpSync(join(import.meta.dirname, "project"), dir, { recursive: true, filter: (from) => !from.includes(`${join("project", "out")}`) });
 const client = new Client({ name: "mcedge-radial-test", version: "1.0.0" });

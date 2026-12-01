@@ -5,6 +5,7 @@ import { t, type StringKey } from "../strings.ts";
 import { Icon } from "./Icon.tsx";
 import { StarterParams, starterProblem } from "./StarterGallery.tsx";
 import { FormGroup, FormRow, useDialogFocus } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
 
 /** "Ruby Tools" -> "ruby_tools" (src/ir/createProject.ts suggestModId; kept here so the renderer needs no Node code). */
 const modIdFor = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "mod_$1").slice(0, 64);
@@ -42,7 +43,7 @@ export function NewProjectDialog({ engines, starter, onCreated, onClose }: { eng
       onCreated(await api.createProject({ parent: parent.trim(), name: name.trim(), modId: id, package: packageName, engines: selected, template, ...(starter ? { starter: { id: starter.id, params: starterParams } } : {}), ...(author.trim() ? { author: author.trim() } : {}) }));
     } catch (e) {
       // Electron wraps the main process error: keep its own message.
-      setError(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setError(reason(e));
       // The Create button was disabled while busy and lost the focus: keep it in the dialog so Escape still closes it.
       setTimeout(() => box.current?.querySelector<HTMLInputElement>('input[name="parent"]')?.focus());
     } finally {

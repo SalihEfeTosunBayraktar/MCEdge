@@ -1,11 +1,11 @@
 // KUYRUK #66: runGradle's recovery when Gradle's daemon is lost, with a fake gradle.bat (no Gradle, no game, Windows).
 // usage: node tools/codegen-test/gradle-daemon-check.ts
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { runGradle } from "../../src/build/gradle.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "mcedge-daemon-check-"));
+const dir = makeTempDir("mcedge-daemon-check-");
 const launcher = join(dir, "gradle.bat");
 const LOST = "echo FAILURE: Build failed with an exception.& echo Could not dispatch a message to the daemon.";
 writeFileSync(launcher, [

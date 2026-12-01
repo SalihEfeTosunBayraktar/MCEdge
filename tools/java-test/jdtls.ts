@@ -6,18 +6,18 @@
  *   node tools/java-test/jdtls.ts
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { findToolchain, toolchainsDir } from "../../src/engines/toolchains.ts";
 import { JavaServer, JDTLS_VERSION, type JavaStatus, type LspDiagnostic } from "../../src/java/jdtls.ts";
 import { copyProject } from "../ui-test/cdp.ts";
 import { assert } from "../mcp-test/client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting jdtls");
 
 const project = copyProject("C:/MyProjects/AI-Assisted/ETREconomy-Legacy", "ETREconomy-Legacy");
-const dataDir = mkdtempSync(join(tmpdir(), "mcedge-jdtls-"));
+const dataDir = makeTempDir("mcedge-jdtls-");
 const FILE = "src/main/java/etreco/EtrecoMod.java";
 const hadJdtls = !!findToolchain("jdtls", JDTLS_VERSION);
 const statuses: JavaStatus[] = [];

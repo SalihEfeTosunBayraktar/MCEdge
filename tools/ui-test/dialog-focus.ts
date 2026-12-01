@@ -55,7 +55,7 @@ await run(async (app) => {
     await home(app);
     const name = await app.eval<string>(`(() => { const t = document.querySelectorAll(".tile:not(.foldertile)")[${i}]; t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return t.querySelector(".tname").textContent; })()`);
     await app.waitFor(`document.querySelector(".edhead")`, 15000);
-    const m = await app.eval<{ menu: boolean; buttons: string[] }>(`({ menu: !!document.querySelector(".view .elementmenu"),
+    const m = await app.eval<{ menu: boolean; buttons: string[] }>(`({ menu: !!document.querySelector(".view .elementmenu, .ctxbar .elementmenu"),
       buttons: [...document.querySelectorAll(".view .actions .abtn")].map((b) => b.textContent).filter((l) => /^(Duplicate|Delete)$/.test(l)) })`);
     if (!m.menu || m.buttons.length) loose.push(`${name}${m.buttons.length ? ` (${m.buttons.join(", ")})` : " (no Element menu)"}`);
     if (name === "Ruby Apple") await shot(app, "editor-item");
@@ -87,15 +87,15 @@ await run(async (app) => {
   await dialog(app, "New texture", async () => {
     await app.click(".rtab", "Resources");
     await app.eval(`document.querySelector(".view [role=tab]").click()`);
-    await app.click(".view .actions .abtn.primary");
+    await app.click(".ctxlead .abtn.primary");
   });
   await dialog(app, "New key", async () => {
     await app.click(".rtab", "Localization");
-    await app.click(".view .actions .abtn.primary");
+    await app.click(".ctxlead .abtn.primary");
   });
   await dialog(app, "Change id and package", async () => {
     await app.click(".rtab", "Workspace settings");
-    await app.click(".view .actions .abtn.primary");
+    await app.click(".ctxlead .abtn.primary");
   });
   await dialog(app, "Preferences", async () => {
     await app.eval(`document.querySelectorAll(".menubar .menus .menu")[5].click()`);

@@ -87,12 +87,16 @@ ${profs.map((p) => `    static {
     }`;
       init = `${pkg}.init.${cls}.register(modBus);`;
     } else {
-      const helper = env.mc === "26.3" ? "net.fabricmc.fabric.api.object.builder.v1.world.poi.PoiHelper" : "net.fabricmc.fabric.api.object.builder.v1.world.poi.PointOfInterestHelper";
+      // 26.3 PoiHelper is marked for removal; PoiTypes.register is made accessible by fabric-transitive-access-wideners.
+      const helper = "net.fabricmc.fabric.api.object.builder.v1.world.poi.PointOfInterestHelper";
+      const registerPoi = (p: ElementContext) => env.mc === "26.3"
+        ? `net.minecraft.world.entity.ai.village.poi.PoiTypes.register(net.minecraft.core.registries.BuiltInRegistries.POINT_OF_INTEREST_TYPE, ${derivedConstant(String(p.constant), "Poi")}, ${states(p, BS, forState)}, 1, 1);`
+        : `${helper}.register(${derivedConstant(String(p.constant), "Poi")}.location(), 1, 1, ${states(p, BS, forState)});`;
       body = `${keys}
 ${profs.map((p) => `    public static ${VP} ${p.constant};`).join("\n")}
 
     public static void register() {
-${profs.map((p) => `        ${helper}.register(${derivedConstant(String(p.constant), "Poi")}.${env.mc === "26.3" ? "identifier" : "location"}(), 1, 1, ${states(p, BS, forState)});
+${profs.map((p) => `        ${registerPoi(p)}
         ${p.constant} = net.minecraft.core.Registry.register(net.minecraft.core.registries.BuiltInRegistries.VILLAGER_PROFESSION, ${derivedConstant(String(p.constant), "Key")}, ${profession(p)});`).join("\n")}
     }`;
       init = `${pkg}.init.${cls}.register();`;

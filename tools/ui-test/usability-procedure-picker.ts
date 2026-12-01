@@ -24,7 +24,7 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "Ruby Gem", { double: true });
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby Gem"`);
-  await app.click(".pagetabs .ltab", "Triggers");
+  await app.click(".pageindex .pgi", "Triggers");
   assert(await app.eval<boolean>(`!${row}.querySelector("select") && !!${row}.querySelector(".procpicker")`), "the field is a picker, not a select");
   assert(await app.eval<boolean>(`!!${row}.querySelector(".procopen") && !!${row}.querySelector(".procnew")`), "Open and New are still there");
 

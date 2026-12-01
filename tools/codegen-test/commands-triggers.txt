@@ -1,0 +1,24 @@
+forceload add 0 0
+@wait 3
+gamerule randomTickSpeed 3000
+setblock 0 99 0 minecraft:farmland
+setblock 0 100 0 minecraft:wheat
+summon minecraft:cow 3 100 3 {NoAI:1b,Tags:["probe"]}
+summon minecraft:armor_stand 5 100 5 {Tags:["stand"]}
+summon minecraft:item 10 100 10 {Item:{id:"minecraft:stone",count:1},Age:5990}
+@wait 2
+item replace entity @e[tag=stand,limit=1] armor.head with minecraft:iron_helmet
+damage @e[tag=probe,limit=1] 1 minecraft:player_attack by @e[tag=stand,limit=1]
+@wait 1
+effect give @e[tag=probe,limit=1] minecraft:instant_health 1 0
+summon minecraft:lightning_bolt 3 100 3
+summon minecraft:tnt 8 100 8 {fuse:1}
+summon minecraft:cow 0 130 0
+@wait 6
+summon minecraft:cow 20 100 20 {NoAI:1b,Tags:["trav"]}
+@wait 1
+execute as @e[tag=trav,limit=1] in minecraft:the_nether run tp @s 0 100 0
+@wait 4
+stop
+@wait 20
+@kill

@@ -26,6 +26,11 @@ const waitSaved = async (app: App) => {
 };
 const dialogField = (app: App, label: string, value: string) => app.setField(label, value, ".dialog");
 const CTRL = 2;
+/** Make grid is in the right-click menu of a selected widget (the tool rail it used to be on is gone, Q352 phase 5). */
+const makeGrid = async (app: App) => {
+  await app.click(".gwidget.sel", undefined, { button: "right" });
+  await app.click(".menulist.ctx button", "Make grid");
+};
 
 await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile")`);
@@ -34,7 +39,7 @@ await run(async (app) => {
 
   // 3 x 9 slots from slot #4: ids 4, 5, 7, 8, ... (6 is taken), 18 px apart.
   await app.click(".guilist .lrow", "#4");
-  await app.click(".abtn[aria-label='Make grid']");
+  await makeGrid(app);
   await app.waitFor(`document.querySelector(".dialog")`);
   const steps = await app.eval<string[]>(`[...document.querySelectorAll(".dialog input")].map((e) => e.value)`);
   assert(steps.join() === "3,3,18,18", `defaults: 3 x 3, step = slot size: ${steps}`);
@@ -54,7 +59,7 @@ await run(async (app) => {
 
   // 2 x 2 images: step defaults to 16 x 16, texture kept, a second group.
   await app.click(".guilist .lrow", "ruby_apple");
-  await app.click(".abtn[aria-label='Make grid']");
+  await makeGrid(app);
   await app.waitFor(`document.querySelector(".dialog")`);
   await dialogField(app, "Rows", "2");
   await dialogField(app, "Columns", "2");
@@ -66,7 +71,7 @@ await run(async (app) => {
   assert(images.length === 4 && images.every((w) => w.image === "textures/ruby_apple.png" && w.group === "Grid 2"), `4 images, same texture, Grid 2: ${JSON.stringify(images)}`);
   assert(images.some((w) => w.x === 30 && w.y === 136), "step X 20, step Y 16");
   // Invalid: one cell.
-  await app.click(".abtn[aria-label='Make grid']");
+  await makeGrid(app);
   await dialogField(app, "Rows", "1");
   await dialogField(app, "Columns", "1");
   assert(await app.eval<boolean>(`document.querySelector(".dialog .abtn.primary").disabled`), "1 x 1 cannot be made");

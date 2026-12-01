@@ -1,14 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ProjectSnapshot } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { Icon } from "../components/Icon.tsx";
-import { ActionButton, AlertDialog, FormRow, PanelEmpty, Separator, ShortcutsButton } from "../components/ui.tsx";
-import { EditorShell, RailButton, RailSeparator, StatusItems, useFitOnResize, ZoomGroup, type DockSection } from "../dock/Dock.tsx";
+import { ActionButton, AlertDialog, FormRow, Separator, ShortcutsButton } from "../components/ui.tsx";
+import { CardSections, EditorShell, RailButton, RailSeparator, useFitOnResize, ZoomBadge, ZoomGroup, type DockSection } from "../dock/Dock.tsx";
 import { invalidateTexture } from "../hooks/useTexture.ts";
+import { onFlush } from "../leaving.ts";
 import { beginSave } from "../saveStatus.ts";
-import { t, type StringKey } from "../strings.ts";
-import { dropDraft, persistDraft, putDraft, takeDraft } from "./drafts.ts";
+import { LANGUAGES, t, type StringKey } from "../strings.ts";
+import { dropDraft, persistDraft, putDraft, registerSaver, takeDraft } from "./drafts.ts";
 import { TexturePreview } from "./TexturePreview.tsx";
+import { PaintModel } from "../models/Lazy3d.tsx";
 import { SaveAsDialog } from "./NewTextureDialog.tsx";
 import { flip, mirror, shape, type Point, type ShapeKind } from "../../../../src/textures/shapes.ts";
 import { blend, joinFrames, mcmetaText, NEW_ANIMATION, parseMcmeta, scheduleOf, splitFrames, type Animation } from "./animation.ts";
@@ -16,6 +19,8 @@ import { frameAt, PLAYBACK_MODES, type PlaybackMode } from "../../../../src/reso
 import { blank, clone, decodePng, encodePng, floodFill, fromHex, getPixel, line, resize, setPixel, toHex, type Pixels, type Rgba } from "./pixels.ts";
 import { useCtrlWheel } from "../hooks/useCtrlWheel.ts";
 import { ANCHORS, clearRegion, clip, copyRegion, desaturate, pasteRegion, resizeCanvas, shiftHue, trimBox, type Anchor, type Rect } from "../../../../src/textures/edit.ts";
+import { reason } from "../ipcError.ts";
+import { groupFaces, scaleFace, type FaceName, type UvMap } from "../../../../src/textures/uvFaces.ts";
 
 type Tool = "select" | "pencil" | "eraser" | "fill" | "picker" | ShapeKind;
 /** Copied pixels, kept while the app runs, so a piece of one texture can be pasted into another. */
@@ -23,6 +28,16 @@ let clipboard: Pixels | undefined;
 const asPixels = (image: { width: number; height: number; data: Uint8ClampedArray | Uint8Array }): Pixels => ({ width: image.width, height: image.height, data: new Uint8ClampedArray(image.data) });
 const SHAPES: ShapeKind[] = ["line", "rect", "ellipse", "polygon"];
 const isShape = (tool: Tool): tool is ShapeKind => (SHAPES as string[]).includes(tool);
+
+/** Q348: "right_leg", "rightLeg" or "Right Leg" in the UI language when the editor knows the name, else as the model spells it. */
+const partName = (name: string) => {
+  const [, base, n = ""] = /^(.*?)( \d+)?$/.exec(name)!;
+  const key = `uv.part.${base.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+  return (key in LANGUAGES.en.strings ? t(key as StringKey) : base) + n;
+};
+/** "Head · Top"; faces that share one rectangle (a cube_all block) are one label, "Block · All faces". */
+const faceLabel = (part: string, faces: FaceName[]) =>
+  t("uv.label", { part: partName(part), face: faces.length >= 6 ? t("uv.face.every") : faces.map((f) => t(`uv.face.${f}` as StringKey)).join(", ") });
 
 const ZOOMS = [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64];
 const SIZES = [16, 32, 64, 128];
@@ -61,6 +76,12 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
   /** The zoom follows the canvas area (a collapsed inspector, a bigger window) until the user zooms by hand; Fit goes back. */
   const [fitted, setFitted] = useState(true);
   const [grid, setGrid] = useState(true);
+  /** Q348: the reference layer of the bound model's face rectangles; an overlay, never part of the pixels or the PNG. */
+  const [uv, setUv] = useState(false);
+  /** Every model that draws this texture; `uvPick` is the one shown (the first by default). */
+  const [uvMaps, setUvMaps] = useState<UvMap[]>([]);
+  const [uvPick, setUvPick] = useState(0);
+  const uvMap = uvMaps[uvPick] ?? uvMaps[0];
   const [hover, setHover] = useState<[number, number]>();
   /** The pixel cursor is driven by the keyboard (arrow keys); the screen reader hears where it is and what is there. */
   const keyboardCursor = useRef(false);
@@ -110,6 +131,13 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const preview = useRef<HTMLCanvasElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  /** The context bar's tail slot, where Save, undo, redo and the clipboard sit (Q352 phase 6). */
+  const [tail, setTail] = useState<HTMLElement>();
+  // The bar is mounted by the app after the editor opens, so the slot is looked up again until it is there.
+  useLayoutEffect(() => {
+    const slot = document.querySelector<HTMLElement>(".ctxbar [data-slot=tail]") ?? undefined;
+    if (slot !== tail) setTail(slot);
+  });
   const stroke = useRef<{ before: Pixels; changed: boolean; last: [number, number]; colour: Rgba } | undefined>(undefined);
 
   // ---- saving: only on Save or Save as, never on its own ----
@@ -205,19 +233,30 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // While strokes are unsaved a copy goes to the user data folder now and then, so closing the app does not lose them.
+  // While strokes are unsaved a copy goes to the user data folder now and then, and when the window closes (Q333), so
+  // closing the app does not lose them.
+  const keepDraft = async () => {
+    if (!(dirtyRef.current || stroke.current?.changed) || !pixels.current) return;
+    const frames = allFrames();
+    await persistDraft(live.current.snapshot.dir, fileRef.current, {
+      pixels: animRef.current ? joinFrames(frames) : frames[0], isNew: isNew.current, animation: animRef.current, framesOnDisk: onDisk.current,
+    });
+  };
+  const keepDraftRef = useRef(keepDraft);
+  keepDraftRef.current = keepDraft;
+  useEffect(() => onFlush(() => keepDraftRef.current()), []);
   useEffect(() => {
     if (!dirty) return;
-    const timer = setInterval(() => {
-      if (!dirtyRef.current || !pixels.current) return;
-      const frames = allFrames();
-      persistDraft(live.current.snapshot.dir, fileRef.current, {
-        pixels: animRef.current ? joinFrames(frames) : frames[0], isNew: isNew.current, animation: animRef.current, framesOnDisk: onDisk.current,
-      });
-    }, 1500);
+    const timer = setInterval(() => void keepDraftRef.current(), 1500);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirty]);
+  // Save and close from the left menu (Q358) saves through the editor itself.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => registerSaver(live.current.snapshot.dir, path, {
+    dirty: () => dirtyRef.current || !!stroke.current?.changed,
+    save: async () => (await saveRef.current(), !dirtyRef.current),
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => (dirtyRef.current ? setDialog("close") : onClose());
   const closeAnyway = () => (setDirty(false), dropDraft(live.current.snapshot.dir, fileRef.current), onClose());
 
@@ -249,7 +288,7 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
         if (!alive) return;
         onDisk.current = { frames: doc.animation ? splitFrames(doc.image).length : 1, mcmeta: doc.hasMcmeta };
         show(doc);
-      }, (e) => alive && setError(String(e)));
+      }, (e) => alive && setError(reason(e)));
     }
     return () => void (alive = false);
     // The file is read once per editor; later changes come from this editor.
@@ -263,6 +302,12 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
   useEffect(() => {
     if (p) (setCanvasW(p.width), setCanvasH(p.height));
   }, [p?.width, p?.height]);
+  useEffect(() => {
+    let live = true;
+    void api.textureUvMaps(snapshot.dir, file).then((m) => live && setUvMaps(m), () => live && setUvMaps([]));
+    return () => { live = false; };
+  }, [snapshot.rev, file]);
+
   /** Draws an image on the main canvas at the zoom, with the grid; the editing marks only while editing. */
   const drawCanvas = (img: Pixels, editing: boolean) => {
     const c = canvas.current;
@@ -671,7 +716,8 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
   const zoomBy = (step: number) => (setFitted(false), setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + step))] ?? z));
   useFitOnResize(area, fitted, (box) => {
     const img = pixels.current;
-    if (img) setZoom(ZOOMS.filter((z) => z <= Math.min((box.w - 48) / img.width, (box.h - 48) / img.height)).at(-1) ?? 1);
+    // The palette (left) and the card (right) float over the well; the picture keeps clear of both (Q352 phase 6, see .paintarea padding).
+    if (img) setZoom(ZOOMS.filter((z) => z <= Math.min((box.w - 108 - 354 - 16) / img.width, (box.h - 48) / img.height)).at(-1) ?? 1);
   });
   // Ctrl + wheel, natively so the window does not zoom too (KUYRUK 179).
   useCtrlWheel(area, zoomBy);
@@ -745,7 +791,7 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
         ),
       },
       {
-        id: "paint.previewGroup", icon: "image", title: t("paint.previewGroup"), defaultOpen: true,
+        id: "paint.previewGroup", icon: "image", title: t("paint.previewGroup"), defaultOpen: false,
         body: (
           <>
             <TexturePreview pixels={p} />
@@ -753,16 +799,32 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
         ),
       },
       {
-        id: "paint.canvasGroup", icon: "grid", title: t("paint.canvasGroup"), defaultOpen: true, badge: `${p.width}×${p.height}`,
+        // Q349: paint on the bound model; a press goes through the canvas's own press, drag and release (same tools, undo and save).
+        id: "paint.model3dGroup", icon: "cube", title: t("paint.model3dGroup"), defaultOpen: false,
+        body: uvMap ? (
+          <>
+            {uvMaps.length > 1 && (
+              <select className="uvpick3d" aria-label={t("paint.model3dPick")} value={uvPick} onChange={(e) => setUvPick(Number(e.target.value))}>
+                {uvMaps.map((m, i) => <option key={i} value={i}>{m.source}</option>)}
+              </select>
+            )}
+            <PaintModel map={uvMap} pixels={p} disabled={playing || tool === "select"}
+              onPress={(cell, secondary) => pixels.current && (keyboardCursor.current = false, press(pixels.current, cell, secondary, 1))}
+              onDrag={(cell, jump) => {
+                // Another face: the stroke goes on from this pixel instead of drawing a line across the texture to it.
+                if (jump && stroke.current) stroke.current.last = cell;
+                dragTo(cell, true);
+              }}
+              onRelease={up} onHover={setHover} />
+            <p className="hint">{t(tool === "select" ? "paint.model3dSelect" : "paint.model3dHint")}</p>
+          </>
+        ) : <p className="hint nomargin">{t("paint.uvNone")}</p>,
+      },
+      {
+        id: "paint.canvasGroup", icon: "grid", title: t("paint.canvasGroup"), defaultOpen: false, badge: `${p.width}×${p.height}`,
         body: (
           <>
-            <FormRow label={t("paint.size")}>
-                  <select value={square ? p.width : ""} disabled={playing} onChange={(e) => setSize(Number(e.target.value))}>
-                    {!square && <option value="">{t("paint.customSize", { width: p.width, height: p.height })}</option>}
-                    {SIZES.map((s) => <option key={s} value={s}>{t("paint.customSize", { width: s, height: s })}</option>)}
-                  </select>
-                </FormRow>
-                <FormRow label={t("paint.canvasSize")}>
+            <FormRow label={t("paint.canvasSize")}>
                   <div className="fpair">
                     <input type="number" min={1} max={512} value={canvasW} aria-label={t("paint.canvasWidth")} onChange={(e) => setCanvasW(Math.max(1, Math.min(512, Math.round(Number(e.target.value) || 1))))} />
                     <span className="dim">×</span>
@@ -788,7 +850,7 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
         ),
       },
       {
-        id: "paint.adjustGroup", icon: "hue", title: t("paint.adjustGroup"), defaultOpen: true,
+        id: "paint.adjustGroup", icon: "hue", title: t("paint.adjustGroup"), defaultOpen: false,
         body: (
           <>
             <FormRow label={t("paint.hue")}>
@@ -806,7 +868,7 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
         ),
       },
       {
-        id: "paint.animGroup", icon: "frames", title: t("paint.animGroup"), defaultOpen: true, badge: anim ? String(allFrames().length) : undefined,
+        id: "paint.animGroup", icon: "frames", title: t("paint.animGroup"), defaultOpen: !!anim, badge: anim ? String(allFrames().length) : undefined,
         body: (
           <>
             {!anim ? (
@@ -858,90 +920,113 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
         ),
       },
   ] : [];
-  const status = (
-    <StatusItems items={[
-      hover ? <span className="pcursor">{t("paint.cursor", { x: hover[0], y: hover[1] })}</span> : null,
-      <span className="fmeta">{p ? t("paint.meta", { width: p.width, height: p.height, path: file }) : file}</span>,
-      t(`paint.${tool}` as StringKey),
-    ]} />
-  );
-  return (
-    <section className="view painter">
-      {conflict && <p className="notice codenotice">{t("paint.conflict")}</p>}
-      <EditorShell label={t("dock.editor")} bar={
-        <>
-          <ActionButton icon="back" label={t("paint.back")} onClick={close} />
-          <span className="dk-id edhead">
+  const tools = (
+    <div className="ctxtools actions" role="toolbar" aria-label={t("dock.editor")}>
+      <ActionButton hideLabel icon="back" label={t("paint.back")} onClick={close} />
+      <span className="dk-id edhead">
         <span className="slot small"><canvas ref={preview} className="pixel" style={{ width: 24, height: 24 }} /></span>
         <span className="edname">{name}{dirty && <span className="unsaved" title={t("paint.unsaved")}> *</span>}</span>
-        <span className="ttype">{t("paint.type")}</span>
         {dirty && !conflict && <span className="livechip conflict">{t(isNew.current ? "paint.notCreated" : restored ? "paint.restored" : "paint.unsaved")}</span>}
         {conflict && <span className="livechip conflict"><i className="liveled" />{t("paint.conflictChip")}</span>}
         {reloadedAt && !conflict && <span className="livechip"><i className="liveled" />{t("paint.reloaded")}</span>}
         {savedAt && !dirty && <span className="livechip">{t("paint.saved")}</span>}
-          </span>
-          <Separator />
-          <ActionButton icon="save" label={t("paint.save")} title="Ctrl+S" tone={dirty ? "primary" : undefined} disabled={!dirty || !p} onClick={() => void save()} />
-          <ActionButton hideLabel icon="saveas" label={t("paint.saveAs")} title="Ctrl+Shift+S" disabled={!p} onClick={() => setDialog("saveAs")} />
-          <Separator />
-          {conflict && (
-          <>
-            <ActionButton icon="check" label={t("paint.keepMine")} tone="primary" onClick={keepMine} />
-            <ActionButton icon="import" label={t("paint.reloadDisk")} onClick={() => void reloadFromDisk()} />
-            <Separator />
-          </>
-        )}
-          <ActionButton hideLabel icon="undo" label={t("paint.undo")} title="Ctrl+Z" disabled={playing || !undo.current.length} onClick={doUndo} />
-          <ActionButton hideLabel icon="redo" label={t("paint.redo")} title="Ctrl+Y" disabled={playing || !redo.current.length} onClick={doRedo} />
-          <Separator />
-          <ActionButton compact icon="copy" label={t("paint.copy")} title="Ctrl+C" disabled={!selection} onClick={copySelection} />
-          <ActionButton compact icon="cut" label={t("paint.cut")} title="Ctrl+X" disabled={playing || !selection} onClick={cutSelection} />
-          <ActionButton compact icon="paste" label={t("paint.paste")} title="Ctrl+V" disabled={playing || !hasClipboard || !p} onClick={paste} />
-          <ActionButton hideLabel icon="trash" label={t("paint.deleteSelected")} title="Delete" tone="danger" disabled={playing || !selection} onClick={deleteSelection} />
-          <span className="dk-grow" />
-          <ActionButton icon="grid" label={t("paint.grid")} title="G" pressed={grid} onClick={() => setGrid(!grid)} />
-          {anim && (
-          <>
-            <ActionButton icon={playing ? "stop" : "play"} label={t(playing ? "paint.stop" : "paint.play")} title={t(playing ? "paint.stopHint" : "paint.playHint")}
-              pressed={playing} onClick={togglePlay} />
-            <Separator />
-          </>
-        )}
-          <Separator />
-          <ZoomGroup zoom={zoom} canOut={zoom !== ZOOMS[0]} canIn={zoom !== ZOOMS.at(-1)} onOut={() => zoomBy(-1)} onIn={() => zoomBy(1)}
-            onFit={() => setFitted(true)} fitted={fitted} />
-          <ShortcutsButton shortcuts={[
-          ["M", t("keys.paint.select")], ["Ctrl+C / Ctrl+X / Ctrl+V", t("keys.paint.clipboard")], ["Delete", t("keys.paint.deleteSelected")],
-          ["Ctrl+A / Ctrl+D", t("keys.paint.selectAll")], ["P / B", t("keys.paint.pencil")], ["E", t("keys.paint.eraser")], ["F", t("keys.paint.fill")], ["I", t("keys.paint.picker")],
-          ["L", t("keys.paint.line")], ["R", t("keys.paint.rect")], ["O", t("keys.paint.ellipse")], ["Y", t("keys.paint.polygon")],
-          ["Shift+F", t("keys.paint.filled")], ["G", t("keys.paint.grid")], [t("keys.k.arrows") + " / Shift+" + t("keys.k.arrows"), t("keys.paint.cursor")],
-          ["Space / Shift+Space", t("keys.paint.space")], ["+ / -", t("keys.paint.zoom")], [t("keys.k.ctrlWheel"), t("keys.paint.wheel")],
-          [t("keys.k.rightClick"), t("keys.paint.erase")], ["Ctrl+S", t("keys.save")], ["Ctrl+Shift+S", t("keys.saveAs")], ["Ctrl+Z", t("keys.undo")],
-          ["Ctrl+Y / Ctrl+Shift+Z", t("keys.redo")], ["Esc", t("keys.paint.stopPlay")], ["?", t("keys.list")],
-        ]} />
-        </>
-      } railLabel={t("paint.tools")} railClass="ptools" rail={
+      </span>
+      <ActionButton icon="save" label={t("paint.save")} title="Ctrl+S" tone={dirty ? "primary" : undefined} disabled={!dirty || !p} onClick={() => void save()} />
+      <ActionButton hideLabel icon="saveas" label={t("paint.saveAs")} title="Ctrl+Shift+S" disabled={!p} onClick={() => setDialog("saveAs")} />
+      {conflict && (
         <>
-          <RailButton icon="select" label={t("paint.select")} shortcut="M" pressed={tool === "select"} disabled={playing} onClick={() => pickTool("select")} />
-          <RailButton icon="edit" label={t("paint.pencil")} shortcut="P" pressed={tool === "pencil"} disabled={playing} onClick={() => pickTool("pencil")} />
-          <RailButton icon="eraser" label={t("paint.eraser")} shortcut="E" pressed={tool === "eraser"} disabled={playing} onClick={() => pickTool("eraser")} />
-          <RailButton icon="bucket" label={t("paint.fill")} shortcut="F" pressed={tool === "fill"} disabled={playing} onClick={() => pickTool("fill")} />
-          <RailButton icon="picker" label={t("paint.picker")} shortcut="I" pressed={tool === "picker"} disabled={playing} onClick={() => pickTool("picker")} />
-          <RailSeparator />
-          <RailButton icon="line" label={t("paint.line")} shortcut="L" pressed={tool === "line"} disabled={playing} onClick={() => pickTool("line")} />
-          <RailButton icon="rect" label={t("paint.rect")} shortcut="R" pressed={tool === "rect"} disabled={playing} onClick={() => pickTool("rect")} />
-          <RailButton icon="ellipse" label={t("paint.ellipse")} shortcut="O" pressed={tool === "ellipse"} disabled={playing} onClick={() => pickTool("ellipse")} />
-          <RailButton icon="polygon" label={t("paint.polygon")} shortcut={t("paint.polygonHint")} pressed={tool === "polygon"} disabled={playing} onClick={() => pickTool("polygon")} />
-          <RailButton icon="filled" label={t("paint.filled")} shortcut="Shift+F" pressed={filled} disabled={playing} onClick={() => setFilled(!filled)} />
-          <RailSeparator />
-          <RailButton icon="mirrorx" label={t("paint.mirrorX")} shortcut={t("paint.mirrorXHint")} pressed={mirrorX} disabled={playing} onClick={() => setMirrorX(!mirrorX)} />
-          <RailButton icon="mirrory" label={t("paint.mirrorY")} shortcut={t("paint.mirrorYHint")} pressed={mirrorY} disabled={playing} onClick={() => setMirrorY(!mirrorY)} />
-          <RailSeparator />
-          <RailButton icon="fliph" label={t("paint.flipH")} disabled={playing || !p} onClick={() => flipImage("horizontal")} />
-          <RailButton icon="flipv" label={t("paint.flipV")} disabled={playing || !p} onClick={() => flipImage("vertical")} />
+          <Separator />
+          <ActionButton icon="check" label={t("paint.keepMine")} tone="primary" onClick={keepMine} />
+          <ActionButton icon="import" label={t("paint.reloadDisk")} onClick={() => void reloadFromDisk()} />
         </>
-      } sections={sections} inspectorLabel={t("dock.inspector")} bodyClass="form paintform" status={status}
-        inspectorEmpty={!p ? <PanelEmpty text={t("paint.loading")} /> : undefined}>
+      )}
+      <Separator />
+      <ActionButton hideLabel icon="undo" label={t("paint.undo")} title="Ctrl+Z" disabled={playing || !undo.current.length} onClick={doUndo} />
+      <ActionButton hideLabel icon="redo" label={t("paint.redo")} title="Ctrl+Y" disabled={playing || !redo.current.length} onClick={doRedo} />
+      <Separator />
+      <ActionButton compact icon="copy" label={t("paint.copy")} title="Ctrl+C" disabled={!selection} onClick={copySelection} />
+      <ActionButton compact icon="cut" label={t("paint.cut")} title="Ctrl+X" disabled={playing || !selection} onClick={cutSelection} />
+      <ActionButton compact icon="paste" label={t("paint.paste")} title="Ctrl+V" disabled={playing || !hasClipboard || !p} onClick={paste} />
+      <ActionButton hideLabel icon="trash" label={t("paint.deleteSelected")} title="Delete" tone="danger" disabled={playing || !selection} onClick={deleteSelection} />
+      {anim && (
+        <>
+          <Separator />
+          <ActionButton icon={playing ? "stop" : "play"} label={t(playing ? "paint.stop" : "paint.play")} title={t(playing ? "paint.stopHint" : "paint.playHint")}
+            pressed={playing} onClick={togglePlay} />
+        </>
+      )}
+      <span className="ctxkeys"><ShortcutsButton shortcuts={[
+        ["M", t("keys.paint.select")], ["Ctrl+C / Ctrl+X / Ctrl+V", t("keys.paint.clipboard")], ["Delete", t("keys.paint.deleteSelected")],
+        ["Ctrl+A / Ctrl+D", t("keys.paint.selectAll")], ["P / B", t("keys.paint.pencil")], ["E", t("keys.paint.eraser")], ["F", t("keys.paint.fill")], ["I", t("keys.paint.picker")],
+        ["L", t("keys.paint.line")], ["R", t("keys.paint.rect")], ["O", t("keys.paint.ellipse")], ["Y", t("keys.paint.polygon")],
+        ["Shift+F", t("keys.paint.filled")], ["G", t("keys.paint.grid")], [t("keys.k.arrows") + " / Shift+" + t("keys.k.arrows"), t("keys.paint.cursor")],
+        ["Space / Shift+Space", t("keys.paint.space")], ["+ / -", t("keys.paint.zoom")], [t("keys.k.ctrlWheel"), t("keys.paint.wheel")],
+        [t("keys.k.rightClick"), t("keys.paint.erase")], ["Ctrl+S", t("keys.save")], ["Ctrl+Shift+S", t("keys.saveAs")], ["Ctrl+Z", t("keys.undo")],
+        ["Ctrl+Y / Ctrl+Shift+Z", t("keys.redo")], ["Esc", t("keys.paint.stopPlay")], ["?", t("keys.list")],
+      ]} /></span>
+    </div>
+  );
+  // The tool palette, the colour card and the size badge float over the canvas (Q352 phase 6, concept A).
+  const floating = (
+    <>
+      {p && (
+        <>
+          <nav className="ptools pfloat" role="toolbar" aria-orientation="vertical" aria-label={t("paint.tools")}>
+            <RailButton icon="select" label={t("paint.select")} shortcut="M" pressed={tool === "select"} disabled={playing} onClick={() => pickTool("select")} />
+            <RailButton icon="edit" label={t("paint.pencil")} shortcut="P" pressed={tool === "pencil"} disabled={playing} onClick={() => pickTool("pencil")} />
+            <RailButton icon="eraser" label={t("paint.eraser")} shortcut="E" pressed={tool === "eraser"} disabled={playing} onClick={() => pickTool("eraser")} />
+            <RailButton icon="bucket" label={t("paint.fill")} shortcut="F" pressed={tool === "fill"} disabled={playing} onClick={() => pickTool("fill")} />
+            <RailButton icon="picker" label={t("paint.picker")} shortcut="I" pressed={tool === "picker"} disabled={playing} onClick={() => pickTool("picker")} />
+            <RailSeparator />
+            <RailButton icon="line" label={t("paint.line")} shortcut="L" pressed={tool === "line"} disabled={playing} onClick={() => pickTool("line")} />
+            <RailButton icon="rect" label={t("paint.rect")} shortcut="R" pressed={tool === "rect"} disabled={playing} onClick={() => pickTool("rect")} />
+            <RailButton icon="ellipse" label={t("paint.ellipse")} shortcut="O" pressed={tool === "ellipse"} disabled={playing} onClick={() => pickTool("ellipse")} />
+            <RailButton icon="polygon" label={t("paint.polygon")} shortcut={t("paint.polygonHint")} pressed={tool === "polygon"} disabled={playing} onClick={() => pickTool("polygon")} />
+            <RailButton icon="filled" label={t("paint.filled")} shortcut="Shift+F" pressed={filled} disabled={playing} onClick={() => setFilled(!filled)} />
+            <RailSeparator />
+            <RailButton icon="mirrorx" label={t("paint.mirrorX")} shortcut={t("paint.mirrorXHint")} pressed={mirrorX} disabled={playing} onClick={() => setMirrorX(!mirrorX)} />
+            <RailButton icon="mirrory" label={t("paint.mirrorY")} shortcut={t("paint.mirrorYHint")} pressed={mirrorY} disabled={playing} onClick={() => setMirrorY(!mirrorY)} />
+            <RailSeparator />
+            <RailButton icon="fliph" label={t("paint.flipH")} disabled={playing} onClick={() => flipImage("horizontal")} />
+            <RailButton icon="flipv" label={t("paint.flipV")} disabled={playing} onClick={() => flipImage("vertical")} />
+          </nav>
+          <aside className="pcard" aria-label={t("paint.card")}>
+            <div className="pcardbody form paintform">
+              <CardSections sections={sections} />
+            </div>
+          </aside>
+          {hover && <span className="pcursor pcursorchip">{t("paint.cursor", { x: hover[0], y: hover[1] })}</span>}
+          <ZoomBadge text={`${p.width} × ${p.height} · ${Math.round(zoom * 100)}%`} label={t("paint.badge")} title={t("paint.canvasGroup")}>
+            <div className="guictls paintctls">
+              <ZoomGroup zoom={zoom} canOut={zoom !== ZOOMS[0]} canIn={zoom !== ZOOMS.at(-1)} onOut={() => zoomBy(-1)} onIn={() => zoomBy(1)}
+                onFit={() => setFitted(true)} fitted={fitted} />
+              <label className="frow">
+                <span className="flabel">{t("paint.size")}</span>
+                <select className="sizepick" value={square ? p.width : ""} disabled={playing} onChange={(e) => setSize(Number(e.target.value))}>
+                  {!square && <option value="">{t("paint.customSize", { width: p.width, height: p.height })}</option>}
+                  {SIZES.map((s) => <option key={s} value={s}>{t("paint.customSize", { width: s, height: s })}</option>)}
+                </select>
+              </label>
+              <div className="paintlayers">
+                <ActionButton icon="grid" label={t("paint.grid")} title="G" pressed={grid} onClick={() => setGrid(!grid)} />
+                <ActionButton icon="select" label={t("paint.uv")} title={t(uvMap ? "paint.uvHint" : "paint.uvNone")} disabled={!uvMap} pressed={uv && !!uvMap} onClick={() => setUv(!uv)} />
+              </div>
+              {uv && uvMaps.length > 1 && (
+                <select className="uvpick" aria-label={t("paint.uvModel")} value={uvPick} onChange={(e) => setUvPick(Number(e.target.value))}>
+                  {uvMaps.map((m, i) => <option key={i} value={i}>{m.source}</option>)}
+                </select>
+              )}
+            </div>
+          </ZoomBadge>
+        </>
+      )}
+    </>
+  );
+  return (
+    <section className="view painter">
+      {conflict && <p className="notice codenotice">{t("paint.conflict")}</p>}
+      {tail && createPortal(tools, tail)}
+      <EditorShell label={t("dock.editor")} floating={floating}>
         <div ref={area} className="paintarea">
           {error ? <p className="error-text">{error}</p> : !p ? <p className="empty-note">{t("paint.loading")}</p> : (
             <div className="paintframe" style={{ ["--cell" as string]: `${Math.max(4, zoom / 2)}px` }}>
@@ -957,6 +1042,23 @@ export function TextureEditor({ snapshot, path, onSaved, onClose }: Props) {
                   announce([0, 0]);
                 }}
                 style={{ width: p.width * zoom, height: p.height * zoom }} aria-label={t("paint.canvas")} />
+              {uv && uvMap && (
+                <svg className="uvlayer" width={p.width * zoom} height={p.height * zoom} aria-hidden="true">
+                  {groupFaces(uvMap.faces).map((f, i) => {
+                    const r = scaleFace(f, uvMap, p.width, p.height);
+                    const label = faceLabel(f.part, f.faces);
+                    return (
+                      <g key={i} data-face={`${f.part}/${f.face}`}>
+                        <rect x={r.x * zoom} y={r.y * zoom} width={r.w * zoom} height={r.h * zoom} />
+                        {r.h * zoom >= 10 && label.length * 0.5 * Math.min(11, r.h * zoom - 2) + 4 <= r.w * zoom && (
+                          <text x={r.x * zoom + 2} y={r.y * zoom + 10} style={{ fontSize: Math.min(11, r.h * zoom - 2) }}>{label}</text>
+                        )}
+                        <title>{label}</title>
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
               <span id={descId} className="sr-only">{t("paint.keysHelp")}</span>
               <span className="sr-only" role="status" aria-live="polite">{said}</span>
             </div>

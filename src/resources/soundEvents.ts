@@ -1,9 +1,11 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileAtomic } from "../fsAtomic.ts";
 import { BASE_LANGUAGE } from "../ir/localization.ts";
 import { loadProject, saveLocalization } from "../ir/storage.ts";
 import type { ProjectIssue } from "../elements/model.ts";
 import { DEFAULT_CATEGORY, SOUND_CATEGORIES, SOUND_EVENTS_FILE, subtitleKey, type SoundEvent } from "./soundEventTypes.ts";
+import { UserError } from "../userError.ts";
 export { DEFAULT_CATEGORY, SOUND_CATEGORIES, SOUND_EVENTS_FILE, subtitleKey, type SoundEvent };
 
 /**
@@ -76,17 +78,17 @@ export interface SoundEventChange {
  * under the event's subtitle key; a removed subtitle or a renamed event drops its old key there.
  */
 export function saveSoundEvent(dir: string, change: SoundEventChange, previous?: string): void {
-  if (!NAME.test(change.name)) throw new Error(`sound event "${change.name}": use lowercase letters, digits and _`);
-  if (!(SOUND_CATEGORIES as readonly string[]).includes(change.category)) throw new Error(`unknown category "${change.category}"`);
+  if (!NAME.test(change.name)) throw new UserError("error.sound.badName", { name: change.name });
+  if (!(SOUND_CATEGORIES as readonly string[]).includes(change.category)) throw new UserError("error.sound.badCategory", { category: change.category });
   const files = [...new Set(change.files.filter(Boolean))];
-  if (!files.length) throw new Error(`sound event "${change.name}" needs at least one sound file`);
-  for (const f of files) if (!existsSync(join(dir, "sounds", `${f}.ogg`))) throw new Error(`no sound file sounds/${f}.ogg`);
+  if (!files.length) throw new UserError("error.sound.noFiles", { name: change.name });
+  for (const f of files) if (!existsSync(join(dir, "sounds", `${f}.ogg`))) throw new UserError("error.sound.fileMissing", { file: f });
   const stored = readStored(dir);
-  if (previous !== change.name && change.name in stored) throw new Error(`sound event "${change.name}" already exists`);
+  if (previous !== change.name && change.name in stored) throw new UserError("error.sound.exists", { name: change.name });
   if (previous && previous !== change.name) delete stored[previous];
   const subtitle = change.subtitle.trim();
   stored[change.name] = { category: change.category, ...(subtitle ? { subtitle: true } : {}), files };
-  writeFileSync(file(dir), JSON.stringify(Object.fromEntries(Object.entries(stored).sort(([a], [b]) => a.localeCompare(b))), null, 2) + "\n");
+  writeFileAtomic(file(dir), JSON.stringify(Object.fromEntries(Object.entries(stored).sort(([a], [b]) => a.localeCompare(b))), null, 2) + "\n");
   const project = loadProject(dir);
   const localization = structuredClone(project.localization);
   const base = (localization[BASE_LANGUAGE] ??= {});
@@ -104,9 +106,9 @@ export function saveSoundEvent(dir: string, change: SoundEventChange, previous?:
 /** Removes an event from sound_events.json (its files stay; each becomes an event of its own name again) and its subtitle. */
 export function deleteSoundEvent(dir: string, name: string): void {
   const stored = readStored(dir);
-  if (!(name in stored)) throw new Error(`no listed sound event "${name}"`);
+  if (!(name in stored)) throw new UserError("error.sound.missing", { name });
   delete stored[name];
-  writeFileSync(file(dir), JSON.stringify(stored, null, 2) + "\n");
+  writeFileAtomic(file(dir), JSON.stringify(stored, null, 2) + "\n");
   const project = loadProject(dir);
   const localization = structuredClone(project.localization);
   const key = subtitleKey(project.mod.id, name);

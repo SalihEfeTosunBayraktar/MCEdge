@@ -7,7 +7,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../mcp-test/client.ts";
-import { assert, exampleProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, REPO, run, type App, evidence, openDetails } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const project = exampleProject();
@@ -35,6 +35,7 @@ await run(async (app) => {
   await app.click(".rtab", "Resources");
   await app.click(".ltab", "Models");
   await app.click("tr", "ruby_lamp");
+  await openDetails(app);
   await app.waitFor(`document.querySelector(".mpcanvas canvas") && document.querySelector(".mpmeta")?.textContent.startsWith("3 ")`, 10000);
   await app.sleep(400);
   const drawn = await colours(app);
@@ -51,6 +52,7 @@ await run(async (app) => {
 
   // Parent chain: the child has no cubes of its own and still draws the lamp.
   await app.click("tr", "apple_lamp");
+  await openDetails(app);
   await app.waitFor(`document.querySelector(".mpmeta")?.textContent.startsWith("3 ")`, 10000);
 
   // Orbit by dragging changes the picture.
@@ -65,7 +67,7 @@ await run(async (app) => {
   await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Ruby Lamp").id = "target"`);
   await app.click("#target", undefined, { double: true });
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby Lamp"`);
-  await app.click(".ltab", "Visual");
+  await app.click(".pageindex .pgi", "Visual");
   await app.waitFor(`document.querySelector(".mpmeta")?.textContent.startsWith("3 ")`, 10000);
   await app.eval(`document.querySelector(".modelpreview").scrollIntoView({ block: "center" })`);
   await app.sleep(400);

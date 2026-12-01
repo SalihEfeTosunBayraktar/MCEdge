@@ -3,9 +3,10 @@ import { entityTypeValue } from "../entities.ts";
 import { derivedConstant, idExpr, itemExpr, jfloat, jstr, list, literal, pascal, qualify, str } from "../java.ts";
 import { buildWarning, procedureCall, procedureCallById, procedureReturnType } from "../procedures.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
-import { openGuiCall } from "../types/gui.ts";
+import { guiSlots, menusClass, openGuiCall } from "../types/gui.ts";
 import { compileGoals, goalBlocks, type MobTraits } from "./ai.ts";
 import { animationRows } from "./renderer.ts";
+import { driver, fuelClick, fuelMembers, fuels, isPlane, isVehicle, itemTest, planeMembers, seatMembers, seats } from "./vehicle.ts";
 
 /**
  * The entity class of a living entity: base class (monster, creature, animal, tameable, raider or a vanilla mob's
@@ -85,6 +86,7 @@ export function baseOf(env: GenEnv, e: Element): Base {
     const cls = legacyOf(env) ? `net.minecraft.entity.${ai.legacy}` : `net.minecraft.world.entity.${env.mc === "26.3" ? ai.m263 : ai.m215}`;
     return { cls, kind: "vanilla", monster: ai.monster, pathfinder: ai.pathfinder, vanilla: str(e.aiBase) };
   }
+  if (isVehicle(e)) return { cls: n.creature, kind: "creature", monster: false, pathfinder: true };
   if (e.mobBehaviourType === "Raider") return { cls: n.raider, kind: "raider", monster: true, pathfinder: true };
   if (e.mobBehaviourType === "Creature") return { cls: n.creature, kind: "creature", monster: false, pathfinder: true };
   return { cls: n.monster, kind: "monster", monster: true, pathfinder: true };
@@ -212,9 +214,11 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
 
   // ---- Constructor
   if (legacy) ctor.push(`this.maxUpStep = ${jfloat(e.stepHeight)};`);
-  if (e.hasAI === false) ctor.push("this.setNoAi(true);");
+  // A vehicle without AI still has to move with its driver; it has no goals instead.
+  if (e.hasAI === false && !isVehicle(e)) ctor.push("this.setNoAi(true);");
   if (str(e.mobLabel)) ctor.push(`this.setCustomName(${literal(env, str(e.mobLabel))});`, "this.setCustomNameVisible(true);");
-  if (e.doesDespawnWhenIdle === false) ctor.push("this.setPersistenceRequired();");
+  const stays = e.doesDespawnWhenIdle === false || isVehicle(e);
+  if (stays) ctor.push("this.setPersistenceRequired();");
   const slots: [string, string][] = [["equipmentMainHand", "MAINHAND"], ["equipmentOffHand", "OFFHAND"], ["equipmentHelmet", "HEAD"], ["equipmentBody", "CHEST"], ["equipmentLeggings", "LEGS"], ["equipmentBoots", "FEET"]];
   for (const [key, slot] of slots) if (str(e[key])) ctor.push(`this.setItemSlot(${n.slot}.${slot}, new ${n.item}.ItemStack(${itemExpr(env, str(e[key]))}));`);
   if (flying) ctor.push(legacy ? "this.moveControl = new net.minecraft.entity.ai.controller.FlyingMovementController(this, 10, true);" : "this.moveControl = new net.minecraft.world.entity.ai.control.FlyingMoveControl(this, 10, true);");
@@ -253,7 +257,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   if (unmodifiable && goals.lines.length) warn(`the ${base.vanilla} AI cannot take extra goals; the AI goal blocks are left out`);
   const ranged = e.ranged === true;
   if (ranged && !base.pathfinder) warn("ranged attacks need a path finding mob; left out");
-  const goalLines = unmodifiable ? [] : goalBlocks(e).length ? goals.lines : base.vanilla ? [] : defaultGoals(env, base, e);
+  const goalLines = unmodifiable ? [] : goalBlocks(e).length ? goals.lines : base.vanilla || isVehicle(e) ? [] : defaultGoals(env, base, e);
   if (ranged && base.pathfinder) interfaces.push(n.ranged);
   if (ranged && base.pathfinder && !unmodifiable) {
     goalLines.push(`this.goalSelector.addGoal(1, new ${n.goal}.RangedAttackGoal(this, 1.25, ${Math.max(1, Math.round(Number(e.rangedAttackInterval) || 20))}, ${jfloat(Number(e.rangedAttackRadius) || 10)}) {
@@ -266,11 +270,16 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   if (e.hasAI !== false) {
     members.push(`    @Override\n    protected void registerGoals() {\n        super.registerGoals();\n${goalLines.map((l) => `        ${l}`).join("\n")}\n    }`);
   }
-  if (e.doesDespawnWhenIdle === false) members.push("    @Override\n    public boolean removeWhenFarAway(double distance) {\n        return false;\n    }");
+  if (stays) members.push("    @Override\n    public boolean removeWhenFarAway(double distance) {\n        return false;\n    }");
 
   // ---- Riding position
   const mounted = Number(e.mountedYOffset) || 0;
-  if (!legacy) {
+  const seated = seatMembers(env, e);
+  fields.push(...seated.fields);
+  members.push(...seated.members);
+  if (seats(e).length) {
+    // The seats place their passengers.
+  } else if (!legacy) {
     const model = str(e.mobModelName) || "Biped";
     if (model === "Biped" || model === "Silverfish") {
       members.push(`    @Override\n    public ${n.vec} getPassengerRidingPosition(${n.entity} entity) {\n        return super.getPassengerRidingPosition(entity).add(0, ${model === "Biped" ? "-0.35F" : "0.1F"}, 0);\n    }`);
@@ -347,9 +356,13 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   if (guiOk) {
     fields.push(`    /** Inventory slots 0..${invSize - 1}, then main hand, off hand, feet, legs, chest and head. */\n    public final Inventory inventory = new Inventory(this, ${invSize}, ${Math.max(1, Math.round(Number(e.inventoryStackSize) || 99))});`);
     members.push(inventoryClass(env, cls));
+    // A container with fewer slots than its GUI is not used at all (the menu would lose what is put in).
+    const slots = guiSlots((env.generated.gui ?? []).find((g) => g.id === gui)!);
+    if (slots > invSize + EQUIPMENT_SLOTS.length) warn(`GUI "${gui}" has slots up to ${slots - 1}, but the inventory has ${invSize} slots and ${EQUIPMENT_SLOTS.length} for equipment; its items would not be kept`);
+    if (!stays) members.push(`    /** A mob that carries items stays. */\n    @Override\n    public boolean removeWhenFarAway(double distance) {\n        return super.removeWhenFarAway(distance) && this.inventory.items.stream().allMatch(${n.item}.ItemStack::isEmpty);\n    }`);
     const drop = legacy
-      ? `    @Override\n    protected void dropEquipment() {\n        super.dropEquipment();\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.enchantment.EnchantmentHelper.hasVanishingCurse(stack)) this.spawnAtLocation(stack);\n        }\n    }`
-      : `    @Override\n    protected void dropEquipment(${n.server} world) {\n        super.dropEquipment(world);\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.world.item.enchantment.EnchantmentHelper.has(stack, net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) this.spawnAtLocation(world, stack);\n        }\n    }`;
+      ? `    @Override\n    protected void dropEquipment() {\n        super.dropEquipment();\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.enchantment.EnchantmentHelper.hasVanishingCurse(stack)) this.spawnAtLocation(stack);\n        }\n        this.inventory.clearContent();\n    }`
+      : `    @Override\n    protected void dropEquipment(${n.server} world) {\n        super.dropEquipment(world);\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.world.item.enchantment.EnchantmentHelper.has(stack, net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) this.spawnAtLocation(world, stack);\n        }\n        this.inventory.clearContent();\n    }`;
     members.push(drop);
   }
 
@@ -378,6 +391,8 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     }
   }
   if (guiOk) {
+    // Empty slots are not saved, so what the mob held before goes first.
+    load.push("this.inventory.clearContent();");
     if (legacy) {
       save.push("tag.put(\"InventoryCustom\", net.minecraft.inventory.ItemStackHelper.saveAllItems(new net.minecraft.nbt.CompoundNBT(), this.inventory.items));");
       load.push("net.minecraft.inventory.ItemStackHelper.loadAllItems(tag.getCompound(\"InventoryCustom\"), this.inventory.items);");
@@ -399,6 +414,14 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       load.push(`this.vibrationData = tag.read("listener", net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC, ${ops}).orElseGet(net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data::new);`);
     }
   }
+  const fueled = fuels(e).length > 0;
+  if (fueled) {
+    const fuel = fuelMembers(env, e, guiOk);
+    fields.push(...fuel.fields);
+    members.push(...fuel.members);
+    save.push('tag.putInt("RideFuel", this.rideFuel);');
+    load.push(legacy ? 'this.rideFuel = tag.getInt("RideFuel");' : 'this.rideFuel = tag.getIntOr("RideFuel", 0);');
+  }
   // Loading resets the custom name when the tag has none (/summon too), so the label is applied again.
   if (str(e.mobLabel)) load.push(`if (!this.hasCustomName()) {\n            this.setCustomName(${literal(env, str(e.mobLabel))});\n            this.setCustomNameVisible(true);\n        }`);
   if (save.length || load.length) {
@@ -418,6 +441,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       const open = `if (player instanceof ${n.serverPlayer}) ${openGuiCall(env, gui, `(${n.serverPlayer}) player`, "this.blockPosition()", "this.inventory")}`;
       lines.push(ridable ? `if (player.isSecondaryUseActive()) {\n    ${open}\n    return ${R}.SUCCESS;\n}` : open);
     }
+    if (fueled && !guiOk) lines.push(fuelClick(env, e));
     if (tamable) lines.push(...tameCode(env));
     else lines.push("super.mobInteract(player, hand);");
     if (ridable) lines.push("player.startRiding(this);");
@@ -457,7 +481,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     members.push(legacy
       ? `    @Override\n    public net.minecraft.entity.AgeableEntity getBreedOffspring(${n.server} world, net.minecraft.entity.AgeableEntity mate) {\n        return ${create};\n    }`
       : `    @Override\n    public net.minecraft.world.entity.AgeableMob getBreedOffspring(${n.server} world, net.minecraft.world.entity.AgeableMob mate) {\n        return ${create};\n    }`);
-    const test = food.map((f) => f.startsWith("#") ? (legacy ? `stack.getItem().is(net.minecraft.tags.ItemTags.createOptional(${idExpr(env, qualify(env, f).slice(1))}))` : `stack.is(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, ${idExpr(env, qualify(env, f).slice(1))}))`) : `stack.getItem() == ${itemExpr(env, f)}`);
+    const test = food.map((f) => itemTest(env, f));
     members.push(`    @Override\n    public boolean isFood(${n.item}.ItemStack stack) {\n        return ${test.length ? test.join(" || ") : "false"};\n    }`);
   } else if (base.vanilla && AI_BASES[base.vanilla].offspring) {
     // A copied vanilla animal would breed vanilla young; breed this type instead.
@@ -507,7 +531,12 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   }
 
   // ---- Riding control
-  if (ridable && (e.canControlForward === true || e.canControlStrafe === true)) members.push(travel(env, e));
+  if (isPlane(e)) {
+    const plane = planeMembers(env, e);
+    fields.push(...plane.fields);
+    members.push(...plane.members);
+  }
+  if (ridable && (e.canControlForward === true || e.canControlStrafe === true || isPlane(e))) members.push(travel(env, e));
 
   // ---- 1.16.5 creature type and spawn packet
   if (legacy && str(e.mobCreatureType) && str(e.mobCreatureType) !== "UNDEFINED") {
@@ -638,11 +667,25 @@ function tameCode(env: GenEnv): string[] {
 function travel(env: GenEnv, e: Element): string {
   const legacy = legacyOf(env);
   const n = names(env);
-  const fwd = e.canControlForward === true; const side = e.canControlStrafe === true;
+  const fwd = e.canControlForward === true || isPlane(e); const side = e.canControlStrafe === true;
+  const keys = "passenger.getLastClientInput()";
+  const forwardKeys = `${keys}.forward() == ${keys}.backward() ? 0.0F : (${keys}.forward() ? 1.0F : -1.0F)`;
+  if (isPlane(e)) {
+    const throttle = legacy
+      ? `rider instanceof ${n.living} ? ((${n.living}) rider).zza : 0.0F`
+      : `rider instanceof ${n.serverPlayer} passenger ? (${forwardKeys}) : 0.0F`;
+    return `    @Override
+    public void travel(${n.vec} direction) {
+        if (${legacy ? "this.level.isClientSide" : "this.level().isClientSide()"}) return;
+        ${n.entity} rider = ${driver(env, e)};
+        this.fly(rider, ${throttle});
+    }`;
+  }
+  const fuel = fuels(e).length ? "\n            if ((forward != 0.0F || strafe != 0.0F) && !this.burnFuel()) forward = strafe = 0.0F;" : "";
   if (legacy) {
     return `    @Override
     public void travel(${n.vec} direction) {
-        ${n.entity} rider = this.getPassengers().isEmpty() ? null : this.getPassengers().get(0);
+        ${n.entity} rider = ${driver(env, e)};
         if (this.isVehicle() && rider instanceof ${n.living}) {
             this.yRot = rider.yRot;
             this.yRotO = this.yRot;
@@ -652,7 +695,7 @@ function travel(env: GenEnv, e: Element): string {
             this.yHeadRot = rider.yRot;
             this.setSpeed((float) this.getAttributeValue(${n.attrs}.MOVEMENT_SPEED));
             float forward = ${fwd ? `((${n.living}) rider).zza` : "0.0F"};
-            float strafe = ${side ? `((${n.living}) rider).xxa` : "0.0F"};
+            float strafe = ${side ? `((${n.living}) rider).xxa` : "0.0F"};${fuel && "\n            if (!this.level.isClientSide && (forward != 0.0F || strafe != 0.0F) && !this.burnFuel()) forward = strafe = 0.0F;"}
             super.travel(new ${n.vec}(strafe, 0.0, forward));
             this.calculateEntityAnimation(this, false);
             return;
@@ -662,7 +705,7 @@ function travel(env: GenEnv, e: Element): string {
   }
   return `    @Override
     public void travel(${n.vec} direction) {
-        ${n.entity} rider = this.getPassengers().isEmpty() ? null : this.getPassengers().get(0);
+        ${n.entity} rider = ${driver(env, e)};
         if (this.isVehicle() && rider != null) {
             this.setYRot(rider.getYRot());
             this.yRotO = this.getYRot();
@@ -672,8 +715,8 @@ function travel(env: GenEnv, e: Element): string {
             this.yHeadRot = rider.getYRot();
             if (rider instanceof ${n.serverPlayer} passenger) {
                 this.setSpeed((float) this.getAttributeValue(${n.attrs}.MOVEMENT_SPEED));
-                float forward = ${fwd ? "passenger.getLastClientInput().forward() == passenger.getLastClientInput().backward() ? 0.0F : (passenger.getLastClientInput().forward() ? 1.0F : -1.0F)" : "0.0F"};
-                float strafe = ${side ? "passenger.getLastClientInput().left() == passenger.getLastClientInput().right() ? 0.0F : (passenger.getLastClientInput().left() ? 1.0F : -1.0F)" : "0.0F"};
+                float forward = ${fwd ? forwardKeys : "0.0F"};
+                float strafe = ${side ? "passenger.getLastClientInput().left() == passenger.getLastClientInput().right() ? 0.0F : (passenger.getLastClientInput().left() ? 1.0F : -1.0F)" : "0.0F"};${fuel && fuel.replace("            if", "                if")}
                 super.travel(new ${n.vec}(strafe, 0.0, forward));
             }
             this.calculateEntityAnimation(true);
@@ -760,12 +803,16 @@ ${legacy ? `
   return { path: `${pkg.replaceAll(".", "/")}/entity/${name}.java`, code };
 }
 
+/** Equipment slots, the container slots after a mob's own inventory slots. */
+const EQUIPMENT_SLOTS = ["MAINHAND", "OFFHAND", "FEET", "LEGS", "CHEST", "HEAD"];
+
 /** Inventory of a mob with a bound GUI: its own slots plus its hands and armor. */
 function inventoryClass(env: GenEnv, cls: string): string {
   const n = names(env);
   const S = `${n.item}.ItemStack`;
-  const slots = ["MAINHAND", "OFFHAND", "FEET", "LEGS", "CHEST", "HEAD"].map((s) => `${n.slot}.${s}`).join(", ");
-  return `    public static class Inventory implements ${n.container} {
+  const slots = EQUIPMENT_SLOTS.map((s) => `${n.slot}.${s}`).join(", ");
+  const level = env.mc === "1.16.5" ? "level" : "level()";
+  return `    public static class Inventory implements ${n.container}, ${menusClass(env)}.EntityContainer {
         private static final ${n.slot}[] EQUIPMENT = {${slots}};
         private final ${cls} mob;
         private final int maxStack;
@@ -828,8 +875,13 @@ function inventoryClass(env: GenEnv, cls: string): string {
         }
 
         @Override
+        public ${n.entity} owner() {
+            return this.mob;
+        }
+
+        @Override
         public boolean stillValid(${n.player} player) {
-            return this.mob.isAlive() && player.distanceToSqr(this.mob) < 64.0;
+            return this.mob.isAlive() && player.${level} == this.mob.${level} && player.distanceToSqr(this.mob) < 64.0;
         }
 
         @Override

@@ -6,6 +6,8 @@ import { COLOR_VALUE, FOLDER_COLORS } from "../folderColors.ts";
 import { byFolderPath, ensureFolder, folderMembers, folderName, FOLDER_ICONS, kindFolders, moveElements, moveFolder, parentFolder, removeFolder, removeFolderTree, renameFolder, setFolderColor, setFolderIcon, withKindFolders, type FolderKind, type ProjectFolders } from "../../../../src/ir/folders.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 import { ActionButton, ContextMenu, Dialog, FormRow, MenuList, type MenuItem } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
+import { useStoredSet } from "../hooks/useStoredSet.ts";
 
 /**
  * Virtual folders of the Resources lists (KUYRUK 177, Q211): Textures, Sounds, Models and Structures share this code. The
@@ -17,6 +19,7 @@ export const OWN = "@folder:";
 /** Drag data of a list item: a JSON list of the keys dragged, the whole selection. */
 const DRAG: Record<FolderKind, string> = {
   textures: "application/x-mcedge-texture", sounds: "application/x-mcedge-sound", models: "application/x-mcedge-model", structures: "application/x-mcedge-structure",
+  fonts: "application/x-mcedge-font",
 };
 
 interface Item {
@@ -59,26 +62,38 @@ export function useSelection(order: string[], item: Item) {
     const start = { x: down.clientX - bounds.left + el.scrollLeft, y: down.clientY - bounds.top + el.scrollTop };
     const base = down.ctrlKey || down.metaKey ? chosen : [];
     if (!base.length) clear();
-    const move = (e: MouseEvent) => {
-      const x = e.clientX - bounds.left + el.scrollLeft, y = e.clientY - bounds.top + el.scrollTop;
+    // A long list draws only the items in view (Q285): the box remembers where every item it has seen sits, so items
+    // scrolled out of the DOM during the drag still count.
+    const seen = new Map<string, { left: number; top: number; width: number; height: number }>();
+    let pointer: MouseEvent | undefined;
+    const look = () => el.querySelectorAll<HTMLElement>(item.selector).forEach((c) => {
+      const r = c.getBoundingClientRect();
+      seen.set(c.getAttribute(item.attr)!, { left: r.left - bounds.left + el.scrollLeft, top: r.top - bounds.top + el.scrollTop, width: r.width, height: r.height });
+    });
+    const update = () => {
+      if (!pointer) return;
+      look();
+      const x = pointer.clientX - bounds.left + el.scrollLeft, y = pointer.clientY - bounds.top + el.scrollTop;
       const rect = { left: Math.min(start.x, x), top: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) };
       if (rect.width < 4 && rect.height < 4) return;
       setBox(rect);
-      const hit = [...el.querySelectorAll<HTMLElement>(item.selector)].filter((c) => {
-        const r = c.getBoundingClientRect();
-        const [l, tp] = [r.left - bounds.left + el.scrollLeft, r.top - bounds.top + el.scrollTop];
-        return l < rect.left + rect.width && l + r.width > rect.left && tp < rect.top + rect.height && tp + r.height > rect.top;
-      }).map((c) => c.getAttribute(item.attr)!);
+      const hit = [...seen].filter(([, c]) => c.left < rect.left + rect.width && c.left + c.width > rect.left && c.top < rect.top + rect.height && c.top + c.height > rect.top)
+        .map(([key]) => key).sort((a, b) => order.indexOf(a) - order.indexOf(b));
       setPicked([...new Set([...base, ...hit])]);
       setSelected(hit[hit.length - 1] ?? base[base.length - 1]);
     };
+    const move = (e: MouseEvent) => ((pointer = e), update());
+    // Scrolling during the drag draws other items a frame later.
+    const scrolled = () => requestAnimationFrame(() => requestAnimationFrame(update));
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
+      el.removeEventListener("scroll", scrolled);
       setBox(undefined);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
+    el.addEventListener("scroll", scrolled);
   };
   return { current, chosen, pick, clear, select: (key: string) => (setSelected(key), setPicked([key])), box, area, startBox };
 }
@@ -128,16 +143,29 @@ export function useResourceFolders({ kind, snapshot, onChanged, keys, isUsed, re
   const [menu, setMenu] = useState<Menu>();
   const [deleting, setDeleting] = useState<Deleting>();
   const [moving, setMoving] = useState(false);
+  /** The folders of the Move menu that are open (Q363): none at first, except the path to where the selection is now. */
+  const [moveOpen, setMoveOpen] = useState<ReadonlySet<string>>(new Set());
   const [folderError, setFolderError] = useState("");
   const [focus, setFocus] = useState<string>();
   const items = t(`resources.item.${kind}`);
+  // The folders that are expanded, per project and list (Q364): a folder is collapsed until opened, so a list starts short.
+  const [expanded, setExpanded] = useStoredSet(`folders.open.${kind}:${snapshot.dir}`);
+  const isOpen = (group: string) => expanded.has(group);
+  const setOpen = (groups: string[], open: boolean) => setExpanded((was) => {
+    const next = new Set(was);
+    for (const g of groups) (open ? next.add(g) : next.delete(g));
+    return next;
+  });
+  /** An own folder's group key follows it when it is renamed or moved. */
+  const followFolder = (from: string, to: string) => setExpanded((was) =>
+    new Set([...was].map((g) => (g === `${OWN}${from}` || g.startsWith(`${OWN}${from}/`) ? `${OWN}${to}${g.slice(OWN.length + from.length)}` : g))));
   const saveOwn = async (change: (s: ProjectFolders) => ProjectFolders) => {
     try {
       onChanged(await api.saveTextureFolders(snapshot.dir, withKindFolders(snapshot.project.textureFolders, kind, change(own))));
       setFolderError("");
       return true;
     } catch (e) {
-      setFolderError((e as Error).message);
+      setFolderError(reason(e));
       return false;
     }
   };
@@ -152,7 +180,13 @@ export function useResourceFolders({ kind, snapshot, onChanged, keys, isUsed, re
       const next = ensureFolder(s, path).state;
       return naming.move ? moveElements(next, naming.move, path) : next;
     });
-    if (ok) (setNaming(undefined), setFocus(naming.rename ? (parent ? `${parent}/${value}` : value) : path));
+    if (!ok) return;
+    const renamed = parent ? `${parent}/${value}` : value;
+    // A new folder opens, with the folders above it, so it is in sight; a renamed one keeps its state.
+    if (naming.rename) followFolder(naming.rename, renamed);
+    else setOpen(path.split("/").map((_, i, all) => `${OWN}${all.slice(0, i + 1).join("/")}`), true);
+    setNaming(undefined);
+    setFocus(naming.rename ? renamed : path);
   };
   /** The delete dialog of a folder with items or subfolders in it; an empty one goes at once. */
   const askDelete = (folder: string) => {
@@ -192,7 +226,7 @@ export function useResourceFolders({ kind, snapshot, onChanged, keys, isUsed, re
     }
     if (m.page === "move")
       return ["", ...[...own.folders].sort(byFolderPath)].filter((f) => f !== parentFolder(folder) && f !== folder && !f.startsWith(`${folder}/`))
-        .map((f) => ({ label: f || t("folders.top"), onClick: () => void saveOwn((s) => moveFolder(s, folder, f)) }));
+        .map((f) => ({ label: f || t("folders.top"), onClick: () => void saveOwn((s) => moveFolder(s, folder, f)).then((ok) => ok && followFolder(folder, f ? `${f}/${folderName(folder)}` : folderName(folder))) }));
     return [
       { label: t("folders.newSub"), onClick: () => setNaming({ parent: folder, value: "" }) },
       { label: t("rename.button"), onClick: () => rename(folder) },
@@ -205,7 +239,7 @@ export function useResourceFolders({ kind, snapshot, onChanged, keys, isUsed, re
   };
   const focused = focus && own.folders.includes(focus) ? focus : undefined;
   return {
-    own, ownFolder, moveInto, saveOwn, folderError, setFolderError,
+    own, ownFolder, moveInto, saveOwn, folderError, setFolderError, isOpen, setOpen,
     /** The folder-aware toolbar buttons: New folder, and Rename, New subfolder and Delete folder while one own folder is focused and no item selected. */
     toolbar: (chosen: string[]) => (
       <>
@@ -220,17 +254,32 @@ export function useResourceFolders({ kind, snapshot, onChanged, keys, isUsed, re
       </>
     ),
     /** Move the selection into a folder; disabled with nothing to move or nowhere to move it. */
-    moveButton: (chosen: string[]) => (
-      <div className="menuwrap texmove">
-        <ActionButton icon="folder" popup pressed={moving} label={t("folders.move")} disabled={!chosen.length || (!own.folders.length && !chosen.some(ownFolder))} onClick={() => setMoving(!moving)} />
-        {moving && chosen.length > 0 && (
-          <MenuList onClose={() => setMoving(false)} items={[
-            { label: t("resources.noFolder"), checked: chosen.every((p) => !ownFolder(p)), onClick: () => (setMoving(false), moveInto(chosen, "")) },
-            ...[...own.folders].sort(byFolderPath).map((f) => ({ label: f, checked: chosen.every((p) => ownFolder(p) === f), onClick: () => (setMoving(false), moveInto(chosen, f)) })),
-          ]} />
-        )}
-      </div>
-    ),
+    moveButton: (chosen: string[]) => {
+      const toggle = (folder: string) => setMoveOpen((was) => new Set(was.has(folder) ? [...was].filter((f) => f !== folder) : [...was, folder]));
+      // The folders as a tree: a folder shows when every folder above it is open, and the ones with subfolders get a chevron.
+      const sorted = [...own.folders].sort(byFolderPath);
+      const rows: MenuItem[] = sorted.filter((f) => { const up = parentFolder(f); return !up || up.split("/").every((_, i, all) => moveOpen.has(all.slice(0, i + 1).join("/"))); })
+        .map((f) => {
+          const parent = sorted.some((o) => o.startsWith(`${f}/`));
+          return { label: folderName(f), depth: f.split("/").length - 1, checked: chosen.every((p) => ownFolder(p) === f), expanded: parent ? moveOpen.has(f) : undefined,
+            onToggle: parent ? () => toggle(f) : undefined, onClick: () => (setMoving(false), moveInto(chosen, f)) };
+        });
+      return (
+        <div className="menuwrap texmove">
+          <ActionButton icon="folder" popup pressed={moving} label={t("folders.move")} disabled={!chosen.length || (!own.folders.length && !chosen.some(ownFolder))}
+            onClick={() => {
+              if (!moving) setMoveOpen(new Set(chosen.flatMap((p) => { const f = ownFolder(p) ?? ""; return f.split("/").map((_, i, all) => all.slice(0, i + 1).join("/")).slice(0, -1); })));
+              setMoving(!moving);
+            }} />
+          {moving && chosen.length > 0 && (
+            <MenuList fit onClose={() => setMoving(false)} items={[
+              { label: t("resources.noFolder"), depth: 0, checked: chosen.every((p) => !ownFolder(p)), onClick: () => (setMoving(false), moveInto(chosen, "")) },
+              ...rows,
+            ]} />
+          )}
+        </div>
+      );
+    },
     /** A one-line hint while the list has no folder of its own. */
     hint: own.folders.length ? null : <p className="hint foldertip">{t("folders.tip", { items })}</p>,
     /**
@@ -238,23 +287,40 @@ export function useResourceFolders({ kind, snapshot, onChanged, keys, isUsed, re
      * Delete key) or a fixed group (`locked`: a Minecraft folder; the unfiled items otherwise). Its button and right-click
      * open the folder menu, or New folder for a fixed group.
      */
-    heading: ({ path, label, locked, chosen, onFocus }: { path?: string; label: string; locked?: boolean; chosen: string[]; onFocus: () => void }) => {
+    heading: ({ path, label, locked, chosen, onFocus, fold }: {
+      path?: string; label: string; locked?: boolean; chosen: string[]; onFocus: () => void;
+      /** A heading that collapses its group (Q364): `count` items inside, `onToggle` opens or closes it. */
+      fold?: { open: boolean; count: number; onToggle: (open: boolean) => void };
+    }) => {
       const open = (x: number, y: number) => setMenu({ x, y, folder: path, chosen });
       const color = path ? own.colors?.[path] : undefined;
       const icon = path ? own.icons?.[path] : undefined;
       return (
-        <h3 className={`gtitle folderhead ${path && path === focused && !chosen.length ? "focus" : ""}`} title={path} tabIndex={path ? 0 : undefined}
+        <h3 className={`gtitle folderhead ${path && path === focused && !chosen.length ? "focus" : ""}`} title={path} tabIndex={path || fold ? 0 : undefined}
+          onClick={fold ? (e) => !(e.target as HTMLElement).closest(".gmore") && fold.onToggle(!fold.open) : undefined}
           onFocus={() => path && (onFocus(), setFocus(path))}
           onContextMenu={(e) => (e.preventDefault(), open(e.clientX, e.clientY))}
           onDoubleClick={() => path && rename(path)}
           onKeyDown={(e) => {
+            const onButton = (e.target as HTMLElement).classList.contains("gfold");
+            if (fold && (e.target === e.currentTarget || onButton)) {
+              // The heading or its chevron: Right opens, Left closes (Enter and Space on the chevron click it).
+              if (e.key === "ArrowRight" || e.key === "ArrowLeft") (e.preventDefault(), fold.onToggle(e.key === "ArrowRight"));
+              else if ((e.key === "Enter" || e.key === " ") && !onButton) (e.preventDefault(), fold.onToggle(!fold.open));
+            }
             if (!path || e.target !== e.currentTarget) return;
             if (e.key === "F2") (e.preventDefault(), rename(path));
             if (e.key === "Delete") (e.preventDefault(), askDelete(path));
           }}>
+          {fold && (
+            <button type="button" className="gfold" aria-expanded={fold.open} aria-label={label}>
+              <span className={`tchev ${fold.open ? "open" : ""}`}><Icon name="chev" size={10} /></span>
+            </button>
+          )}
           {path ? <span className="gicon" style={color ? { color } : undefined}><Icon name={(icon && (FOLDER_ICONS as readonly string[]).includes(icon) ? icon : "folder") as IconName} size={14} /></span>
             : locked && <span className="gicon glock" title={t("folders.locked")}><Icon name="lock" size={12} /></span>}
           <span className="gname">{label}</span>
+          {fold && <span className="gcount">{fold.count}</span>}
           <button type="button" className="gmore" aria-label={t("folders.actions")} title={t("folders.actions")}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); open(r.left, r.bottom); }}><Icon name="more" size={14} /></button>
         </h3>

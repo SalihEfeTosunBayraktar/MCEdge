@@ -18,7 +18,7 @@ await run(async (app) => {
   await app.click(".tile", "Ruby Gem", { double: true });
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby Gem"`);
   let clicks = 0;
-  await app.click(".pagetabs .ltab", "Triggers"), clicks++;
+  await app.click(".pageindex .pgi", "Triggers"), clicks++;
   // Open and New sit on the select's row, icon and text side by side.
   const row = await app.eval<{ open: DOMRect; text: DOMRect; select: DOMRect; height: number }>(`(() => {
     const r = [...document.querySelectorAll(".frow")].find((r) => r.textContent.includes("Right-clicked in the air"));
@@ -31,19 +31,19 @@ await run(async (app) => {
   await app.eval(`[...document.querySelectorAll(".frow")].find((r) => r.textContent.includes("Right-clicked in the air")).querySelector(".procnew").id = "newproc"`);
   await app.click("#newproc"), clicks++;
   await app.waitFor(`document.querySelector(".blocklyhost") && document.querySelector(".edname")?.textContent === "gem_right_clicked_in_air"`);
-  const back = await app.eval<string>(`document.querySelector(".actions .abtn").textContent`);
-  assert(back === "Back to Ruby Gem", `Back names the item: ${back}`);
+  const back = await app.eval<string>(`document.querySelector(".ctxbar [data-crumb=back]")?.textContent`);
+  assert(back === "Ruby Gem", `The breadcrumb names the item to go back to: ${back}`);
   await app.shot(`${OUT}/after-procedure-created.png`);
   await app.sleep(600);
   const item = JSON.parse(readFileSync(join(project, "elements/items/gem.json"), "utf8"));
   assert(item.onRightClickedInAir === "gem_right_clicked_in_air", `field set and saved: ${item.onRightClickedInAir}`);
   JSON.parse(readFileSync(join(project, "elements/procedures/gem_right_clicked_in_air.json"), "utf8"));
 
-  await app.click(".abtn", "Back to Ruby Gem"), clicks++;
+  await app.click(".ctxbar [data-crumb=back]"), clicks++;
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby Gem"`);
   const value = await app.eval<string>(`[...document.querySelectorAll(".frow")].find((r) => r.textContent.includes("Right-clicked in the air")).querySelector(".procpicked").title`);
   assert(value === "gem_right_clicked_in_air", `back on the item with the field set: ${value}`);
-  assert(await app.eval<string>(`document.querySelector(".actions .abtn").textContent`) === "Back to elements", "the item's Back goes to the list again");
+  assert(await app.eval<boolean>(`!document.querySelector(".ctxbar [data-crumb=back]") && !!document.querySelector(".ctxbar [data-crumb=section]")`), "the item's breadcrumb goes to the list again");
   console.log(`right-click procedure task: ${clicks} clicks, 0 keys (before: 13 clicks, 30 keys)`);
 
   // A second New on the same field picks a free id.

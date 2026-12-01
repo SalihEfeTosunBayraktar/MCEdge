@@ -19,11 +19,10 @@
               "key": "name",
               "type": "text",
               "label": "Table path",
-              "default": "blocks/",
+              "default": "",
               "mcreator": "name",
-              "required": true,
-              "pattern": "^[a-z0-9_/.-]+$",
-              "help": "Path such as blocks/my_block, entities/my_mob or chests/my_chest. Reusing a vanilla path overrides it."
+              "pattern": "[a-z0-9_.-]+(/[a-z0-9_.-]+)*",
+              "help": "Path such as blocks/my_block, entities/my_mob or chests/my_chest; empty uses the element id. Reusing a vanilla path overrides it."
             },
             {
               "key": "namespace",

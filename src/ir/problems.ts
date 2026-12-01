@@ -23,11 +23,15 @@ export const DEFAULT_SEVERITY: Partial<Record<CheckCode, Severity>> = {
   unknownIntegration: "warning",
   // text_translate written into a synced store: builds, but every player reads the server's language.
   translatedStore: "warning",
+  // java_code written for one loader is left out of the other loaders' builds (Q305).
+  javaCodeLoader: "warning",
   // Typed translation keys nothing uses: they cost nothing in the game, they are only leftovers (Q222).
   unusedTranslation: "info",
   // A texture drawn at a size that is not a whole multiple of it builds; it only looks blurred or stretched (Q275).
   guiImageScale: "warning",
   guiImageTooBig: "warning",
+  // A text in a font the project lacks is drawn in the default font (Q359).
+  fontMissing: "warning",
   // Legal values past a field's soft limit (warnAbove/warnBelow).
   unusualHigh: "info",
   unusualLow: "info",

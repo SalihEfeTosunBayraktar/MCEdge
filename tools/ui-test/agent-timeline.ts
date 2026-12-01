@@ -23,7 +23,7 @@ const openRuby = async (app: App) => {
   await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Ruby").id = "rubytile"`);
   await app.click("#rubytile", undefined, { double: true });
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby"`);
-  await app.click(".ltab", "Properties");
+  await app.click(".pageindex .pgi", "Properties");
 };
 const stepHead = (n: number) => `.tlstep[data-step="${n}"] .tlstephead`;
 
@@ -44,7 +44,7 @@ await run(async (app) => {
     await app.shot(`${OUT}/144-editor-field-dark.png`);
 
     // Step 2 (named): a new element and its texture; the list marks the element the agent is on.
-    await app.click(".abtn", "Back to elements");
+    await app.click(".ctxbar [data-crumb=section]");
     await mcp.call("begin_step", { title: "Add sapphire" });
     await mcp.call("create_element", { type: "item", id: "sapphire", values: { name: "Sapphire" } });
     await mcp.call("create_texture", { path: "textures/item/sapphire.png", width: 16, height: 16, fill: "#2e5c8a" });

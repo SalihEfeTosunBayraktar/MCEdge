@@ -5,10 +5,11 @@ import { elementsNaming } from "../../../../src/resources/resourceUse.ts";
 import { api } from "../api.ts";
 import { allElements } from "../model.ts";
 import { t, type StringKey } from "../strings.ts";
-import { ActionButton, DataTable, FindBar, FormGroup, FormRow } from "./ui.tsx";
-import { InspectorToggle, TabsRow, ViewShell, type DockSection } from "../dock/Dock.tsx";
+import { ActionButton, ContextLead, DataTable, FindBar, FormGroup, FormRow } from "./ui.tsx";
+import { DrawerToggle, TabsRow, ViewShell, useDrawer, type DockSection } from "../dock/Dock.tsx";
 import { useRevealQuery } from "../hooks/reveal.ts";
 import { groupRows, tableSections, useFolderDrop, useResourceFolders, useSelection } from "./ResourceFolders.tsx";
+import { reason } from "../ipcError.ts";
 
 const BASE_LANGUAGE = "en_us";
 
@@ -42,6 +43,7 @@ export function SoundsPane({ snapshot, onChanged, onImport, tabs }: Props) {
   const groups = groupRows(res.own, rows, (e) => e.name, !!q);
   const shown = groups.flatMap((g) => g.rows);
   const sel = useSelection(shown.map((e) => e.name), { selector: "tbody tr[data-key]", attr: "data-key" });
+  const drawer = useDrawer();
   const drop = useFolderDrop("sounds", res.moveInto);
   const sections = tableSections(res, drop, sel, groups);
   const current = sel.current ? events.find((e) => e.name === sel.current) : undefined;
@@ -91,12 +93,12 @@ export function SoundsPane({ snapshot, onChanged, onImport, tabs }: Props) {
 
   return (
     <>
+      <ContextLead><ActionButton icon="import" label={t("files.import.sound")} tone="primary" onClick={() => onImport("sound")} /></ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("sounds.search")} meta={t("sounds.count", { count: events.length })}
         actions={<>
-          <ActionButton icon="plus" label={t("sounds.new")} disabled={!files.length} onClick={() => (setCreating(true), sel.clear(), setError(undefined))} />
+          <ActionButton icon="plus" label={t("sounds.new")} disabled={!files.length} onClick={() => (setCreating(true), sel.clear(), setError(undefined), drawer.show())} />
           {res.toolbar(sel.chosen)}
-          <ActionButton icon="import" label={t("files.import.sound")} tone="primary" onClick={() => onImport("sound")} />
-          <InspectorToggle />
+          <DrawerToggle open={drawer.open} onToggle={drawer.toggle} />
         </>} />
       {res.hint}
       <TabsRow tabs={tabs} actions={sel.chosen.length > 0 && <>
@@ -105,7 +107,7 @@ export function SoundsPane({ snapshot, onChanged, onImport, tabs }: Props) {
         <ActionButton icon="trash" label={t("resources.delete")} tone="danger" title={current?.defined ? t("sounds.deleteEventHint") : undefined} onClick={() => void remove()} />
       </>} />
       <audio ref={audio} onEnded={() => setPlaying(false)} hidden />
-      <ViewShell sections={inspector} inspectorLabel={t("dock.inspector")} inspectorClass="resinsp">
+      <ViewShell sections={inspector} inspectorLabel={t("dock.inspector")} inspectorClass="resinsp" drawer={drawer.open} onCloseDrawer={drawer.close}>
         <div className="scrollarea texarea" ref={sel.area} onMouseDown={sel.startBox}>
           {sel.box && <div className="selbox" style={sel.box} />}
           {res.folderError && <p className="ferr">{res.folderError}</p>}
@@ -153,7 +155,7 @@ function EventForm({ snapshot, event, files, isNew, onSaved }: {
       setError(undefined);
       onSaved(next, name);
     } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setError(reason(e));
     }
   };
   return (

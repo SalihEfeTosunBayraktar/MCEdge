@@ -22,7 +22,12 @@ async function main(args: string[]): Promise<number> {
   const [command, projectArg] = args;
   if (command === "mcp" && projectArg) {
     // stdout belongs to the MCP protocol from here on; nothing else may print to it.
-    await serveMcp(projectArg, { allowHeadless: args.includes(EXECUTION.headlessFlag) });
+    const allowedProjects = args.flatMap((arg, i) => (arg === EXECUTION.projectsFlag ? [args[i + 1]] : []));
+    if (allowedProjects.some((dir) => !dir || dir.startsWith("--"))) {
+      console.error(messages.usage);
+      return 2;
+    }
+    await serveMcp(projectArg, { allowHeadless: args.includes(EXECUTION.headlessFlag), allowedProjects });
     return 0;
   }
   if (command === "engines") {
@@ -53,37 +58,48 @@ async function main(args: string[]): Promise<number> {
   }
 
   const all = listEngines();
-  const targets = args.includes("--target") && targetArg !== "all" ? all.filter((t) => t.id === targetArg) : all;
+  // Without --target: the engines the project chose (mod.engines), all of them when none is chosen (Q338).
+  const chosen = project.mod.engines?.length ? all.filter((t) => project.mod.engines!.includes(t.id)) : all;
+  const targets = args.includes("--target") && targetArg !== "all" ? all.filter((t) => t.id === targetArg) : chosen;
   if (!targets.length) {
     say("unknownTarget", { target: targetArg, available: all.map((t) => t.id).join(", ") });
     return 2;
   }
 
   let ok = 0;
+  let failed = 0;
   for (const target of targets) {
-    const outDir = join(projectDir, "out", target.id);
-    // Jars of the mods the project depends on, for the build's dev runs (KUYRUK 152).
-    if (runGradle) await resolveModDependencies(project.mod.dependencies, target, { onLine: (line) => process.stderr.write(`${line}\n`) });
-    const { skipped, warnings } = generateTarget(project, projectDir, target, outDir, { probe });
-    say("generated", { target: target.id, dir: outDir });
-    skipped.forEach((s) => say("skipped", { target: target.id, element: `${s.typeId}/${s.id}`, reason: s.reason }));
-    warnings.forEach((message) => say("warning", { target: target.id, message }));
-    if (!runGradle) continue;
-    await ensureToolchains(toolchainNeeds(target), ({ kind, version, received, total }) =>
-      process.stderr.write(`
+    // One engine failing (offline dependency lookup, a generator exception, Gradle) does not stop the others.
+    try {
+      const outDir = join(projectDir, "out", target.id);
+      // Jars of the mods the project depends on, for the build's dev runs (KUYRUK 152).
+      if (runGradle) await resolveModDependencies(project.mod.dependencies, target, { onLine: (line) => process.stderr.write(`${line}
+`) });
+      const { skipped, warnings } = generateTarget(project, projectDir, target, outDir, { probe });
+      say("generated", { target: target.id, dir: outDir });
+      skipped.forEach((s) => say("skipped", { target: target.id, element: `${s.typeId}/${s.id}`, reason: s.reason }));
+      warnings.forEach((message) => say("warning", { target: target.id, message }));
+      if (!runGradle) continue;
+      await ensureToolchains(toolchainNeeds(target), ({ kind, version, received, total }) =>
+        process.stderr.write(`
 ${kind} ${version}: ${Math.round(received / 1e6)}${total ? `/${Math.round(total / 1e6)}` : ""} MB`),
-    );
-    say("building", { target: target.id, gradle: target.gradle.version, jdk: target.gradle.jdk });
-    const result = await buildTarget(target, outDir);
-    if (result.ok && result.jar) {
-      ok++;
-      say("built", { target: target.id, jar: result.jar });
-    } else {
-      say("buildFailed", { target: target.id, code: result.exitCode, log: result.logFile });
+      );
+      say("building", { target: target.id, gradle: target.gradle.version, jdk: target.gradle.jdk });
+      const result = await buildTarget(target, outDir);
+      if (result.ok && result.jar) {
+        ok++;
+        say("built", { target: target.id, jar: result.jar });
+      } else {
+        failed++;
+        say("buildFailed", { target: target.id, code: result.exitCode, log: result.logFile });
+      }
+    } catch (error) {
+      failed++;
+      say("engineFailed", { target: target.id, message: error instanceof Error ? error.message : String(error) });
     }
   }
   if (runGradle) say("summary", { ok, total: targets.length });
-  return runGradle && ok !== targets.length ? 1 : 0;
+  return failed > 0 || (runGradle && ok !== targets.length) ? 1 : 0;
 }
 
 process.exitCode = await main(process.argv.slice(2));

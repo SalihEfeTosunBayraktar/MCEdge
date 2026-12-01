@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { disposeStage } from "./disposeStage.ts";
+import { applyScale, NO_SCALE, referenceCube, referenceX, type Scale3 } from "./blockScale.ts";
 import {
   DISPLAY_CONTEXTS,
   FACES,
@@ -15,6 +16,7 @@ import {
   type ResolvedModel,
 } from "../../../../src/resources/blockModel.ts";
 import vanillaModels from "../../../../config/vanilla-block-models.json" with { type: "json" };
+import { faceCorners } from "../../../../src/textures/uvFaces.ts";
 import { api } from "../api.ts";
 import { Icon } from "../components/Icon.tsx";
 import { animationClock, drawFrame, frameSize, loadPreviewTexture, onAnimationTick, type PreviewTexture } from "../textures/animatedTexture.ts";
@@ -39,6 +41,8 @@ interface Props {
   itemDisplay?: string;
   /** A block's own textures for model slots (slot -> project texture path), drawn instead of the model's. */
   textureOverrides?: Record<string, string>;
+  /** A block's scale (Q297): the model is drawn scaled around its bottom centre, with a one-block reference cube beside it (toggle). */
+  blockScale?: Scale3;
 }
 
 /**
@@ -48,11 +52,12 @@ interface Props {
  * Animated textures (.png.mcmeta) play as in the game (KUYRUK 166). The inventory and item frame contexts show the
  * model in an inventory slot or an item frame, seen from the front as the game draws them (KUYRUK 162).
  */
-function ModelPreviewLive({ dir, modId, model, textures, height = 260, itemDisplay, textureOverrides }: Props) {
+function ModelPreviewLive({ dir, modId, model, textures, height = 260, itemDisplay, textureOverrides, blockScale }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage>(undefined);
   const [view, setView] = useState<View>("block");
   const [scenery, setScenery] = useState(true);
+  const [reference, setReference] = useState(true);
   const [resolved, setResolved] = useState<ResolvedModel>();
   const [error, setError] = useState<string>();
   const [rev, setRev] = useState(0);
@@ -93,6 +98,10 @@ function ModelPreviewLive({ dir, modId, model, textures, height = 260, itemDispl
   const context = scenery && (view === "gui" || view === "fixed") ? view : undefined;
   useEffect(() => stage.current?.setContext(context), [context]);
 
+  // The block's scale only shapes the block view; the item contexts keep the model's own size.
+  const scaleKey = blockScale && view === "block" ? blockScale.join(",") : "";
+  useEffect(() => stage.current?.setScale(scaleKey ? (scaleKey.split(",").map(Number) as Scale3) : undefined, reference), [scaleKey, reference, resolved]);
+
   const contexts = DISPLAY_CONTEXTS.filter((c) => display[c]);
   return (
     <div className="modelpreview">
@@ -106,6 +115,11 @@ function ModelPreviewLive({ dir, modId, model, textures, height = 260, itemDispl
         <button type="button" className="abtn" title={t("model.resetView")} onClick={() => stage.current?.resetCamera()}>
           <Icon name="fit" size={14} />{t("model.resetView")}
         </button>
+        {blockScale && view === "block" && (
+          <label className="check mpreference" title={t("model.referenceTip")}>
+            <input type="checkbox" checked={reference} onChange={(e) => setReference(e.target.checked)} />{t("model.reference")}
+          </label>
+        )}
         {(view === "gui" || view === "fixed") && (
           <label className="check mpscenery" title={t("model.sceneryTip")}>
             <input type="checkbox" checked={scenery} onChange={(e) => setScenery(e.target.checked)} />{t(view === "gui" ? "model.scenery.gui" : "model.scenery.fixed")}
@@ -175,6 +189,8 @@ interface Stage {
   setDisplay(transform: ResolvedModel["display"][string] | undefined): void;
   /** Shows the model in an inventory slot ("gui") or an item frame ("fixed"), from the front; undefined: free view. */
   setContext(context: "gui" | "fixed" | undefined): void;
+  /** A block's scale (undefined: none) and whether the one-block reference cube stands beside the model. */
+  setScale(scale: Scale3 | undefined, reference: boolean): void;
   resetCamera(): void;
   dispose(): void;
 }
@@ -209,14 +225,18 @@ function createStage(node: HTMLDivElement): Stage {
   scene.add(display);
   let disposables: { dispose(): void }[] = [];
   let stopAnimation: (() => void) | undefined;
+  let shown: THREE.Object3D | undefined;
+  let scale: Scale3 | undefined;
+  let reference: ReturnType<typeof referenceCube> | undefined;
+  let framing = { cx: 0, f: 1 };
 
   const render = () => renderer.render(scene, context ? flat : camera);
   controls.addEventListener("change", render);
   flatControls.addEventListener("change", render);
   const resetCamera = () => {
     // Minecraft's inventory angle: looking down 30 degrees at the north-west corner.
-    camera.position.set(-30, 26, -30);
-    controls.target.set(0, 0, 0);
+    camera.position.set(framing.cx - 30 * framing.f, 26 * framing.f, -30 * framing.f);
+    controls.target.set(framing.cx, 0, 0);
     controls.update();
     flat.position.set(0, 0, 100);
     flat.zoom = 1;
@@ -258,6 +278,8 @@ function createStage(node: HTMLDivElement): Stage {
       if (model) {
         const built = buildModel(model, images);
         display.add(built.group);
+        shown = built.group;
+        applyScale(shown, scale ?? NO_SCALE);
         disposables = built.disposables;
         // Animated textures repaint their canvas on the shared clock; the scene redraws when a frame changed.
         if (built.animated.length) {
@@ -293,10 +315,36 @@ function createStage(node: HTMLDivElement): Stage {
       fitFlat();
       resetCamera();
     },
+    setScale(next, withReference) {
+      scale = next;
+      // For UI tests and agents: what the preview draws.
+      node.dataset.scale = next ? next.join(",") : "";
+      node.dataset.reference = next && withReference && !context ? "1" : "0";
+      if (shown) applyScale(shown, scale ?? NO_SCALE);
+      const wanted = !!scale && withReference && !context;
+      if (!wanted && reference) {
+        scene.remove(reference.group);
+        reference.dispose();
+        reference = undefined;
+      }
+      if (wanted && !reference) {
+        reference = referenceCube();
+        scene.add(reference.group);
+      }
+      const s = scale ?? NO_SCALE;
+      if (reference) reference.group.position.x = referenceX(s);
+      const f = (reference ? 1.6 : 1) * Math.max(1, ...s);
+      const cx = reference ? referenceX(s) / 2 : 0;
+      const changed = Math.abs(f - framing.f) > 0.3 || (cx === 0) !== (framing.cx === 0);
+      framing = { cx, f };
+      if (changed) resetCamera();
+      else render();
+    },
     resetCamera,
     dispose() {
       observer.disconnect();
       stopAnimation?.();
+      reference?.dispose();
       disposables.forEach((d) => d.dispose());
       disposeStage([controls, flatControls], renderer);
     },
@@ -361,19 +409,6 @@ function missingTexture(): HTMLCanvasElement {
   g.fillRect(0, 0, 8, 8);
   g.fillRect(8, 8, 8, 8);
   return canvas;
-}
-
-/** Corners of a face seen from outside, top-left first, clockwise; matches the UV corners (u1,v1) (u2,v1) (u2,v2) (u1,v2). */
-function faceCorners(e: ModelElement, face: FaceName): [number, number, number][] {
-  const [x1, y1, z1] = e.from, [x2, y2, z2] = e.to;
-  switch (face) {
-    case "north": return [[x2, y2, z1], [x1, y2, z1], [x1, y1, z1], [x2, y1, z1]];
-    case "south": return [[x1, y2, z2], [x2, y2, z2], [x2, y1, z2], [x1, y1, z2]];
-    case "west": return [[x1, y2, z1], [x1, y2, z2], [x1, y1, z2], [x1, y1, z1]];
-    case "east": return [[x2, y2, z2], [x2, y2, z1], [x2, y1, z1], [x2, y1, z2]];
-    case "up": return [[x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2]];
-    case "down": return [[x1, y1, z2], [x2, y1, z2], [x2, y1, z1], [x1, y1, z1]];
-  }
 }
 
 /** A face texture whose canvas follows its animation. */

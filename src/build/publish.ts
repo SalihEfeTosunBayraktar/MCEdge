@@ -1,10 +1,12 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { Engine } from "../engines/registry.ts";
 import type { ModInfo } from "../ir/types.ts";
+import { plainSecret } from "../secrets.ts";
 import { userDataDir } from "../userData.ts";
 import { git } from "../vcs/git.ts";
 import { engineSetup, logPath, runGradle } from "./gradle.ts";
+import { freePort } from "./rcon.ts";
 import { serverTasks } from "./runs.ts";
 
 /**
@@ -34,7 +36,9 @@ export function publishToken(platform: Platform): string | undefined {
   if (env) return env;
   let prefs: TokenPrefs | undefined;
   try {
+    // Outside the app a DPAPI-sealed token is opened here (Q341); one sealed by the old Electron safeStorage needs $MCEDGE_*_TOKEN.
     prefs = prefsReader ? prefsReader() : (JSON.parse(readFileSync(join(userDataDir(), "app-state.json"), "utf8")) as { preferences?: TokenPrefs }).preferences;
+    if (!prefsReader && prefs) prefs = { modrinthToken: plainSecret(prefs.modrinthToken), curseforgeToken: plainSecret(prefs.curseforgeToken) };
   } catch {
     prefs = undefined;
   }
@@ -81,10 +85,25 @@ const SMOKE_TIMEOUT = () => Number(process.env.MCEDGE_SMOKE_TIMEOUT_MS ?? 600_00
 
 export interface SmokeResult { ok: boolean; reason?: string; logFile: string }
 
+/**
+ * The smoke server listens on a free loopback port (Q344): with the port of run/server.properties (25565 by default) any
+ * other server on the machine, e.g. a test server the user or another tool runs, makes it fail to bind ("Encountered an
+ * unexpected exception"). Returns a function that puts the user's file back (or removes it when there was none).
+ */
+export async function useSmokePort(projectDir: string): Promise<() => void> {
+  const file = join(projectDir, "run", "server.properties");
+  const original = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  const lines = (original ?? "").split(/\r?\n/).filter((l) => l && !/^(server-port|server-ip)=/.test(l));
+  writeFileSync(file, [...lines, `server-port=${await freePort()}`, "server-ip=127.0.0.1"].join("\n") + "\n");
+  return () => (original === undefined ? rmSync(file, { force: true }) : writeFileSync(file, original));
+}
+
 /** Starts the engine's dedicated server with the built mod, waits for "Done (" and stops it. */
-export function smokeTestServer(engine: Engine, projectDir: string, onLine: (line: string) => void = () => {}): Promise<SmokeResult> {
+export async function smokeTestServer(engine: Engine, projectDir: string, onLine: (line: string) => void = () => {}): Promise<SmokeResult> {
   const setup = engineSetup(engine, projectDir);
   const logFile = logPath(setup, "mcedge-publish-server.log");
+  const tasks = serverTasks(setup);
+  const restore = await useSmokePort(projectDir);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result: Omit<SmokeResult, "logFile">) => {
@@ -92,9 +111,10 @@ export function smokeTestServer(engine: Engine, projectDir: string, onLine: (lin
       settled = true;
       clearTimeout(timer);
       run.stop();
-      resolve({ ...result, logFile });
+      // The server rewrites server.properties when it starts: the user's file goes back once it has exited.
+      void run.done.then(() => { restore(); resolve({ ...result, logFile }); });
     };
-    const run = runGradle(setup, serverTasks(setup), logFile, (line) => {
+    const run = runGradle(setup, tasks, logFile, (line) => {
       onLine(line);
       if (SERVER_READY.test(line)) finish({ ok: true });
       else if (/Failed to start the minecraft server|Encountered an unexpected exception|Mod loading has failed|crash-reports/i.test(line)) finish({ ok: false, reason: line.trim() });

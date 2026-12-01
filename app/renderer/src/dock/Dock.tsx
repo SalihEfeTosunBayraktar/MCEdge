@@ -69,17 +69,22 @@ interface ShellProps {
   /** Names the bar and the status strip for assistive technology. */
   label: string;
   /** Contents of the top bar, in order: back, identity, file and edit actions, then the zoom group; the inspector toggle is added at the end. */
-  bar: React.ReactNode;
-  railLabel: string;
+  bar?: React.ReactNode;
+  railLabel?: string;
   /** Tool buttons and separators (`RailButton`, `RailSeparator`). */
-  rail: React.ReactNode;
+  rail?: React.ReactNode;
   railClass?: string;
-  sections: DockSection[];
-  inspectorLabel: string;
+  sections?: DockSection[];
+  inspectorLabel?: string;
   /** Classes of the inspector aside and of its scrolling body (existing hooks of the editors: procpanel, guiform, paintform). */
   inspectorClass?: string;
   bodyClass?: string;
-  status: React.ReactNode;
+  status?: React.ReactNode;
+  /**
+   * The floating-card variant (Q352 phase 5, concept A): the canvas fills the whole shell and these cards, bars and buttons
+   * float over its corners. There is no bar, rail, inspector or status strip then; the editor's actions sit in the context bar.
+   */
+  floating?: React.ReactNode;
   /** Shown instead of the sections (the texture is still loading). */
   inspectorEmpty?: React.ReactNode;
   /** The canvas well. */
@@ -128,8 +133,15 @@ export function Inspector({ sections, label, className = "", bodyClass = "", emp
   );
 }
 
-export function EditorShell({ label, bar, railLabel, rail, railClass, sections, inspectorLabel, inspectorClass = "", bodyClass = "", status, inspectorEmpty, children }: ShellProps) {
+export function EditorShell({ label, bar, railLabel, rail, railClass, sections = [], inspectorLabel = "", inspectorClass = "", bodyClass = "", status, inspectorEmpty, floating, children }: ShellProps) {
   const [open] = useInspector();
+  if (floating !== undefined) {
+    return (
+      <div className="dk dk-float" role="group" aria-label={label}>
+        <div className="dk-well">{children}{floating}</div>
+      </div>
+    );
+  }
   return (
     <div className="dk">
       <div className="dk-bar actions" role="toolbar" aria-label={label}>
@@ -146,16 +158,75 @@ export function EditorShell({ label, bar, railLabel, rail, railClass, sections, 
   );
 }
 
+/** State of a list view's details drawer (Q352 phase 7): closed until the user asks for it (or a new row needs editing). */
+export function useDrawer(): { open: boolean; toggle: () => void; show: () => void; close: () => void } {
+  const [open, setOpen] = useState(false);
+  return { open, toggle: () => setOpen((o) => !o), show: () => setOpen(true), close: () => setOpen(false) };
+}
+
+/** The button that opens and closes a view's details drawer; it replaces the old always-open inspector toggle. */
+export function DrawerToggle({ open, onToggle, disabled }: { open: boolean; onToggle: () => void; disabled?: boolean }) {
+  return <ActionButton icon="info" label={t("dock.details")} pressed={open} disabled={disabled} onClick={onToggle} />;
+}
+
+/**
+ * A drawer over the right edge of a view, with a header and a close button; Escape closes it. The element grid's details
+ * drawer (Q352 phase 3) and the list views' drawers (phase 7) are this one.
+ */
+export function PanelDrawer({ title, label, className = "", testId, onClose, children }: {
+  title: string; label: string; className?: string; testId?: string; onClose: () => void; children: React.ReactNode;
+}) {
+  // The focus goes back to what opened the drawer when it closes (Q248), unless the user moved it elsewhere meanwhile.
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null));
+  useEffect(() => () => {
+    if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body)) opener.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <aside className={`griddrawer ${className}`} aria-label={label} data-testid={testId} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onClose())}>
+      <header>
+        <b>{title}</b>
+        <button type="button" className="abtn compact" title={t("grid.drawerClose")} aria-label={t("grid.drawerClose")} autoFocus onClick={onClose}><Icon name="close" size={12} /></button>
+      </header>
+      <div className="griddrawer-body">{children}</div>
+    </aside>
+  );
+}
+
+/** A drawer of sections one under the other (the grid's details, a list view's inspector sections). */
+export function SectionsDrawer({ sections, label, title, className = "", testId, onClose }: {
+  sections: DockSection[]; label: string; title: string; className?: string; testId?: string; onClose: () => void;
+}) {
+  return (
+    <PanelDrawer title={title} label={label} className={className} testId={testId} onClose={onClose}>
+      {sections.map((s) => (
+        <section key={s.id} className="gdsection">
+          <h3><Icon name={s.icon} size={14} /><span>{s.title}</span>{s.badge && <em>{s.badge}</em>}</h3>
+          {s.body}
+        </section>
+      ))}
+    </PanelDrawer>
+  );
+}
+
 /**
  * The shell of the views that are not canvas editors (Q279): the main column (`children`: bars, list, form) and an
  * optional inspector on the right, the same one the editors use. The main column keeps its own bars so each view's
- * existing structure and test hooks stay.
+ * existing structure and test hooks stay. With `drawer` (Q352 phase 7) the inspector is not a column: the list fills the
+ * view and the sections open in a drawer over its right edge while `drawer` is true.
  */
-export function ViewShell({ sections, inspectorLabel, inspectorClass = "", children }: {
-  sections?: DockSection[]; inspectorLabel?: string; inspectorClass?: string; children: React.ReactNode;
+export function ViewShell({ sections, inspectorLabel, inspectorClass = "", drawer, onCloseDrawer, children }: {
+  sections?: DockSection[]; inspectorLabel?: string; inspectorClass?: string; drawer?: boolean; onCloseDrawer?: () => void; children: React.ReactNode;
 }) {
   const [open] = useInspector();
   if (!sections?.length) return <>{children}</>;
+  if (drawer !== undefined) {
+    return (
+      <div className="dk-view drawerview">
+        <div className="dk-col">{children}</div>
+        {drawer && <SectionsDrawer sections={sections} label={inspectorLabel ?? t("dock.inspector")} title={t("dock.details")} className={inspectorClass} testId="view-drawer" onClose={() => onCloseDrawer?.()} />}
+      </div>
+    );
+  }
   return (
     <div className={`dk-view ${open ? "" : "shut"}`}>
       <div className="dk-col">{children}</div>
@@ -197,6 +268,12 @@ export function EmptyState({ icon, text, hint, children }: { icon: IconName; tex
       {children}
     </div>
   );
+}
+
+/** The sections of a floating card (Q352 phase 6): the same collapsible sections as the inspector's, re-rendered when one is toggled. */
+export function CardSections({ sections }: { sections: DockSection[] }) {
+  useVersion();
+  return <>{sections.map((s) => <Section key={s.id} section={s} />)}</>;
 }
 
 function Section({ section: s }: { section: DockSection }) {
@@ -278,6 +355,37 @@ export function ZoomGroup({ zoom, canOut, canIn, onOut, onIn, onFit, fitted, dis
       <output className="dk-zoomval" aria-live="off">{Math.round(zoom * 100)}%</output>
       <ActionButton hideLabel icon="zoomin" label={t("gui.zoomIn")} disabled={disabled || !canIn} onClick={onIn} />
       <ActionButton hideLabel icon="fit" label={t("dock.fit")} pressed={fitted} disabled={disabled} onClick={onFit} />
+    </div>
+  );
+}
+
+/**
+ * The size and zoom badge at the bottom right of a floating canvas: one button with `text` that opens a popover (`children`)
+ * above it; Escape or a click outside closes it and the focus goes back to the badge. `onToggle` reports the open state.
+ */
+export function ZoomBadge({ text, label, title, onToggle, children }: {
+  text: string; label: string; title: string; onToggle?: (open: boolean) => void; children: React.ReactNode;
+}) {
+  const [open, setOpenState] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const setOpen = (value: boolean) => (setOpenState(value), onToggle?.(value));
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => wrap.current?.contains(e.target as Node) || (setOpenState(false), onToggle?.(false));
+    document.addEventListener("mousedown", down);
+    return () => document.removeEventListener("mousedown", down);
+    // `onToggle` is a fresh closure every render; only the open state matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  return (
+    <div className="dk-badge" ref={wrap}
+      onKeyDown={(e) => e.key === "Escape" && open && (e.preventDefault(), e.stopPropagation(), setOpen(false), opener.current?.focus())}>
+      {open && <div className="dk-badgepop" role="group" aria-label={title}>{children}</div>}
+      <button type="button" ref={opener} className="abtn dk-badgebtn" aria-haspopup="true" aria-expanded={open} aria-label={`${label}: ${text}`} title={title}
+        onClick={() => setOpen(!open)}>
+        <span>{text}</span><Icon name="down" size={10} />
+      </button>
     </div>
   );
 }

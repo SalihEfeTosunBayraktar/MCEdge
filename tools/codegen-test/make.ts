@@ -1,28 +1,36 @@
 // Writes the codegen test project (project/): every element is its type's defaults plus the overrides in spec.ts
 // (list rows likewise). project/models and project/textures are kept files.
-// usage: node tools/codegen-test/make.ts
+// usage: node tools/codegen-test/make.ts [output dir]   (default project/; models/ and textures/ are only copied in by callers that need them)
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { newElement, typeFields } from "../../src/elements/model.ts";
+import { newElement, typeFields, type FieldDef } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { SPEC } from "./spec.ts";
 import { tCompound, tInt, tList, tStr, writeNbt } from "./nbt.ts";
 
-const dir = join(import.meta.dirname, "project");
+const dir = process.argv[2] ?? join(import.meta.dirname, "project");
+mkdirSync(dir, { recursive: true });
 rmSync(join(dir, "elements"), { recursive: true, force: true });
 writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "wavethree", name: "Wave Three", version: "0.1.0", package: "dev.mcedge.wavethree", authors: ["MCEdge"], description: "Codegen test", license: "MIT", website: "", credits: "", logo: "", dependencies: [] } }, null, 2));
 const registry = typeRegistry();
+/** Values with every list row completed by its sub-fields' defaults, recursively. */
+function fillRows(values: Record<string, unknown>, fields: FieldDef[]): Record<string, unknown> {
+  const filled = { ...values };
+  for (const field of fields) {
+    const rows = filled[field.key];
+    if (field.type === "list" && Array.isArray(rows)) {
+      filled[field.key] = rows.map((row) => fillRows({ ...Object.fromEntries((field.fields ?? []).map((f) => [f.key, f.default])), ...row }, field.fields ?? []));
+    }
+  }
+  return filled;
+}
 for (const [typeId, elements] of Object.entries(SPEC)) {
   const type = registry.byId.get(typeId)!;
   mkdirSync(join(dir, "elements", type.folder), { recursive: true });
   for (const [id, values] of Object.entries(elements)) {
-    // List rows get their sub-fields' defaults too, so the spec only names what it changes.
-    const filled = { ...values };
-    for (const field of typeFields(type)) {
-      const rows = filled[field.key];
-      if (field.type === "list" && Array.isArray(rows)) filled[field.key] = rows.map((row) => ({ ...Object.fromEntries((field.fields ?? []).map((f) => [f.key, f.default])), ...row }));
-    }
+    // List rows get their sub-fields' defaults too (nested lists as well), so the spec only names what it changes.
+    const filled = fillRows(values, typeFields(type));
     writeFileSync(join(dir, "elements", type.folder, `${id}.json`), JSON.stringify({ ...newElement(type, id), ...filled }, null, 2));
   }
 }

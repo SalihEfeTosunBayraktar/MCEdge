@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileAtomic } from "../fsAtomic.ts";
 import { join } from "node:path";
 import { newElement, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
@@ -250,7 +251,7 @@ export function saveTemplate(dir: string, template: { name: string; description?
   const saved: ElementTemplate = { name: template.name, ...(template.description ? { description: template.description } : {}), params: template.params, elements };
   const file = templateFile(dir, template.name);
   mkdirSync(join(dir, "templates"), { recursive: true });
-  writeFileSync(file, JSON.stringify(saved, null, 2) + "\n");
+  writeFileAtomic(file, JSON.stringify(saved, null, 2) + "\n");
   return saved;
 }
 

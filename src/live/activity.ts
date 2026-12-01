@@ -74,7 +74,7 @@ export interface Presence {
   agentRuns?: "ask" | "allow";
 }
 
-const liveDir = (dir: string) => {
+export const liveDir = (dir: string) => {
   const path = join(dir, LIVE_DIR);
   mkdirSync(path, { recursive: true });
   // Session state, never versioned: the folder ignores itself.

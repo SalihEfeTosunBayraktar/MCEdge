@@ -38,7 +38,7 @@ for (const id of ids) {
   for (const page of type.pages) {
     known.pages.add(page.id);
     need(t.pages?.[page.id], `${id}.pages.${page.id}`);
-    for (const g of page.groups) { known.groups.add(g.title); need(t.groups?.[g.title], `${id}.groups.${g.title}`); walk(g.fields, ""); }
+    for (const g of page.groups) { if (g.section) { known.groups.add(g.section); need(t.groups?.[g.section], `${id}.groups.${g.section}`); } known.groups.add(g.title); need(t.groups?.[g.title], `${id}.groups.${g.title}`); walk(g.fields, ""); }
   }
   for (const [section, keys] of Object.entries(known)) for (const k of Object.keys(t[section] ?? {})) if (!keys.has(k)) bad(`${id}.${section}.${k} only in tr`);
 }

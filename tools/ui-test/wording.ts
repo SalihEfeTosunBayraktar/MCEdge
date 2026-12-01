@@ -6,7 +6,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openDetails, REPO, run, type App, evidence } from "./cdp.ts";
 
 const lang = (process.argv[2] ?? "en") as "en" | "tr";
 const theme = (process.argv[3] ?? "dark") as "dark" | "light";
@@ -28,18 +28,20 @@ await run(async (app) => {
   if (suffix === "before") return;
 
   await app.click(".rtab", s["section.elements"]);
-  // Q279: New sits in the 40 px bar; the path strip holds New folder and Unused, and the actions of a selection once one exists.
-  const all = () => app.eval<string[]>(`[...document.querySelectorAll(".view .actions .abtn:not(.compact)")].map((b) => b.textContent)`);
-  assert(JSON.stringify(await all()) === JSON.stringify([s["action.new"], s["folders.new"], s["refs.unused"]]), `element toolbars before a selection: ${(await all()).join(" | ")}`);
+  // Q352 phase 3: + New sits in the context bar and View in the find bar (New folder moved into the New popup, Unused into the View popover);
+  // the actions of a selection float in their own bar once one exists.
+  const all = () => app.eval<string[]>(`[...document.querySelectorAll(".ctxbar .abtn:not(.compact), .view .findbar .abtn:not(.compact), .selbar .abtn:not(.compact)")].filter((b) => !b.closest(".ctxopen, .viewpop")).map((b) => b.textContent.trim())`);
+  assert(JSON.stringify(await all()) === JSON.stringify([s["action.new"], s["grid.view"]]), `element toolbars before a selection: ${(await all()).join(" | ")}`);
   await app.click(".tiles .tile");
   const elements = await all();
-  assert(JSON.stringify(elements) === JSON.stringify([s["action.new"], s["folders.new"], s["refs.unused"], s["action.edit"], s["action.duplicate"], s["folders.move"], s["action.deleteSelected"]]),
+  assert(JSON.stringify(elements) === JSON.stringify([s["action.new"], s["grid.view"], s["action.edit"], s["action.duplicate"], s["folders.move"], s["dock.details"], s["action.delete"]]),
     `element toolbar: ${elements.join(" | ")}`);
 
   await app.click(".rtab", s["section.tags"]);
   await app.click(".view .grid tbody tr");
   const tags = await toolbar(app);
-  assert(JSON.stringify(tags) === JSON.stringify([s["tags.common"], s["action.deleteSelected"], s["tags.add"]]), `tags toolbar holds tag actions only: ${tags.join(" | ")}`);
+  assert(JSON.stringify(tags) === JSON.stringify([s["tags.common"], s["action.deleteSelected"], s["dock.details"]]), `tags toolbar holds tag actions only (New tag is in the context bar): ${tags.join(" | ")}`);
+  await openDetails(app);
   const bar = await app.eval<string[]>(`[...document.querySelectorAll(".tagsinsp .minibar .mbtn")].map((b) => b.textContent)`);
   assert(JSON.stringify(bar) === JSON.stringify([s["tags.addEntry"], s["tags.removeEntry"]]), `entry actions in the inspector: ${bar.join(" | ")}`);
   // Add and remove an entry from the panel bar.

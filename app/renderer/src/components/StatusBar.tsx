@@ -1,7 +1,7 @@
 import { isRunKey } from "../../../shared/api.ts";
 import type { PanelId } from "./BottomPanel.tsx";
 import type { EngineBuild } from "../model.ts";
-import { useSaving } from "../saveStatus.ts";
+import { useSaveFailure, useSaving } from "../saveStatus.ts";
 import { t } from "../strings.ts";
 import { Icon } from "./Icon.tsx";
 import { gameRunning, UpdateItem } from "./Updates.tsx";
@@ -24,6 +24,7 @@ interface Props {
 /** Save state, problems, active engine and Gradle state; an update in progress shows with or without a project (Q207). */
 export function StatusBar({ problems, builds, engineName, agent, onOpenPanel, onTogglePanel, panelOpen, open }: Props) {
   const saving = useSaving();
+  const saveFailure = useSaveFailure();
   const entries = Object.entries(builds);
   const running = entries.find(([, b]) => b.status === "running" || b.status === "waiting");
   // Client runs end with a non-zero code when stopped; only real builds count toward the summary.
@@ -47,6 +48,13 @@ export function StatusBar({ problems, builds, engineName, agent, onOpenPanel, on
         <Icon name={saving ? "edit" : "check"} />
         {t(saving ? "editor.saving" : "editor.saved")}
       </span>
+      {saveFailure && (
+        <span className="smsg savefailed" role="alert">
+          <Icon name="warn" />
+          <span className="savefailtext" title={saveFailure.message}>{t("editor.saveFailed", { message: saveFailure.message })}</span>
+          <button className="sitem" onClick={saveFailure.retry}>{t("editor.saveRetry")}</button>
+        </span>
+      )}
       <button className={`sgrow toggle ${panelOpen ? "shown" : ""}`} title={t("status.togglePanel")} aria-label={t("status.togglePanel")}
         aria-expanded={panelOpen} onClick={(e) => e.detail < 2 && onTogglePanel()}>
         <Icon name="up" />

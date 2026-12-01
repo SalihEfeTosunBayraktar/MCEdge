@@ -160,7 +160,9 @@ export function preview(layout: Layout, loadImage: (path: string) => Pixels | un
   };
   const zOf = (w: Widget) => num(w.z, 0);
   for (const { w, box } of items) if ((w.kind === "image" || w.kind === "state_image") && zOf(w) <= 0) drawImage(w, box);
-  for (const { w, box } of items) {
+  // Q346: buttons with slotLayer "above" are drawn after the labels, where the game draws them over the slots' items.
+  const above = (w: Widget) => (w.kind === "button" && w.invisible !== true || w.kind === "image_button") && w.slotLayer === "above";
+  const drawWidget = (w: Widget, box: Box) => {
     if (w.kind === "button" && w.invisible !== true) {
       rect(c, box, [0, 0, 0]);
       bevel(c, { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2 }, [111, 111, 111], [170, 170, 170], [72, 72, 72]);
@@ -180,7 +182,8 @@ export function preview(layout: Layout, loadImage: (path: string) => Pixels | un
       if (w.checked === true) text(c, "x", square.x + 6, square.y + 4, [255, 255, 255]);
       text(c, str(w.text), box.x + 21, box.y + 4, [224, 224, 224], 1, true);
     }
-  }
+  };
+  for (const { w, box } of items) if (!above(w)) drawWidget(w, box);
   const drawLabel = (w: Widget, box: Box) => {
     const s = scaleOf(w), t = str(w.text) || (w.textProcedure ? `[${str(w.textProcedure)}]` : "[text]");
     if (str(w.background)) {
@@ -190,6 +193,7 @@ export function preview(layout: Layout, loadImage: (path: string) => Pixels | un
     text(c, t, box.x, box.y, hexRgb(str(w.color), [64, 64, 64]), s);
   };
   for (const { w, box } of items) if (w.kind === "label" && zOf(w) <= 0) drawLabel(w, box);
+  for (const { w, box } of items) if (above(w)) drawWidget(w, box);
   for (const { w, box } of items) if (zOf(w) > 0) w.kind === "label" ? drawLabel(w, box) : drawImage(w, box);
   const marked = new Set((options.highlight ?? []).map(String));
   for (const { w, i, box } of items) {

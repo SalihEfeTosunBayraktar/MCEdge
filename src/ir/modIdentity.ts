@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { modIdProblem } from "./modId.ts";
 import { loadProject, needsMigration, saveModInfo } from "./storage.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * Changing the mod id and/or the Java package of a project (KUYRUK 121). The mod id is the namespace of everything the
@@ -10,7 +12,6 @@ import { loadProject, needsMigration, saveModInfo } from "./storage.ts";
  * java_code blocks). Everything is computed first; a failed write puts every file back.
  */
 
-const MOD_ID = /^[a-z][a-z0-9_]{1,63}$/;
 const PACKAGE = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/;
 const TEXT_EXTENSIONS = [".json", ".mcfunction", ".txt"];
 
@@ -34,10 +35,11 @@ export interface IdentityResult {
 }
 
 /** Why the change cannot be made, or undefined. */
-export function identityProblem(current: { id: string; package: string }, change: IdentityChange): string | undefined {
-  if (change.modId !== undefined && !MOD_ID.test(change.modId)) return `"${change.modId}" is not a valid mod id: 2-64 lowercase letters, digits and _, starting with a letter`;
-  if (change.package !== undefined && !PACKAGE.test(change.package)) return `"${change.package}" is not a valid Java package: lowercase names separated by dots`;
-  if ((change.modId ?? current.id) === current.id && (change.package ?? current.package) === current.package) return "nothing to change: the mod id and package are the current ones";
+export function identityProblem(current: { id: string; package: string }, change: IdentityChange): UserError | undefined {
+  const modId = change.modId === undefined ? undefined : modIdProblem(change.modId);
+  if (modId) return modId;
+  if (change.package !== undefined && !PACKAGE.test(change.package)) return new UserError("error.package.invalid", { package: change.package });
+  if ((change.modId ?? current.id) === current.id && (change.package ?? current.package) === current.package) return new UserError("error.identity.nothing");
   return undefined;
 }
 
@@ -78,10 +80,10 @@ interface Plan {
 }
 
 function plan(dir: string, change: IdentityChange): Plan {
-  if (needsMigration(dir)) throw new Error("this project uses an older layout; open it in MCEdge once (the first save migrates it) before changing its identity");
+  if (needsMigration(dir)) throw new UserError("error.identity.oldLayout");
   const mod = loadProject(dir).mod;
   const problem = identityProblem(mod, change);
-  if (problem) throw new Error(problem);
+  if (problem) throw problem;
   const newId = change.modId ?? mod.id;
   const newPackage = change.package ?? mod.package;
   const idChanges = newId !== mod.id;
@@ -96,7 +98,7 @@ function plan(dir: string, change: IdentityChange): Plan {
     for (const key of all) {
       const next = renameKey(key, mod.id, newId);
       if (next === key) continue;
-      if (all.has(next)) throw new Error(`translation key "${next}" already exists; it would collide with the renamed "${key}"`);
+      if (all.has(next)) throw new UserError("error.identity.keyCollides", { next, key });
       keys.set(key, next);
     }
   }
@@ -131,7 +133,7 @@ function plan(dir: string, change: IdentityChange): Plan {
 
   let datapackMoved: IdentityResult["datapackMoved"];
   if (idChanges && existsSync(join(dir, "datapack", mod.id))) {
-    if (existsSync(join(dir, "datapack", newId))) throw new Error(`datapack/${newId} already exists; move or merge it before changing the mod id`);
+    if (existsSync(join(dir, "datapack", newId))) throw new UserError("error.identity.datapackExists", { id: newId });
     datapackMoved = { from: `datapack/${mod.id}`, to: `datapack/${newId}` };
   }
   return {
@@ -183,7 +185,7 @@ export function changeModIdentity(dir: string, change: IdentityChange, options: 
     if (moved) restore(() => renameSync(join(dir, result.datapackMoved!.to), join(dir, result.datapackMoved!.from)), result.datapackMoved!.to);
     for (const [file, bytes] of snapshot) restore(() => writeFileSync(file, bytes), file);
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(undone.length ? `identity change failed (${reason}) and these could not be restored: ${undone.join("; ")}` : `identity change failed and was undone: ${reason}`);
+    throw undone.length ? new UserError("error.identity.partial", { reason, files: undone.join("; ") }) : new UserError("error.identity.undone", { reason });
   }
   const written = result.datapackMoved
     ? touched.map((f) => f.replace(join(dir, result.datapackMoved!.from), join(dir, result.datapackMoved!.to)))

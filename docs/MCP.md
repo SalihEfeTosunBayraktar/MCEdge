@@ -1,7 +1,8 @@
 # MCP server
 
 MCEdge is MCP-first: an AI agent connected over the Model Context Protocol can do everything the app can. The
-server works on one project folder, an MCEdge project or a plain Gradle mod (code project mode). It talks over stdio;
+server works on one project folder at a time, an MCEdge project or a plain Gradle mod (code project mode); `open_project`
+moves it to another one the user allowed. It talks over stdio;
 the AI client starts it.
 
 **Installed app** (no Node.js or sources needed, Q201): the client runs the app's exe as Node, with the environment
@@ -28,12 +29,18 @@ not pass stdio through.
 node src/cli.ts mcp <project folder>
 ```
 
+**More than one project** (Q314): add `--allow-projects <folder>` (repeatable; a project, or a folder with projects in it)
+after the project folder, and the agent can move the server with `open_project`. Without it the server stays on its own
+project. Every tool is bound to the open project: a switch removes all tools and registers the new project's (the client
+gets `tools/list_changed`), and a "for this session" run approval does not carry over. It is refused while another call, a
+game or a Gradle task of the open project runs. Check: `node tools/mcp-test/open-project.ts`.
+
 Every write goes to the same files the app reads (`mcedge.json`, `elements/<folder>/<id>.json`, `textures/`, ...),
 through the same core functions the app uses. Tools answer with JSON text;
 a tool that fails returns an error result with the reason. Paths are project-relative with forward slashes unless
 a tool says "absolute" (files to import, export targets).
 
-Tools marked *MCEdge* exist only for MCEdge projects; the rest also work on Gradle mods. `tools/mcp-test/` holds
+The server registers 173 distinct tools in `src/mcp/` (counted from the `registerTool` calls; `export_jar` is registered twice, once for MCEdge projects and once for Gradle mods, and `generate_texture` exists only while a healthy add-on provides it). The tables below describe them by area. Tools marked *MCEdge* exist only for MCEdge projects; the rest also work on Gradle mods. `tools/mcp-test/` holds
 the tests (`surface.ts` walks every area below, `menu-commands.ts` covers resources and Gradle runs). They start the
 source server; with `MCEDGE_MCP_EXE=<install folder>\MCEdge.exe` they start an installed or packaged app's instead, and
 `installed.ts` checks that one end to end (clean stdout, tool list, reads and a write on a copy of examples/hello).
@@ -42,7 +49,8 @@ source server; with `MCEDGE_MCP_EXE=<install folder>\MCEdge.exe` they start an i
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `project_info` | - | Kind (mcedge or gradle), name, mod settings and engines, or the Gradle mod's JDK, and `memory`: the limits light mode (Preferences > Performance) gives Gradle and jdtls (`mode` normal or low, `jdtlsMb`, `gradleMb`; absent leaves the project's own setting). Builds you start run with them, so a low heap can fail a big build: say so to the user instead of raising it yourself. |
+| `project_info` | - | Kind (mcedge or gradle), name, mod settings and engines, `activeEngine` (`id`, `selectedAt`, `lastRunAt`: the engine the user last selected and ran in the app, absent until they chose one; build and run that engine unless told otherwise instead of guessing from `out/`), or the Gradle mod's JDK, and `memory`: the limits light mode (Preferences > Performance) gives Gradle and jdtls (`mode` normal or low, `jdtlsMb`, `gradleMb`; absent leaves the project's own setting). Builds you start run with them, so a low heap can fail a big build: say so to the user instead of raising it yourself. |
+| `open_project` | `dir` (absolute) | Opens another project in this server: every tool works on it from then on. Only in folders allowed with `--allow-projects`; refused while a call, game or Gradle task of the open project runs. Returns `dir`, `kind`, `name` |
 | `create_project` | `parent` (absolute), `name`, `modId`, `package?`, `engines?`, `template?` (`empty`, `example`), `starter?` (`{ id, params }` of the gallery, added to an empty project), `folder?`, `author?` | File > New project (KUYRUK 126): makes `<parent>/<folder or modId>` (must not exist or be empty). `empty` has no elements; `example` is the bundled example (item, block, tool, recipes, creative tab) renamed to the new mod id and package, without its dependencies. The package defaults to `com.<author or example>.<modId>`; `engines` saves the target engines. This server stays on its project; run `mcedge mcp <new folder>` to work in the new one. |
 | `get_mod` *MCEdge* | - | Mod settings: id, name, version, package, authors, description, license, website, credits, logo, dependencies. |
 | `update_mod` *MCEdge* | `name`, `id`, `version`, `package`, `engines`, `authors`, `description`, `license`, `website`, `credits`, `logo`, `dependencies` | Changes only the given keys; `dependencies` replaces the list of `{ modId, version, required, side, source? }`; `source` says where dev runs get the jar: Modrinth by default (slug = modId, or `source.modrinth`; a mod Modrinth lacks is tried on CurseForge by `modId` when the computer has a CurseForge API key), `source.curseforge` (CurseForge project slug or numeric id; KUYRUK 173), or `source.maven` (`group:artifact:version`, `{loader}` and `{mc}` filled per engine) from `source.repository`. The CurseForge API key is set by the user in the app's Preferences (or `MCEDGE_CURSEFORGE_KEY`), never in the project. A new `id` or `package` goes through `change_mod_identity`, so ids and keys follow. Returns the settings and the problems about them. |
@@ -59,7 +67,7 @@ source server; with `MCEDGE_MCP_EXE=<install folder>\MCEdge.exe` they start an i
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `list_element_types` | - | Id, name, folder and description of the 37 element types. |
+| `list_element_types` | - | Id, name, folder and description of the 41 element types. |
 | `element_type_schema` | `type` | The type's pages, groups and fields (key, type, label, help, default, options, limits, showIf) and the JSON schema of its elements. Field formats: [ELEMENT-TYPES.md](ELEMENT-TYPES.md). |
 | `list_elements` | `type?`, `query?`, `folder?`, `withProblems?`, `notGeneratedOn?`, `limit?`, `offset?` | Type, id, display name and folder of the elements, paged: `{ total, offset, limit, next, elements }`. The default page is 100 elements (about 11 KB), at most 500. `query` matches the id or display name, `folder` is a folder and everything below it (`""`: elements in no folder). `withProblems` keeps elements with validation problems (with their `problems` count), `notGeneratedOn` (an engine id) those whose type that engine does not generate, as the element list's filters. |
 | `read_element` | `type`, `id` | The stored values. |
@@ -121,6 +129,7 @@ locked class) and `tools/ui-test/locked-code.ts` test it.
 | `read_procedure` | `id`, `engine?`, `java?` | Settings, block program (IR JSON), needed dependencies, trigger dependencies, engine warnings, generated Java. |
 | `write_procedure` | `id`, `program`, `title?`, `globalTrigger?`, `returnType?` | Creates or replaces a procedure from IR JSON (`{ format: 1, variables, stacks: [{ x, y, blocks }] }`); returns its warnings. `java_code` blocks take `gen` (Minecraft version) and an optional `loader` (`any` default, `neoforge`, `forge`, `fabric`): the block is emitted only where both match, otherwise it is skipped with a "not generated" warning. Use `loader` for Java that imports one loader's classes. |
 | `write_ai_goals` | `entity`, `program` | A living entity's AI goals from IR JSON (goal blocks of category "ai"). |
+| `inspect_model` | `name` | What the 3D model preview draws for a project block model (`models/<name>.json`): the project parent chain, cube and rotated cube counts, bounds in 0-16 units, every texture variable and face texture with the project PNG it resolves to (or why it shows as missing), and the display contexts it defines. |
 | `entity_models` | - | Project entity models with their parts, texture size and animations. |
 
 Bubbles (Q216) are ordinary elements of type `bubble`: `create_element` / `update_element` / `read_element` with the
@@ -132,13 +141,31 @@ procedures showing a bubble. Show / hide timing (Q228) is the general element fi
 field, and `element_type_schema` lists them (`bubble`, `radial_menu` with the opening transition only). The old
 `animation` / `animationTicks` fields are gone; saved values load as the new ones. Check: `node tools/codegen-test/bubble-mcp-check.ts`.
 
+Holograms (Q288) are ordinary elements of type `hologram`: `create_element` / `update_element` / `read_element` with the
+fields of `element_type_schema` `hologram`: `lines` (rows `kind` `text` / `icon` / `item`, `text`, `icon` project PNG,
+`item` id, `size` pixels), `textColor`, `textShadow`, `textBackground`, `scale`, `facing` (`billboard`, `vertical`,
+`fixed` with `rotation`), `offset`, `viewDistance` and the Q228 timing fields with `duration` (the active time).
+`procedure_blocks` `category: "holograms"` lists `hologram_place`, `hologram_attach` (field `hologram`, registry
+`hologram_element`), `hologram_set_line` and `hologram_remove`; `find_references` lists the procedures placing a
+hologram. Check: `node tools/codegen-test/hologram-mcp-check.ts`.
+
+Toasts (Q289) are ordinary elements of type `toast`: `create_element` / `update_element` / `read_element` with the fields
+of `element_type_schema` `toast`: `title`, `text`, `icon`, `iconSize`, `titleColor`, `textColor`, `backgroundColor`,
+`backgroundOpacity`, `borderColor`, `width`, `corner`, `margin`, the Q228 timing fields with `duration` (the active time)
+and `sound`. `procedure_blocks` `category: "toasts"` lists `toast_show` and `toast_show_all` (field `toast`, registry
+`toast_element`; `title` and `text` fill the designed `{title}` / `{text}`); `find_references` lists the procedures
+showing a toast. Check: `node tools/codegen-test/toast-mcp-check.ts`.
+
 Seatable blocks (Q225) are block fields: `update_element` a block with `seatable: true` and `seats` (rows `x`, `y`, `z` in
 block pixels for the block facing north, `yaw` from its front, `pose` `sit` or `lie`), `seatHeightMode` (`auto` from the boxes, `manual` uses
-`y`), `seatEmptyHand`, `seatDismount` (`top`, `front`, `back`); `element_type_schema` `block` lists them on the `seat`
-page (see docs/ELEMENT-TYPES.md). `procedure_blocks` `category: "entity"` lists `entity_sit_on_block`,
+`y`), `seatEmptyHand`, `seatDismount` (`top`, `front`, `back`); `element_type_schema` `block` lists them on the `extra`
+page, group Seat (see docs/ELEMENT-TYPES.md). `procedure_blocks` `category: "entity"` lists `entity_sit_on_block`,
 `entity_is_sitting` and `entity_stand_up`. Multi-blocks (Q226): `multiBlock: true` on a plain block lets its
 `boundingBoxes` reach past 0..16; every covered cell becomes a part of the block (`element_type_schema` `block`,
-`bounding_boxes` page). Check: `node tools/codegen-test/seat-mcp-check.ts`.
+`extra` page, group Spans several blocks). Check: `node tools/codegen-test/seat-mcp-check.ts`.
+Block scale (Q297) is block fields too: `update_element` a block with `scaleX`, `scaleY`, `scaleZ` (0.0625 to 8, default 1;
+`scaleLinked` is the editor's lock) scales its project model, bounding boxes, seats and multi-block cells together
+(see docs/ELEMENT-TYPES.md).
 
 Radial menus (Q227) are ordinary elements of type `radial_menu`: `create_element` / `update_element` / `read_element` with
 the fields of `element_type_schema` `radial_menu` (tabs with slices, see docs/ELEMENT-TYPES.md). `procedure_blocks`
@@ -152,6 +179,9 @@ the fields of `element_type_schema` `radial_menu` (tabs with slices, see docs/EL
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `get_variables` | - | Global variables: name, type, scope, initial value. |
+| `import_texture` | `file` (absolute), `to`, `overwrite?` | Copies a PNG from this computer into the project as a texture, with its `.mcmeta` animation file when one sits beside it. Refuses to replace an existing texture unless `overwrite` is true. |
+| `copy_texture` | `path`, `to`, `overwrite?` | Save as for textures: copies a project PNG (and its `.mcmeta`) to another name or folder, for example to edit a copy. Refuses to replace an existing texture unless `overwrite` is true. |
+| `flip_texture` | `path`, `axis` (`horizontal`, `vertical`) | Mirrors a whole texture left-right or top-bottom, like the editor's Flip buttons. |
 | `export_texture` | `path`, `target` | Copies a project texture, with its `.mcmeta`, to an absolute path outside the project. |
 | `set_variables` | `variables` | Replaces the list; names are Java identifiers, unique. |
 
@@ -195,6 +225,18 @@ Colours are `#rrggbb`, `#rrggbbaa` or `transparent`; reads return `#rrggbbaa`.
 | `adjust_texture` | `path`, `hue?` (-180 to 180), `desaturate?` (0 to 1), `rect?` | Adjust colours: shift the hue, take out colour; the whole texture or a rectangle. |
 | `delete_texture` | `path` | Refused while an element or the mod logo uses it. |
 | `set_texture_animation` | `path`, `frametime?`, `interpolate?`, `frames?`, `mode?`, `still?` | The texture editor's Animation panel: a vertical strip of square frames with `<png>.mcmeta`. `mode` (Q229): `loop` (default), `hold_last` (play once, stay on the last frame), `hold_first` (play once, then show the first frame), `ping_pong` (forwards, then backwards); stored in the .mcmeta's own `"mcedge"` section, which the game ignores, and generated as the vanilla frame list that plays it. Blocks and items start a once mode when the player enters a world (and after a resource reload); GUI images when their `animationStart` says (`open`, `always`, `procedure`: the `gui_image_restart` block). `still: true` deletes the .mcmeta. |
+
+## App add-ons (Q291)
+
+Add-ons are installed in the app (Settings > Add-ons), once per user; agents cannot install them. A slot's tool exists
+only while an installed add-on that provides the slot passed its last `health` check (docs/MODULES.md 13); the tool list
+changes while connected (`tools/list_changed`). The MCP server starts its own add-on process on the first call and stops
+it after the idle time of `config/addons.json`.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `list_addons` | - | Add-ons in the catalogue and installed ones: version, healthy, folder, running process, available update, and the slots provided now. |
+| `generate_texture` | `prompt`, `language?` (`en`, `tr`), `size?` (8, 16, 32, 64), `count?` (1-4), `seed?`, `path` | Slot `texture.generate`: the add-on draws the images, MCEdge checks each is a `size` x `size` PNG and saves it (`<name>_2.png` ... for more); never overwrites. |
 
 ## Pixel art (Q271)
 
@@ -243,8 +285,8 @@ Design help on top of the layout tools. `gui_design_guide` is the guidance (conf
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `list_resources` | - | Sounds, models and structures with the id elements use (`<modid>:<name>` or the model name); models also give their kind (`json`, `obj`, `java`, `bbmodel`) and the element fields using them (`block/ruby_lamp.customModelName`). Assign a model with `update_element` on a `model` field whose `modelKinds` lists that kind; `coverage` shows what each engine generates. Every project structure is packed into the mod, and procedures read its blocks one by one with the `structure_*` blocks (`procedure_blocks` with query `structure_`). |
-| `import_resources` | `kind` (`sound`, `model`, `structure`), `files` (absolute) | Copies .ogg / .json .java .obj .mtl / .nbt files; a Blockbench `.bbmodel` becomes a JSON block model with its textures in `textures/block`. |
+| `list_resources` | - | Sounds, models, structures and fonts (with their fonts.json settings, Q359) with the id elements use (`<modid>:<name>` or the model name); models also give their kind (`json`, `obj`, `java`, `bbmodel`) and the element fields using them (`block/ruby_lamp.customModelName`). Assign a model with `update_element` on a `model` field whose `modelKinds` lists that kind; `coverage` shows what each engine generates. Every project structure is packed into the mod, and procedures read its blocks one by one with the `structure_*` blocks (`procedure_blocks` with query `structure_`). |
+| `import_resources` | `kind` (`sound`, `model`, `structure`, `font`), `files` (absolute) | Copies .ogg / .json .java .obj .mtl / .nbt / .ttf .otf .png (bitmap font, 16 x 16 cells) files; a Blockbench `.bbmodel` becomes a JSON block model with its textures in `textures/block`. |
 | `minecraft_ids` | `kind?`, `query?` | Tools > Minecraft data lists: the game ids the editor knows by kind; without kind the kinds and counts. |
 | `list_common_tags` | - | Tags > Common tags: common tags with the elements of this mod each suggests; add one with `set_tag`. |
 | `clear_gradle_caches` | - | Build & run > Clear Gradle caches: removes out/<engine>/build and .gradle. |
@@ -256,7 +298,7 @@ Design help on top of the layout tools. `gui_design_guide` is the guidance (conf
 | `list_animations` | - | Model animations in models/ (Resources > Animations), with length and loop mode. |
 | `model_textures` | `block`, `set?` | Texture slots of a block's custom model (JSON variables without `particle`, OBJ materials), what the model names for each and the project texture the block maps it to (`customModelTextures`). `set` maps slots (`{"0": "textures/blocks/x.png"}`, `""` removes one) and saves the block; generated on all engines as the block model's own textures over the model's. A Java model (renderType 4) draws with the main texture. |
 | `edit_in_blockbench` | `model`, `action?` (open, sync, stop), `block?`, `launch?`, `program?` | Edit in Blockbench (KUYRUK 171): copies the JSON model and the project textures it names (with `block`, that block's `customModelTextures`) to a work folder (`assets/<ns>/models`, `assets/<ns>/textures`), starts Blockbench on it and copies its saves back (the model with the block's own slots put back, changed textures to their files, new ones to `textures/<path>.png`). `sync` copies back now, `stop` ends the watch. |
-| `texture_folders` | `kind?` (textures, sounds, models, structures), `action?` (list, create, rename, remove, move, move_folder, color, icon), `path?`, `name?`, `items?` (or `textures?`), `folder?`, `color?`, `icon?`, `deleteContents?`, `dryRun?`, `full?` | Folders of the Resources lists (KUYRUK 177, Q211; texture-folders.json: the Textures list at the top level as always, the other lists under `resources.<kind>`; they only organise a list, files, element fields and the mod do not change, so references stay valid). Items are texture paths, sound event names (as `list_sound_events`), or model and structure paths. Folders nest ("Gems/Red"). `list` gives counts, colour and icon; `create` (with parents), `rename`, `move_folder` (`path` into `folder`, "" = top), `color` ("#rrggbb", "" clears) and `icon` change a folder; `move` puts many `items` into `folder` at once ("" takes them out). `remove` deletes a folder: its items and subfolders go up to the parent, or with `deleteContents` its subfolders go and so do the items in it (items an element uses, and the logo for textures, are kept, moved up and reported as `kept`; a listed sound event is removed but its sound files stay; `dryRun` lists what would go). |
+| `texture_folders` | `kind?` (textures, sounds, models, structures, fonts), `action?` (list, create, rename, remove, move, move_folder, color, icon), `path?`, `name?`, `items?` (or `textures?`), `folder?`, `color?`, `icon?`, `deleteContents?`, `dryRun?`, `full?` | Folders of the Resources lists (KUYRUK 177, Q211; texture-folders.json: the Textures list at the top level as always, the other lists under `resources.<kind>`; they only organise a list, files, element fields and the mod do not change, so references stay valid). Items are texture paths, sound event names (as `list_sound_events`), or model and structure paths. Folders nest ("Gems/Red"). `list` gives counts, colour and icon; `create` (with parents), `rename`, `move_folder` (`path` into `folder`, "" = top), `color` ("#rrggbb", "" clears) and `icon` change a folder; `move` puts many `items` into `folder` at once ("" takes them out). `remove` deletes a folder: its items and subfolders go up to the parent, or with `deleteContents` its subfolders go and so do the items in it (items an element uses, and the logo for textures, are kept, moved up and reported as `kept`; a listed sound event is removed but its sound files stay; `dryRun` lists what would go). |
 | `delete_resource` | `path` | Refused while an element names it. |
 | `export_workspace` | `file` (absolute .zip) | Zips the project without `out/`, `build/`, `run/`, `.gradle`, `.git`. |
 | `coverage` | `type?` | Fields each engine does not generate (the "not generated" badges). |
@@ -312,11 +354,12 @@ Steps run in order, each on the server thread; a failing step does not stop the 
 | `command` | `command`, `player?` | The command's result; as the player when given. Also the way to `summon`, `fill`, set a game rule... |
 | `give` | `item`, `count?`, `name?`, `hold?`, `player?` | How many of the item the player has. `hold` puts it in the main hand. |
 | `setSlot` / `closeMenu` | `slot`, `item?` (empty clears), `count?`, `player?` / `player?` | Sets a slot of the player's open menu / closes it. |
-| `useBlock` / `useItem` / `useEntity` | `pos`, `face?`, `hand?` / `hand?` / `target`, `hand?` | Right-click as the fake player through the game's interaction path (loader events fire). `target` is another fake player's name or `{ type, pos, radius? }` for the nearest entity. The result name (SUCCESS, PASS, ...). |
+| `useBlock` / `useItem` / `useEntity` | `pos`, `face?`, `hit?`, `hand?`, `sneak?` / `hand?` / `target`, `hand?`, `sneak?` | Right-click as the fake player through the game's interaction path (loader events fire). `hit` is the clicked point inside the block (default `[0.5, 0.5, 0.5]`). `target` is another fake player's name or `{ type, pos, radius? }` for the nearest entity. The result name (SUCCESS, PASS, ...). |
+| `input` | `forward?`, `backward?`, `left?`, `right?`, `yaw?`, `pitch?`, `player?` | The movement keys the player holds from now on and where it looks (drives a ridden entity). |
 | `call` | `procedure`, `args?`, `pos?`, `dimension?`, `player?` | Calls a procedure by element id. `args` are by dependency name: `world` (dimension), `x`, `y`, `z` (default the player's or `pos`), `entity`, `sourceentity` (fake player names; the single player by default), numbers, text, `logic`. The procedure's return value. |
 | `set` | `name`, `value`, `player?`, `dimension?` | Writes a project variable (player, world or global). Needs a project with procedures (the variables class is generated with them). |
 | `setBlockData` | `pos`, `key`, `value`, `type?` | Writes a value a procedure keeps at a block position. |
-| `read` | `what`, ... | `var` (`name`), `block` (`pos`: `id[state]`), `blockdata` (`pos`, `key`, `type?`: number, text, logic), `count` (`item?`), `inventory` (item -> count), `position`, `menu` (menu class and slot count), `slot` (`slot`: `5 x id`), `bubble` (icon or bubble id, caption, ticks left). |
+| `read` | `what`, ... | `var` (`name`), `block` (`pos`: `id[state]`), `blockdata` (`pos`, `key`, `type?`: number, text, logic), `count` (`item?`), `inventory` (item -> count), `position`, `menu` (menu class and slot count), `slot` (`slot`: `5 x id`), `bubble` (icon or bubble id, caption, ticks left), `world` (entities, ticking block entities, loaded chunks and players summed over the dimensions, mean tick time `mspt`, `tick`; Q376 resource audit). |
 | `wait` | `ticks` | Waits for server ticks. |
 | `profile` | `action` (`reset`, `report`), `all?` | Only in profile builds (what `tick_profile` runs). |
 

@@ -4,15 +4,15 @@
  * Checks that bad scenarios are refused before any build, that docs/scenarios/hello.json passes with its expectations,
  * that a wrong expectation fails the step, and that export_jar-style output has no probe.
  */
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting a server");
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ["forge-1.16.5", "neoforge-1.21.5"];
-const dir = join(mkdtempSync(join(tmpdir(), "mcedge-scenario-")), "hello");
+const dir = join(makeTempDir("mcedge-scenario-"), "hello");
 cpSync(exampleProject(), dir, { recursive: true });
 const mcp = await connect(dir);
 assert(mcp.tools.includes("run_scenario") && mcp.tools.includes("tick_profile"), "both tools are listed");

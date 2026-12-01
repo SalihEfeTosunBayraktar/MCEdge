@@ -4,11 +4,11 @@
  * confirm. The same over MCP: list_languages, add_language, rename_language, remove_language.
  *   node tools/ui-test/localization-languages.ts [en|tr] [dark|light]
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../mcp-test/client.ts";
 import { assert, exampleProject, launchApp, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const language = process.argv[2] ?? "en";
 const theme = (process.argv[3] ?? "dark") as "dark" | "light";
@@ -47,7 +47,7 @@ const okButton = `.dialog button[type=submit]`;
 
 // ---- the app ----
 // One user data folder for both runs, so the restart sees what the first run kept.
-const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+const userData = makeTempDir("mcedge-ui-data-");
 const app = await launchApp({ project, language, theme, userData });
 try {
   await app.click(".rtab", section);

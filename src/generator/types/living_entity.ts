@@ -7,6 +7,7 @@ import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile, TypeModule }
 import { baseOf, dataEntries, entityClass, legacyOf, names, projectileClass, TYPES } from "../mob/entity.ts";
 import { modelOutputs } from "../mob/models.ts";
 import { layerTextures, rendererSource } from "../mob/renderer.ts";
+import { isPlane, isVehicle } from "../mob/vehicle.ts";
 
 /**
  * Living entities: the entity class (src/generator/mob/entity.ts: base class or copied vanilla AI, AI goal blocks,
@@ -23,6 +24,7 @@ const CATEGORIES: Record<string, string> = {
   undergroundWaterCreature: "UNDERGROUND_WATER_CREATURE", axolotls: "AXOLOTLS", misc: "MISC",
 };
 function category(env: GenEnv, e: Element): string {
+  if (isVehicle(e)) return "MISC";
   const c = CATEGORIES[str(e.mobSpawningType)] ?? "MONSTER";
   if (legacyOf(env) && (c === "UNDERGROUND_WATER_CREATURE" || c === "AXOLOTLS")) return "WATER_CREATURE";
   return c;
@@ -101,7 +103,7 @@ function spawnFiles(env: GenEnv, e: Element): ResourceFile[] {
 function placement(env: GenEnv, e: Element): { type: string; rule: string } {
   const legacy = legacyOf(env);
   const n = names(env);
-  const kind = str(e.mobSpawningType) || "monster";
+  const kind = isVehicle(e) ? "misc" : str(e.mobSpawningType) || "monster";
   const P = legacy ? "net.minecraft.entity.EntitySpawnPlacementRegistry.PlacementType" : "net.minecraft.world.entity.SpawnPlacementTypes";
   const deps = { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: "world" };
   const cond = procedureCallById(env, e.spawningCondition, deps, `living_entity/${e.id}: spawningCondition`, "logic");
@@ -298,7 +300,7 @@ export default {
         width: Number(ctx.modelWidth) || 0.6,
         height: Number(ctx.modelHeight) || 1.8,
         trackingRange: Math.max(1, Math.ceil((Number(ctx.trackingRange) || 64) / 16)),
-        updateInterval: 3,
+        updateInterval: isPlane(ctx as unknown as Element) ? 1 : 3,
         fireImmune: ctx.immuneToFire === true,
       })),
       ...shooters.map((ctx) => ({

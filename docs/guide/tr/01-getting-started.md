@@ -15,7 +15,7 @@ MCEdge, Java yazmadan Minecraft modu yapar. Bir proje, `mcedge.json` dosyası ol
 - Her bölüm bir **arama çubuğu** (arama, filtre, sıralama) ve bir **araç çubuğuyla** başlar. Eylemler seçili olana uygulanır.
 - **Durum çubuğu** her şeyin kaydedilip kaydedilmediğini, sorunları ve derleme durumunu gösterir. Tıklayınca Derleme çıktısı ya da Sorunlar paneli açılır.
 
-Yaptığınız her değişiklik kendiliğinden kaydedilir. **Pencere > Tercihler...** dili, temayı ve yazı boyutunu ayarlar.
+Öğe, etiket, değişken, çeviri ve ayar değişiklikleri kendiliğinden kaydedilir; doku düzenleyici ile kod düzenleyici **Ctrl+S** ile kaydeder ve kaydedilmemiş iş kapanmadan önce sorar. **Pencere > Tercihler...** dili, temayı ve yazı boyutunu ayarlar.
 
 Kurulu MCEdge kendini günceller: yeni sürüm arka planda iner, durum çubuğu ilerlemesini gösterir, sonra **Şimdi yeniden başlat** onu kurar (ya da MCEdge kapanınca kurulur). Sürüm notları için durum çubuğundaki öğeye tıklayın. **Yardım > Güncellemeleri denetle...** hemen denetler; kendiliğinden denetlemeyi Tercihler kapatır.
 

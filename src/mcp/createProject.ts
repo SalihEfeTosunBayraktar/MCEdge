@@ -17,7 +17,7 @@ export function registerCreateProjectTool(server: McpServer, guard: Guard): void
     {
       description: "Create a new MCEdge project folder (File > New project): <parent>/<folder or modId> with the mod id, name, package and target engines. Template \"empty\" has no "
         + "elements; \"example\" starts from the bundled example (item, block, tool, recipes, creative tab) renamed to the new mod id and package. The folder must not exist or be empty. "
-        + "This server stays on its own project; start `mcedge mcp <new folder>` to work in the new one.",
+        + "This server stays on its own project; open_project moves it to the new one when the user allowed the folder, else start `mcedge mcp <new folder>`.",
       inputSchema: {
         parent: z.string().describe("Absolute folder the project folder is made in"),
         name: z.string().min(1),
@@ -40,7 +40,7 @@ export function registerCreateProjectTool(server: McpServer, guard: Guard): void
     "import_workspace_zip",
     {
       description: "File > Import project from ZIP (KUYRUK 135): extract a workspace export (File > Export workspace / export_workspace) into a new folder under parent, "
-        + "named like the project folder in the zip. An existing folder is never replaced. This server stays on its own project.",
+        + "named like the project folder in the zip. An existing folder is never replaced. This server stays on its own project (open_project moves it).",
       inputSchema: { zip: z.string().describe("Absolute path of the .zip"), parent: z.string().describe("Absolute folder the project folder is made in") },
     },
     ({ zip, parent }) => guard(() => {

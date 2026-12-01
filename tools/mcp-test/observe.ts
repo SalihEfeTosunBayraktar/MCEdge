@@ -7,15 +7,15 @@
  *   --editor  editor_screenshot of a MCEdge window started by the UI test helper (needs npm run build:app)
  *   node tools/mcp-test/observe.ts [--server] [--client] [--editor]
  */
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { groupLogProblems } from "../../src/build/logProblems.ts";
 import { enableRcon, RconClient } from "../../src/build/rcon.ts";
 import { clientTasks, muteClient, serverTasks } from "../../src/build/runs.ts";
 import { exampleProject, launchApp } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const ENGINE = "neoforge-1.21.5";
 const heavy = ["--server", "--client"].some((f) => process.argv.includes(f));
@@ -87,7 +87,7 @@ let refused = "";
 await RconClient.open({ port, password: "wrong" }).catch((e: Error) => (refused = e.message));
 assert(refused.includes("refused"), "RCON client: wrong password refused");
 fake.close();
-const engineDir = mkdtempSync(join(tmpdir(), "mcedge-rcon-"));
+const engineDir = makeTempDir("mcedge-rcon-");
 const { mkdirSync, writeFileSync } = await import("node:fs");
 mkdirSync(join(engineDir, "run"));
 writeFileSync(join(engineDir, "run", "server.properties"), "motd=kept\nenable-rcon=false\nrcon.port=1\n");
@@ -107,7 +107,7 @@ const modern = script(clientTasks(engineSetup, "1.21.5", { join: true }));
 assert(modern.includes("argumentProviders.add({ ['--username', 'Dev', '--quickPlayMultiplayer', '127.0.0.1:25600'] }") && modern.includes("else args('--username', 'Dev', '--quickPlayMultiplayer', '127.0.0.1:25600')") && !modern.includes("minecraft.api"), "modern client script: player and quick play, after ModDevGradle's argument file");
 
 // ---- silent test clients ----
-const quiet = mkdtempSync(join(tmpdir(), "mcedge-mute-"));
+const quiet = makeTempDir("mcedge-mute-");
 mkdirSync(join(quiet, "run"));
 writeFileSync(join(quiet, "run", "options.txt"), "fov:0.5\r\nsoundCategory_master:1.0\r\nsoundCategory_music:0.7\r\n");
 const sound = process.env.MCEDGE_TEST_SOUND;

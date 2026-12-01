@@ -15,9 +15,10 @@ import { deleteResource, listResources } from "../resources/files.ts";
 import { elementKey, kindFolders, withKindFolders, type FolderKind, type ProjectFolders } from "./folders.ts";
 import { findAllReferences, REFERENCE_DRIVEN_TYPES, refKey, sourceLabel, type ElementRef } from "./references.ts";
 import { loadReferenceInput } from "./referenceInput.ts";
-import { texturePaths } from "./renamePlan.ts";
+import { texturePaths } from "./textureUse.ts";
 import { deleteElement, saveFolders, saveLocalization, saveTextureFolders } from "./storage.ts";
 import { keyUsers, withoutKeys } from "./translationUse.ts";
+import { UserError } from "../userError.ts";
 
 /** A recipe's result slots ("recipeReturnStack", "smeltingReturnStack", ...): a recipe that makes the element. */
 const RESULT_SLOT = /ReturnStack$/;
@@ -62,7 +63,7 @@ export interface DeleteOutcome {
 export function planDelete(dir: string, target: ElementRef, engine: Engine = listEngines()[0]): DeletePlan {
   const input = loadReferenceInput(dir);
   const { project } = input;
-  if (!input.elements[target.type]?.some((e) => e.id === target.id)) throw new Error(`no ${target.type} "${target.id}"`);
+  if (!input.elements[target.type]?.some((e) => e.id === target.id)) throw new UserError("error.element.missing", { type: target.type, id: target.id });
   const refs = findAllReferences(input).filter((r) => r.from.kind !== "element" || refKey(r.from) !== refKey(r.to));
   const elementRefs = (key: string) => refs.filter((r) => r.from.kind === "element" && refKey(r.from) === key);
   const triggered = (e: Element, type: string) => type === "procedure" && String(e.globalTrigger ?? "no_ext_trigger") !== "no_ext_trigger";
@@ -155,7 +156,7 @@ export function applyDelete(dir: string, plan: DeletePlan, selection: DeleteSele
   const pick = <T>(chosen: string[] | undefined, listed: T[], name: (item: T) => string, what: string): T[] => {
     const wanted = chosen ?? [];
     const unknown = wanted.filter((n) => !listed.some((item) => name(item) === n));
-    if (unknown.length) throw new Error(`not something only ${elementKey(plan.element.type, plan.element.id)} uses (${what}): ${unknown.join(", ")}`);
+    if (unknown.length) throw new UserError("error.element.deleteNotOwned", { element: elementKey(plan.element.type, plan.element.id), what, names: unknown.join(", ") });
     return listed.filter((item) => wanted.includes(name(item)));
   };
   const elements = pick(selection.elements, plan.elements, (e) => elementKey(e.type, e.id), "elements");

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { BlockbenchOpen } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { t } from "../strings.ts";
+import { reason } from "../ipcError.ts";
 
 /**
  * Edit in Blockbench (KUYRUK 171) for a project JSON model: `open` copies the model with its textures (and a block's
@@ -17,7 +18,7 @@ export function useBlockbench(dir: string) {
       setResult(await api.editInBlockbench(dir, model, overrides));
     } catch (error) {
       setResult(undefined);
-      setFailed(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error));
+      setFailed(reason(error));
     }
   };
   const note = failed ? <p className="ferr bbnote">{failed}</p>

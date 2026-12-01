@@ -29,15 +29,26 @@ const SLOTS_1165: Record<string, string[]> = {
 /** Vanilla rarity weights, used to pick the 1.16.5 rarity (which also sets the anvil cost there). */
 const rarity1165 = (weight: number) => (weight <= 1 ? "VERY_RARE" : weight <= 2 ? "RARE" : weight <= 5 ? "UNCOMMON" : "COMMON");
 
+/** Vanilla item tags that 26.x removed, and the tag that holds the same items there (enchantable/sword became melee_weapon, which also holds axes and spears). */
+const REMOVED_IN_26: Record<string, string> = { "#minecraft:enchantable/sword": "#minecraft:swords" };
+
 const refs = (value: unknown, key: string) => list<Row>(value).map((row) => str(row[key])).filter(Boolean);
 
 function element(ench: Element, env: GenEnv): ElementContext {
-  const items = refs(ench.supportedItems, "item").map((ref) => qualify(env, ref));
+  const tags: TagEntry[] = [];
+  // A tag 26.x removed is replaced by a tag of this mod holding what the old one held.
+  const modern = (ref: string): string => {
+    const replacement = env.mc === "26.3" ? REMOVED_IN_26[ref] : undefined;
+    if (!replacement) return ref;
+    const tag = `${env.modId}:enchantable/${ench.id}_${ref.slice(ref.lastIndexOf("/") + 1)}`;
+    tags.push({ registry: "item", tag, value: replacement });
+    return `#${tag}`;
+  };
+  const items = refs(ench.supportedItems, "item").map((ref) => modern(qualify(env, ref)));
   const exclusive = refs(ench.incompatibleEnchantments, "enchantment").map((ref) => qualify(env, ref));
   if (env.mc === "1.16.5") return {};
 
   const id = qualify(env, ench.id);
-  const tags: TagEntry[] = [];
   const files: ResourceFile[] = [];
   // A holder set is one "#tag" or a list of ids; anything else goes through a tag of this mod.
   const holderSet = (refsIn: string[], registry: string, folder: string): unknown => {

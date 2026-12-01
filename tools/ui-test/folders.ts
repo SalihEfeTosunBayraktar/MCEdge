@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { connect } from "../mcp-test/client.ts";
-import { assert, copyProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, newGridFolder, copyProject, REPO, run, type App, evidence } from "./cdp.ts";
 
 const project = copyProject(resolve(REPO, "..", "ETREconomy-MCEdge"), "etr");
 const OUT = evidence("design/folders");
@@ -20,7 +20,7 @@ await run(async (app) => {
   await app.click(".rtab", "Mod elements");
   await app.waitFor(has("Upgraded Recycler"));
 
-  await app.click(".view .actions .abtn", "New folder");
+  await newGridFolder(app);
   await app.eval(`(() => { const input = document.querySelector(".foldername"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Makineler"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await app.key("Enter");
   await app.waitFor(has("Makineler"), 10000);
@@ -59,7 +59,7 @@ await run(async (app) => {
   await app.sleep(2500); // The editor picks MCP changes up from the file watcher.
   await tile(app, "Makineler");
   await app.click("#target");
-  await app.click(".view .actions .abtn", "Delete");
+  await app.click(".selbar .abtn", "Delete");
   await app.sleep(1000);
   const left = folders();
   assert(!left.folders.includes("Makineler"), "folder removed");

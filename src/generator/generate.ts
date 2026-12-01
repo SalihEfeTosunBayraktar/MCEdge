@@ -1,4 +1,5 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { writeProjectFonts } from "./fonts.ts";
 import { dirname, join, relative, resolve } from "node:path";
 import { displayNameField, nameLangKey, typeFields, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
@@ -14,11 +15,15 @@ import { copyDatapack, ownTags } from "./datapack.ts";
 import { list, pascal, tagFolder } from "./java.ts";
 import { procedureBuild } from "./procedures.ts";
 import { javaModelOutputs } from "./javaModels.ts";
-import { projectModelOutputs, type ModelOutputs } from "./models.ts";
+import { copyLockedModelTextures, projectModelOutputs, type ModelOutputs } from "./models.ts";
 import { itemPropertyOutputs } from "./states.ts";
 import { projectSounds } from "./sounds.ts";
 import { bubbleDataPath, bubbleOutputs } from "./bubbles.ts";
+import { hologramDataPath, hologramOutputs } from "./holograms.ts";
+import { toastDataPath, toastOutputs } from "./toasts.ts";
 import { radialDataPath, radialOutputs } from "./radial.ts";
+import { usesHologramSigns } from "./hologramSigns.ts";
+import { displayOutputs } from "./blockDisplay.ts";
 import { seatOutputs } from "./seats.ts";
 import { readPng, remapTexture, writePng, type Rgba } from "./png.ts";
 import { vanillaMcmeta } from "../resources/textureAnimation.ts";
@@ -88,7 +93,11 @@ export function generateTarget(project: ModProject, projectDir: string, engine: 
   const bubbles = bubbleOutputs(env, procedureBuild(env).bubbles);
   // Radial menus (Q227): their images and radial_menus.json, the data one runtime opens and draws every menu from.
   const radial = radialOutputs(env);
-  for (const [outputs, dataPath] of [[bubbles, bubbleDataPath(project.mod.id)], [radial, radialDataPath(project.mod.id)]] as const) {
+  // Holograms (Q288): their icons and holograms.json, the data one renderer draws every hologram from.
+  const holograms = hologramOutputs(env);
+  // Toasts (Q289): their icons and toasts.json, the data one HUD renderer draws every toast from.
+  const toasts = toastOutputs(env);
+  for (const [outputs, dataPath] of [[bubbles, bubbleDataPath(project.mod.id)], [radial, radialDataPath(project.mod.id)], [holograms, hologramDataPath(project.mod.id)], [toasts, toastDataPath(project.mod.id)]] as const) {
     for (const { to, bytes } of outputs.images) {
       mkdirSync(dirname(join(modelTextures, `${to}.png`)), { recursive: true });
       writeFileSync(join(modelTextures, `${to}.png`), bytes);
@@ -111,14 +120,17 @@ export function generateTarget(project: ModProject, projectDir: string, engine: 
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(join(structures, name), target);
   }
+  // Project fonts ship with the mod whether or not a text uses them (Q359).
+  writeProjectFonts(env, outDir);
   if (project.mod.logo) copyFileSync(resolve(projectDir, project.mod.logo), join(outDir, "src/main/resources", LOGO_FILE));
   copyDatapack(env, join(outDir, "src/main/resources/data"));
   // Locked elements keep the files the user edited instead of fresh ones (KUYRUK 131).
   const locked = options.lockedCode === false ? [] : applyLockedCode(projectDir, generated, engine, outDir);
+  const lockedTextures = copyLockedModelTextures(env, outDir, locked);
   writeSourceMap(env, outDir, locked);
   const unresolved = dependencyGradle(project.mod.dependencies, engine).unresolved.filter((r) => r.required)
     .map((r) => `required mod ${r.modId} has no jar for dev runs on ${engine.id} (${r.message ?? r.status}); resolve_dependencies downloads it`);
-  return { skipped, warnings: [...procedureBuild(env).warnings, ...bubbles.problems, ...radial.problems, ...projectTags(env).skipped, ...unresolved] };
+  return { skipped, warnings: [...procedureBuild(env).warnings, ...bubbles.problems, ...radial.problems, ...holograms.problems, ...toasts.problems, ...projectTags(env).skipped, ...lockedTextures, ...unresolved] };
 }
 
 export function genEnv(project: ModProject, projectDir: string, engine: Engine, generated: Record<string, Element[]>, probe?: ProbeOptions): GenEnv {
@@ -201,7 +213,7 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   // has no procedure elements.
   if (byType.command?.length) byType.procedure ??= [];
   // Radial menus (Q227) run on the procedure runtime (packets, bubbles) even in a mod without procedures.
-  if (byType.radial_menu?.length) byType.procedure ??= [];
+  if (byType.radial_menu?.length || usesHologramSigns(env)) byType.procedure ??= [];
   for (const [typeId, elements] of Object.entries(byType)) {
     const module = TYPE_MODULES.get(typeId)!;
     const contexts = elements.map((element) => ({
@@ -239,11 +251,17 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   const javaModels = javaModelOutputs(env);
   javaSources.push(...javaModels.sources);
   clientInit.push(...javaModels.clientInit);
+  // Inventory slots drawn in the world (Q368).
+  const displays = displayOutputs(env);
+  javaSources.push(...displays.sources);
+  clientInit.push(...displays.clientInit);
   // Item properties computed by procedures (item states, 1.21.5+).
   const itemProperties = itemPropertyOutputs(env);
   javaSources.push(...itemProperties.sources);
   clientInit.push(...itemProperties.clientInit);
   javaSources.push(...integrationCode.flatMap((c) => c.sources));
+  // Q353: textures an integration draws (the recipe viewer's GUI backgrounds), written with the model images.
+  models.images.push(...integrationCode.flatMap((c) => c.images ?? []));
   // Block and item textures that play once start again at world join (Q229).
   const sprites = spriteAnimationOutputs(env);
   javaSources.push(...sprites.sources);
@@ -296,6 +314,9 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
       integrationGradle: [...integrations.flatMap((i) => i.on.gradle), ...modJars.lines].map((line) => ({ line })),
       extraEntrypoints: integrationCode.flatMap((c) => c.entrypoints),
       requiredDependencies: dependencies.filter((d) => d.required),
+      // Fabric has no per-side depends: a required dependency of one side only is "recommends", or the other side's start fails.
+      bothSideDependencies: dependencies.filter((d) => d.required && d.side === "both"),
+      oneSideDependencies: dependencies.filter((d) => d.required && d.side !== "both"),
       optionalDependencies: dependencies.filter((d) => !d.required),
       languages: buildLanguages(project, env.generated, elementContexts),
       modClass: pascal(mod.id) + "Mod",
@@ -375,7 +396,7 @@ function buildLanguages(project: ModProject, generated: Record<string, Element[]
 
 /** Translates the engine-neutral version syntax into Maven ranges (Forge/NeoForge) and semver (Fabric). */
 /** Code of an integration (src/generator/integrations/), by integration id; one without code adds only the dependency. */
-const INTEGRATION_CODE: Record<string, (env: GenEnv) => { sources: JavaSourceFile[]; entrypoints: { name: string; classes: string }[] }> = {
+const INTEGRATION_CODE: Record<string, (env: GenEnv) => { sources: JavaSourceFile[]; entrypoints: { name: string; classes: string }[]; images?: { to: string; bytes: Buffer }[] }> = {
   recipe_viewer: recipeViewerOutputs,
 };
 

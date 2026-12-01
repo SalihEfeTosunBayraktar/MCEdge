@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, REPO, run, type App, evidence, textOf } from "./cdp.ts";
+import { assert, exampleProject, REPO, run, type App, evidence, textOf, openAlign } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 import { registerGuiTools } from "../../src/mcp/gui.ts";
 
@@ -77,11 +77,13 @@ await run(async (app) => {
 
   // Align: the group to the right edge of the screen as one block (B keeps its place right of A).
   await app.click(".gwidget", "A");
+  await openAlign(app);
   await app.click(".alignbtn[data-align='right'] .abtn");
   await waitSaved(app);
   assert(by("B").x === 176 - 40 && by("A").x === 176 - 40 - 50, `group aligned as a block: A ${by("A").x}, B ${by("B").x}`);
   // Group plus label: the label lines up on the group's left edge.
   await app.eval(`[...document.querySelectorAll(".guilist .lrow")].find((r) => r.textContent.includes("Note")).dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }))`);
+  await openAlign(app);
   await app.click(".alignbtn[data-align='left'] .abtn");
   await waitSaved(app);
   assert(by("Note").x === by("A").x && by("A").x === 86, `label aligned on the group: ${by("Note").x}`);

@@ -213,7 +213,9 @@
                 ""
               ],
               "size": 3,
+              "help": "A potion slot can require a potion type: minecraft:potion{potion:minecraft:water} is a water bottle only.",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "recipeSlots",
               "showIf": {
                 "key": "recipeType",
@@ -259,6 +261,7 @@
               "label": "Input",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "smeltingInputStack",
               "showIf": {
                 "key": "recipeType",
@@ -282,6 +285,7 @@
               "label": "Input",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "blastingInputStack",
               "showIf": {
                 "key": "recipeType",
@@ -305,6 +309,7 @@
               "label": "Input",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "smokingInputStack",
               "showIf": {
                 "key": "recipeType",
@@ -328,6 +333,7 @@
               "label": "Input",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "campfireCookingInputStack",
               "showIf": {
                 "key": "recipeType",
@@ -425,6 +431,7 @@
               "label": "Input",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "stoneCuttingInputStack",
               "showIf": {
                 "key": "recipeType",
@@ -453,6 +460,7 @@
               "label": "Template",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "smithingInputTemplateStack",
               "showIf": {
                 "key": "recipeType",
@@ -465,6 +473,7 @@
               "label": "Base item",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "smithingInputStack",
               "showIf": {
                 "key": "recipeType",
@@ -477,6 +486,7 @@
               "label": "Addition",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "smithingInputAdditionStack",
               "showIf": {
                 "key": "recipeType",
@@ -505,6 +515,7 @@
               "label": "Bottle input",
               "default": "",
               "allowTags": true,
+              "potionData": true,
               "mcreator": "brewingInputStack",
               "showIf": {
                 "key": "recipeType",

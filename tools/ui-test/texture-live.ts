@@ -4,7 +4,7 @@
  * keeps their strokes or reloads. Resources previews follow too. Screenshots go to design/texture-editor/.
  */
 import { connect } from "../mcp-test/client.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, expandFolders } from "./cdp.ts";
 
 const project = exampleProject();
 const PATH = "textures/ruby.png";
@@ -24,6 +24,8 @@ await run(async (app) => {
   const disk = async (x: number, y: number) => (await mcp.call("read_texture", { path: PATH, x, y, width: 1, height: 1 })).rows[0] as string;
   try {
     await app.click(".rtab", "Resources");
+    await app.waitFor(`document.querySelector(".gfold")`, 30000);
+    await expandFolders(app);
     await app.click(".texcell", "ruby.png", { double: true });
     await app.waitFor(`document.querySelector(".paintcanvas")`);
     const before = await shown(app, 1, 1);

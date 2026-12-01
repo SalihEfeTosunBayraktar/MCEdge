@@ -5,15 +5,15 @@
  * tree with the project open, and again with a block element (3D cube preview) open.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject, launchApp } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 addElement(project, "block", "cube_demo", { name: "Ruby Cube", texture: "textures/ruby_block.png" });
-const userData = mkdtempSync(join(tmpdir(), "mcedge-perf-"));
+const userData = makeTempDir("mcedge-perf-");
 mkdirSync(userData, { recursive: true });
 const preferences = { language: "en", theme: "dark", fontScale: 1, uiFont: "", codeFont: "", level: "java", mode: "advanced", ...JSON.parse(process.env.PERF_PREFS ?? "{}") };
 writeFileSync(join(userData, "app-state.json"), JSON.stringify({ exportFolders: {}, recent: [{ dir: project, name: "perf", openedAt: new Date().toISOString() }], preferences }));

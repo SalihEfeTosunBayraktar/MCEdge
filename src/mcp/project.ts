@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { exportFileName, DEFAULT_EXPORT_PATTERN } from "../../app/shared/exportName.ts";
+import { exportFileName, exportNameClash, DEFAULT_EXPORT_PATTERN } from "../../app/shared/exportName.ts";
 import { buildTarget } from "../build/gradle.ts";
 import { resolveModDependencies } from "../build/modDependencies.ts";
 import { elementIdLookup, newElement, validateElement, type Element } from "../elements/model.ts";
@@ -11,6 +11,7 @@ import { integrationInfo, loadIntegrations } from "../elements/integrations.ts";
 import { listEngines, toolchainNeeds } from "../engines/registry.ts";
 import { ensureToolchains } from "../engines/toolchains.ts";
 import { generateTarget } from "../generator/generate.ts";
+import type { ClaimEngine } from "../build/engineBusy.ts";
 import { elementRows, filterRows, type ElementRow } from "../ir/elementQuery.ts";
 import { engineCoverage } from "../engines/coverage.ts";
 import { applyDelete, everything, planDelete } from "../ir/deleteCascade.ts";
@@ -23,6 +24,11 @@ import { VARIABLE_SCOPES, VARIABLE_TYPES, type ModInfo } from "../ir/types.ts";
 import { validateProject } from "../ir/validate.ts";
 import { loadTags, validateTags } from "../tags/tags.ts";
 import { changelogSinceExport, recordExport } from "../vcs/changelog.ts";
+import { guiProblems, widgetList } from "./gui.ts";
+import { aiGoalProblems } from "./generator.ts";
+import { checkProgram, triggerProblems } from "./procedures.ts";
+import { PROGRAM_FIELD } from "../procedures/project.ts";
+import type { ProcedureIR } from "../procedures/model.ts";
 import { gateAndUpload, problemText, publishProblems, smokeTestServer } from "../build/publish.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -43,7 +49,7 @@ const dependency = z.object({
  * settings and dependencies, element types with their schema, element CRUD with validation, variables,
  * translations, project validation and jar export. Writes go to the same JSON files the app watches.
  */
-export function registerProjectTools(server: McpServer, root: string, guard: Guard): void {
+export function registerProjectTools(server: McpServer, root: string, guard: Guard, claimEngine: ClaimEngine): void {
   const type = (id: string) => {
     const found = typeRegistry().byId.get(id);
     if (!found) throw new Error(`unknown element type "${id}"; see list_element_types`);
@@ -58,6 +64,30 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
     const project = loadProject(root);
     const issues = validateElement(type(typeId), element, { elementIds: elementIdLookup(project.elements), fileExists: (p) => existsSync(join(root, p)) });
     return rated(issues, includeIgnored, `${typeId}/${element.id}.`);
+  };
+  /**
+   * Q336: the checks the dedicated tools run (write_gui_layout, write_procedure, write_ai_goals) for the keys `values`
+   * sets; any problem refuses the write. The generic field issues (issuesOf) are returned, not refused.
+   */
+  const specialChecks = (typeId: string, element: Element, values: Record<string, unknown>): string[] => {
+    const problems: string[] = [];
+    if ((typeId === "gui" || typeId === "overlay") && "components" in values) {
+      const parsed = widgetList.safeParse(values.components);
+      if (!parsed.success) problems.push(`components: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+      else {
+        const layers = Array.isArray(element.layers) ? element.layers as { name: string }[] : undefined;
+        problems.push(...guiProblems(root, typeId, parsed.data, layers, undefined));
+      }
+    }
+    if (typeId === "procedure") {
+      if (PROGRAM_FIELD in values) problems.push(...checkProgram(values[PROGRAM_FIELD] as ProcedureIR));
+      if ("globalTrigger" in values) problems.push(...triggerProblems(values.globalTrigger));
+    }
+    if (typeId === "living_entity" && "aixml" in values && values.aixml && typeof values.aixml === "object") problems.push(...aiGoalProblems(values.aixml as ProcedureIR));
+    return problems;
+  };
+  const refuse = (problems: string[]) => {
+    if (problems.length) throw new Error(`not saved:\n${problems.join("\n")}`);
   };
   const modIssues = () => rated(validateProject(loadProject(root), root)).filter((i) => i.path.startsWith("mod"));
   const find = (typeId: string, id: string) => {
@@ -209,6 +239,7 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
       const taken = Object.entries(project.elements).some(([t, list]) => (t === "recipe") === (typeId === "recipe") && list.some((e) => e.id === id));
       if (taken) throw new Error(`id "${id}" is already used`);
       const element = { ...newElement(type(typeId), id), ...(values ?? {}), id };
+      refuse(specialChecks(typeId, element, values ?? {}));
       saveElement(root, typeId, element);
       return json({ element, issues: issuesOf(typeId, element) });
     }),
@@ -221,6 +252,7 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
     },
     ({ type: typeId, id, values }) => guard(() => {
       const element = { ...find(typeId, id), ...values, id };
+      refuse(specialChecks(typeId, element, values));
       saveElement(root, typeId, element);
       return json({ element, issues: issuesOf(typeId, element) });
     }),
@@ -405,15 +437,28 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
     mkdirSync(folder, { recursive: true });
     const project = loadProject(root);
     const results = [];
-    for (const engineId of engines) {
+    const chosen = engines.map((engineId) => {
       const engine = listEngines().find((e) => e.id === engineId);
       if (!engine) throw new Error(`unknown engine ${engineId}; one of ${listEngines().map((e) => e.id).join(", ")}`);
+      return engine;
+    });
+    const clash = exportNameClash(pattern ?? DEFAULT_EXPORT_PATTERN, chosen.map((e) => ({ modid: project.mod.id, modversion: project.mod.version, loader: e.loader, mc: e.minecraft, engine: e.id })));
+    if (clash) throw new Error(`the file name pattern gives "${clash}" for more than one engine, so the jars would overwrite each other; add {loader} and {mc} (or {engine}) to the pattern`);
+    for (const engine of chosen) {
       await ensureToolchains(toolchainNeeds(engine));
       await resolveModDependencies(project.mod.dependencies, engine);
       const outDir = join(root, "out", engine.id);
-      const { skipped, warnings } = generateTarget(project, root, engine, outDir);
       const lines: string[] = [];
-      const result = await buildTarget(engine, outDir, (line) => lines.push(line));
+      // Refused while a game, server or task of the engine runs from out/<engine> (Q328).
+      const release = claimEngine(engine.id);
+      const { skipped, warnings, result } = await (async () => {
+        try {
+          const generated = generateTarget(project, root, engine, outDir);
+          return { ...generated, result: await buildTarget(engine, outDir, (line) => lines.push(line)) };
+        } finally {
+          release();
+        }
+      })();
       let jar: string | undefined;
       if (result.ok && result.jar) {
         jar = join(folder, exportFileName(pattern ?? DEFAULT_EXPORT_PATTERN, {

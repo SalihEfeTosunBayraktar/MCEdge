@@ -15,6 +15,14 @@ export interface ModProject {
   folders?: ProjectFolders;
   /** How the Resources > Textures list is organised (texture-folders.json, placement by texture path); nothing in the mod depends on it. */
   textureFolders?: ProjectFolders;
+  /** Element files that could not be read when the project was loaded (Q324); validateProject reports each as a problem. */
+  loadIssues?: LoadIssue[];
+}
+
+/** A file loadProject skipped: its project-relative path and the parse error. */
+export interface LoadIssue {
+  path: string;
+  error: string;
 }
 
 export type { Element };

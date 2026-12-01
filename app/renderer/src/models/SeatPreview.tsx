@@ -12,6 +12,7 @@ import { Icon } from "../components/Icon.tsx";
 import { elementTexture } from "../model.ts";
 import { t } from "../strings.ts";
 import type { PreviewTexture } from "../textures/animatedTexture.ts";
+import { applyScale, blockScaleOf, NO_SCALE, referenceCube, referenceX, scalePoint, unscalePoint, type Scale3 } from "./blockScale.ts";
 import { buildModel, loadImages, loadProjectModel } from "./ModelPreview.tsx";
 import { LightNote } from "../components/LightNote.tsx";
 import { usePerformance } from "../preferences.ts";
@@ -47,6 +48,7 @@ function SeatPreviewLive({ snapshot, draft, onChange, cellsOnly = false }: Props
   const stage = useRef<SeatStage>(undefined);
   const [selected, setSelected] = useState(-1);
   const [snap, setSnap] = useState(true);
+  const [reference, setReference] = useState(true);
   const [count, setCount] = useState(2);
   const [error, setError] = useState<string>();
   const [rev, setRev] = useState(0);
@@ -135,10 +137,12 @@ function SeatPreviewLive({ snapshot, draft, onChange, cellsOnly = false }: Props
     return () => void (alive = false);
   }, [snapshot.dir, snapshot.project.mod.id, snapshot.textures, modelName, overridesKey, boxesKey, main, top, rev]);
 
+  const scaleKey = blockScaleOf(draft).join(",");
+  useEffect(() => stage.current?.setScale(scaleKey.split(",").map(Number) as Scale3, reference), [scaleKey, reference]);
   const seatsKey = JSON.stringify(seats);
   const cellsKey = JSON.stringify(blockCells(draft));
   useEffect(() => stage.current?.showBoxes(JSON.parse(boxesKey) as ReturnType<typeof seatBoxes>, JSON.parse(cellsKey) as Cell[]), [boxesKey, cellsKey]);
-  useEffect(() => stage.current?.showSeats(JSON.parse(seatsKey) as Seat[], selected), [seatsKey, selected]);
+  useEffect(() => stage.current?.showSeats(JSON.parse(seatsKey) as Seat[], selected), [seatsKey, selected, scaleKey]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (selected < 0 || !seats[selected]) return;
@@ -157,9 +161,12 @@ function SeatPreviewLive({ snapshot, draft, onChange, cellsOnly = false }: Props
           <button type="button" className="abtn" title={t("model.resetView")} onClick={() => stage.current?.resetCamera()}>
             <Icon name="fit" size={14} />{t("model.resetView")}
           </button>
-          <label className="check" title={t("seat.snapTip")}>
-            <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />{t("seat.snap")}
+          <label className="check mpreference" title={t("model.referenceTip")}>
+            <input type="checkbox" checked={reference} onChange={(e) => setReference(e.target.checked)} />{t("model.reference")}
           </label>
+          {!cellsOnly && <label className="check" title={t("seat.snapTip")}>
+            <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />{t("seat.snap")}
+          </label>}
         </div>
         <div ref={host} className="mpcanvas seatcanvas" tabIndex={0} style={{ height: 300 }} aria-label={t("seat.preview")} onKeyDown={onKeyDown}
           data-seats={seatsKey} data-selected={selected} data-cells={cellsKey} />
@@ -170,7 +177,7 @@ function SeatPreviewLive({ snapshot, draft, onChange, cellsOnly = false }: Props
         </div>}
       </div>
       {error && <p className="ferr">{error}</p>}
-      {cellsOnly ? <p className="fhelp">{t("seat.cells", { count: JSON.parse(cellsKey).length })}</p> : <>
+      {cellsOnly ? (JSON.parse(cellsKey).length > 1 && <p className="fhelp">{t("seat.cells", { count: JSON.parse(cellsKey).length })}</p>) : <>
       <ol className="seatlist" style={{ margin: 0, paddingLeft: 18 }}>
         {seats.map((s, i) => (
           <li key={i} className={i === selected ? "selected" : undefined} style={{ fontWeight: i === selected ? 600 : undefined, cursor: "pointer" }} onClick={() => setSelected(i)}>
@@ -204,6 +211,8 @@ interface SeatStage {
   showModel(model: ResolvedModel, images: Map<string, PreviewTexture>): void;
   showBoxes(boxes: ReturnType<typeof seatBoxes>, cells: Cell[]): void;
   showSeats(seats: Seat[], selected: number): void;
+  /** The block's scale: the model, its boxes and its seats are drawn scaled around the bottom centre; the cell outlines stay. */
+  setScale(scale: Scale3, reference: boolean): void;
   resetCamera(): void;
   dispose(): void;
 }
@@ -292,8 +301,16 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
   const boxes = new THREE.Group();
   const seats = new THREE.Group();
   scene.add(model, boxes, seats);
+  /** Model and boxes follow the scale; the seats are placed by it but keep their own size (a player does not scale). */
+  const applyScales = () => (applyScale(model, scale), applyScale(boxes, scale));
   let modelParts: { dispose(): void }[] = [];
   let shown: Seat[] = [];
+  let scale: Scale3 = NO_SCALE;
+  let reference: ReturnType<typeof referenceCube> | undefined;
+  let reach = 8;
+  // Pixels (0..16 block space) <-> scene units (centred on the block), under the block's scale.
+  const toScene = (x: number, y: number, z: number) => scalePoint([x, y, z], scale).map((v) => v - 8) as Scale3;
+  const fromScene = (p: THREE.Vector3): Scale3 => unscalePoint([p.x + 8, p.y + 8, p.z + 8], scale);
 
   const render = () => renderer.render(scene, camera);
   controls.addEventListener("change", render);
@@ -301,9 +318,10 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
   let frame = { x: 0, y: 8, z: 0, size: 16 };
   const resetCamera = () => {
     // From the front-left and above, far enough to see the sitting figures whole.
-    const scale = frame.size / 16;
-    camera.position.set(frame.x - 50 * scale, frame.y + 38 * scale, frame.z - 62 * scale);
-    controls.target.set(frame.x, frame.y, frame.z);
+    const shift = reference ? referenceX(scale, reach) / 2 : 0;
+    const f = frame.size / 16 * (reference ? 1.5 : 1) * Math.max(1, ...scale);
+    camera.position.set(frame.x + shift - 50 * f, frame.y + 38 * f, frame.z - 62 * f);
+    controls.target.set(frame.x + shift, frame.y, frame.z);
     controls.update();
     render();
   };
@@ -370,11 +388,12 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
     if (!drag) return;
     const seat = shown[drag.index];
     if (!seat) return;
-    const at = onPlane(e, seat.y - 8);
+    const at = onPlane(e, toScene(seat.x, seat.y, seat.z)[1]);
     if (!at) return;
-    if (drag.mode === "move") events.move(drag.index, at.x + 8, at.z + 8, e.shiftKey);
+    const [ax, , az] = fromScene(at);
+    if (drag.mode === "move") events.move(drag.index, ax, az, e.shiftKey);
     else {
-      const dx = at.x + 8 - seat.x, dz = at.z + 8 - seat.z;
+      const dx = ax - seat.x, dz = az - seat.z;
       if (Math.hypot(dx, dz) > 0.5) events.turn(drag.index, (Math.atan2(dx, -dz) * 180) / Math.PI, e.shiftKey);
     }
   };
@@ -386,7 +405,7 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
       return;
     }
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= CLICK_SLOP) {
-      if (press.point) events.add(press.point.x + 8, press.point.y + 8, press.point.z + 8, e.shiftKey);
+      if (press.point) events.add(...fromScene(press.point), e.shiftKey);
       else events.select(-1);
     }
     press = undefined;
@@ -400,7 +419,7 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
     /** What a press at client x/y would grab ("handle", "marker", "figure", "surface", "model", "none"). */
     pick: (clientX: number, clientY: number) => hitAt({ clientX, clientY }).part,
     project(x: number, y: number, z: number) {
-      const v = new THREE.Vector3(x - 8, y - 8, z - 8).project(camera);
+      const v = new THREE.Vector3(...toScene(x, y, z)).project(camera);
       const r = renderer.domElement.getBoundingClientRect();
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     },
@@ -426,6 +445,8 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
       }
       const span = (axis: 0 | 1 | 2) => [Math.min(...cells.map((c) => c[axis])) * 16 - 8, Math.max(...cells.map((c) => c[axis])) * 16 + 8];
       const [x, y, z] = ([0, 1, 2] as const).map(span);
+      reach = x[1];
+      if (reference) reference.group.position.x = referenceX(scale, reach);
       const next = { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2 + 8, z: (z[0] + z[1]) / 2, size: Math.max(16, x[1] - x[0], y[1] - y[0], z[1] - z[0]) };
       // A new reach of cells frames the camera again; editing boxes inside the same cells leaves the view alone.
       if (JSON.stringify(next) !== JSON.stringify(frame)) {
@@ -443,6 +464,26 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
       }
       render();
     },
+    setScale(next, withReference) {
+      const before = `${!!reference}:${Math.round(Math.max(1, ...scale))}`;
+      scale = next;
+      node.dataset.scale = next.join(",");
+      node.dataset.reference = withReference ? "1" : "0";
+      applyScales();
+      if (!withReference && reference) {
+        scene.remove(reference.group);
+        reference.dispose();
+        reference = undefined;
+      }
+      if (withReference && !reference) {
+        reference = referenceCube();
+        scene.add(reference.group);
+      }
+      if (reference) reference.group.position.set(referenceX(scale, reach), 0, 0);
+      // The camera frames the scene again only when the framing changes (the cube appears, the model grows a step).
+      if (before !== `${!!reference}:${Math.round(Math.max(1, ...scale))}`) resetCamera();
+      else render();
+    },
     showSeats(list, selected) {
       shown = list;
       node.dataset.figures = String(list.length);
@@ -453,7 +494,7 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
         const chosen = i === selected;
         const seat = new THREE.Group();
         seat.userData.seat = i;
-        seat.position.set(s.x - 8, s.y - 8, s.z - 8);
+        seat.position.set(...toScene(s.x, s.y, s.z));
         const turned = new THREE.Group();
         turned.rotation.y = (-s.yaw * Math.PI) / 180;
         seat.add(turned);
@@ -489,6 +530,7 @@ function createStage(node: HTMLDivElement, cellsOnly: boolean, events: StageEven
       node.removeEventListener("pointermove", move);
       node.removeEventListener("pointerup", up);
       modelParts.forEach((d) => d.dispose());
+      reference?.dispose();
       disposeTree(seats);
       disposeTree(boxes);
       disposeTree(bounds);

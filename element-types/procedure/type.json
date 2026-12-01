@@ -152,11 +152,11 @@
                 },
                 {
                   "value": "gem_dropped",
-                  "label": "Gem dropped"
+                  "label": "Player tosses item"
                 },
                 {
                   "value": "gem_expired",
-                  "label": "Gem expired"
+                  "label": "Item entity expires"
                 },
                 {
                   "value": "item_crafted",
@@ -288,7 +288,7 @@
                 },
                 {
                   "value": "sapling_glow",
-                  "label": "Sapling glow"
+                  "label": "Sapling grows into a tree"
                 },
                 {
                   "value": "village_siege",

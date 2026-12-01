@@ -4,7 +4,8 @@ import { itemRows, itemTraits, override } from "../itemTraits.ts";
 import type { Context } from "../render.ts";
 import { modelExists, modelOutputs } from "../mob/models.ts";
 import { customModel } from "../models.ts";
-import { procedureBuild } from "../procedures.ts";
+import { procedureBuild, procedureCallById } from "../procedures.ts";
+import { hookListeners } from "../../procedures/fabricHooks.ts";
 import { tooltipProcedureMember } from "../tooltips.ts";
 import { boneIndex, legacyWornMembers, wornModelsClass, wornModelsSource, type Slot, type WornPiece } from "../wornModels.ts";
 import type { ElementContext, GenEnv, TagEntry, TypeModule } from "../typeModule.ts";
@@ -76,7 +77,7 @@ function element(armor: Element, env: GenEnv): ElementContext {
       tooltip: str(armor[`${p.key}SpecialInformationProcedure`]) ? "" : armor[`${p.key}SpecialInformation`],
       materialHandled: true,
     });
-    const members = [...traits.members];
+    const members = [...traits.members, ...pieceProcedures(env, armor, p)];
     const tooltip = tooltipProcedureMember(env, "armor", armor, `${p.key}SpecialInformationProcedure`);
     if (tooltip) members.push(tooltip);
     const props = [...traits.props];
@@ -129,6 +130,52 @@ function element(armor: Element, env: GenEnv): ElementContext {
     tags,
     worn,
   };
+}
+
+/**
+ * A piece's procedures (Q301): its tick while worn (1.16.5: Forge's armor tick; 1.21+: the inventory tick in its
+ * slot), the glint condition (client) and the piglin condition (Forge and NeoForge ask the item; Fabric: MCEdge's
+ * piglin hook). A fixed glint or piglin setting wins over its procedure.
+ */
+function pieceProcedures(env: GenEnv, armor: Element, p: (typeof PIECES)[number]): string[] {
+  const legacy = env.mc === "1.16.5";
+  const stack = legacy ? "net.minecraft.item.ItemStack" : "net.minecraft.world.item.ItemStack";
+  const deps = (level: string, itemstack = "itemstack") => ({ x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: level, entity: "entity", itemstack });
+  const call = (field: string, level: string, returns?: "logic", itemstack?: string) => procedureCallById(env, armor[field], deps(level, itemstack), `armor/${armor.id}: ${field}`, returns);
+  const members: string[] = [];
+  const tick = call(`on${p.field}Tick`, "world");
+  if (tick) {
+    members.push(legacy
+      ? override(`public void onArmorTick(${stack} itemstack, net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity)`,
+        `super.onArmorTick(itemstack, world, entity);
+        if (!world.isClientSide()) ${tick};`)
+      : override(`public void inventoryTick(${stack} itemstack, net.minecraft.server.level.ServerLevel world, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot slot)`,
+        `super.inventoryTick(itemstack, world, entity, slot);
+        if (slot == net.minecraft.world.entity.EquipmentSlot.${p.slot}) ${tick};`));
+  }
+  const client = `${env.project.mod.package}.procedures.client.ProcedureClientHelpers`;
+  const glint = armor[`${p.key}GlowCondition`] === true ? undefined : call(`${p.key}GlowConditionProcedure`, `${client}.clientLevel()`, "logic");
+  if (glint) {
+    members.push(override(`public boolean isFoil(${stack} itemstack)`,
+      `${legacy ? "net.minecraft.entity.Entity" : "net.minecraft.world.entity.Entity"} entity = ${client}.clientPlayer();
+        if (entity == null) return super.isFoil(itemstack);
+        return ${glint};`));
+  }
+  if (armor[`${p.key}PiglinNeutral`] === true) return members;
+  const slot = legacy ? `net.minecraft.inventory.EquipmentSlotType.${p.slot}` : `net.minecraft.world.entity.EquipmentSlot.${p.slot}`;
+  const piglin = call(`${p.key}PiglinNeutralProcedure`, legacy ? "entity.level" : "entity.level()", "logic", env.loader === "fabric" ? `entity.getItemBySlot(${slot})` : "itemstack");
+  if (!piglin) return members;
+  if (env.loader === "fabric") {
+    members.push(`
+    {
+        ${env.project.mod.package}.procedures.${hookListeners("PiglinNeutral")}.add((entity) -> entity.getItemBySlot(${slot}).getItem() == this && ${piglin});
+    }
+`);
+  } else {
+    members.push(override(`public boolean makesPiglinsNeutral(${stack} itemstack, ${legacy ? "net.minecraft.entity.LivingEntity" : "net.minecraft.world.entity.LivingEntity"} entity)`,
+      `return super.makesPiglinsNeutral(itemstack, entity) || ${piglin};`));
+  }
+  return members;
 }
 
 /** Item model parent of a piece: "Normal" or "Tool", or a project JSON/OBJ model (item model type 1 or 2). */

@@ -4,15 +4,15 @@
  * builds on one engine (heavy: Gradle).
  *   node tools/mcp-test/create-project.ts [--build]
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const parent = mkdtempSync(join(tmpdir(), "mcedge-new-"));
+const parent = makeTempDir("mcedge-new-");
 const mcp = await connect(exampleProject());
 try {
   assert(mcp.tools.includes("create_project"), "tool create_project");

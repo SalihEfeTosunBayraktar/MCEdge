@@ -4,12 +4,12 @@ import { assert, exampleProject, launchApp } from "./cdp.ts";
 const app = await launchApp({ project: exampleProject() });
 try {
   await app.waitFor(`document.querySelector(".tiles .tile")`);
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.waitFor(`document.querySelector(".addpop")`);
   await app.key("Escape");
   await app.sleep(300);
   assert(!(await app.eval<boolean>(`!!document.querySelector(".addpop")`)), "Escape closes the New popup");
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.sleep(200);
   await app.key("e", 2);
   await app.waitFor(`document.querySelector(".dialog")`);

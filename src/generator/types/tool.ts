@@ -39,6 +39,7 @@ function element(tool: Element, env: GenEnv) {
   const fields: string[] = [];
   const members: string[] = [];
   const props: string[] = [];
+  let dropTest = "";
   const state = legacy ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
 
   // Custom material: the tier decides drops, the element its durability, speed, enchantability and repairs.
@@ -129,7 +130,8 @@ function element(tool: Element, env: GenEnv) {
       // Forge harvests blocks that name a tool through the item's tool types.
       if (type === "MultiTool") props.push(...["PICKAXE", "AXE", "SHOVEL", "HOE"].map((t) => `.addToolType(net.minecraftforge.common.ToolType.${t}, ${level})`));
       members.push(override(`public float getDestroySpeed(${stack} stack, ${state} state)`, `return (${test}) ? ${jfloat(tool.efficiency)} : 1F;`));
-      members.push(override(`public boolean isCorrectToolForDrops(${state} state)`, `return (${test}) && TIER.getLevel() >= state.getHarvestLevel();`));
+      // An extra drop condition (Q301) writes this override with the test inside.
+      dropTest = `(${test}) && TIER.getLevel() >= state.getHarvestLevel()`.replace(/\bstate\./g, "blockstate.");
     } else {
       props.unshift(`.tool(MATERIAL, net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, ${idExpr(env, effective)}), ${jfloat(damage)}, ${jfloat(speed)}, 0F)`);
       tags.push({ registry: "block", tag: effective, value: "" }, ...blocks.map((b) => ({ registry: "block", tag: effective, value: qualify(env, b) })));
@@ -152,6 +154,8 @@ function element(tool: Element, env: GenEnv) {
     materialHandled: true,
   });
 
+  const procedures = procedureMembers(env, "tool", { ...tool, glowConditionProcedure: tool.glowCondition === true ? "" : tool.glowConditionProcedure }, dropTest ? { additionalDropCondition: dropTest } : {});
+  if (dropTest && !procedures.handled.has("additionalDropCondition")) members.push(override(`public boolean isCorrectToolForDrops(${state} blockstate)`, `return ${dropTest};`));
   const { javaProps, ...models } = toolModels(env, tool, type);
   return {
     ...itemForm(env, id, tool.creativeTabs),
@@ -159,7 +163,7 @@ function element(tool: Element, env: GenEnv) {
     superArgs: superArgs.replace("properties", ["properties", ...props, ...traits.props, ...javaProps].join("\n                ")),
     propsType: `${pkg}.Item.Properties`,
     fields: fields.map((f) => `    ${f}\n`).join(""),
-    members: [...members, ...traits.members, ...procedureMembers(env, "tool", { ...tool, glowConditionProcedure: tool.glowCondition === true ? "" : tool.glowConditionProcedure }).members].join(""),
+    members: [...members, ...traits.members, ...procedures.members].join(""),
     ...models,
     tags: [...tags, ...traits.tags],
   };

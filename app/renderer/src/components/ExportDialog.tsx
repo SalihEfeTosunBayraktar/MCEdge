@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DEFAULT_EXPORT_PATTERN, exportFileName } from "../../../shared/exportName.ts";
+import { DEFAULT_EXPORT_PATTERN, exportFileName, exportNameClash } from "../../../shared/exportName.ts";
 import type { EngineInfo, ExportResult, Platform, ProjectSnapshot, PublishRun, ReleaseType } from "../../../shared/api.ts";
 import type { Changelog } from "../../../../src/vcs/changelog.ts";
 import { api } from "../api.ts";
@@ -77,7 +77,9 @@ export function ExportDialog({ snapshot, engines, engineId, builds, onStart, onC
   const toggle = (id: string, on: boolean) => setSelected(on ? [...selected, id] : selected.filter((s) => s !== id));
   const preview = (engine: EngineInfo) =>
     exportFileName(pattern, { modid: mod.id, modversion: mod.version, loader: engine.loader, mc: engine.minecraft, engine: engine.id });
-  const canExport = !running && selected.length > 0 && folder.trim() !== "" && pattern.trim() !== "";
+  const clash = exportNameClash(pattern, engines.filter((e) => selected.includes(e.id))
+    .map((e) => ({ modid: mod.id, modversion: mod.version, loader: e.loader, mc: e.minecraft, engine: e.id })));
+  const canExport = !running && selected.length > 0 && folder.trim() !== "" && pattern.trim() !== "" && !clash;
 
   const start = async () => {
     const ids = sorted.filter((e) => selected.includes(e.id)).map((e) => e.id);
@@ -141,6 +143,7 @@ export function ExportDialog({ snapshot, engines, engineId, builds, onStart, onC
           <FormRow label={t("export.preview")}>
             <div className="fval"><code>{preview(engines.find((e) => e.id === (selected[0] ?? engineId)) ?? engines[0])}</code></div>
           </FormRow>
+          {clash && <p className="hint">{t("export.patternClash", { name: clash })}</p>}
         </FormGroup>
         <FormGroup title={t("export.changelog")}>
           <div className="changelog">

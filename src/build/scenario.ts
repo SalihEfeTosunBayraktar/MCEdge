@@ -31,6 +31,7 @@ const STEPS: Record<string, string[]> = {
   useBlock: ["pos"],
   useItem: [],
   useEntity: ["target"],
+  input: [],
   setBlockData: ["pos", "key", "value"],
   call: ["procedure"],
   set: ["name", "value"],
@@ -38,7 +39,7 @@ const STEPS: Record<string, string[]> = {
   profile: ["action"],
   wait: ["ticks"],
 };
-const READS = ["var", "block", "blockdata", "count", "inventory", "position", "menu", "slot", "bubble"];
+const READS = ["var", "block", "blockdata", "count", "inventory", "position", "menu", "slot", "bubble", "world"];
 const READ_NEEDS: Record<string, string[]> = { var: ["name"], block: ["pos"], blockdata: ["pos", "key"] };
 
 /** What is wrong with a scenario, so a run does not start a build and a server for a typo. */

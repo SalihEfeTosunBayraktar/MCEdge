@@ -39,8 +39,10 @@ for (const type of readdirSync(join(REPO, "element-types"))) {
 }
 collect("config/element-types/tr.json", read("config/element-types/tr.json"));
 for (const [lang, table] of [["en", en], ["tr", tr]] as const) for (const [key, value] of Object.entries(table)) if (key !== "about.note") userTexts.push([`${lang} ${key}`, value]);
+// The importer of MCreator workspaces (Q313) has to name what it imports.
+const IMPORTER = /^(en|tr) (menu\.importMcreator|mcreator\.|error\.mcreator\.)/;
 for (const [where, text] of userTexts) {
-  if (/MCreator/.test(text)) fail(`${where} mentions MCreator: ${text}`);
+  if (/MCreator/.test(text) && !IMPORTER.test(where)) fail(`${where} mentions MCreator: ${text}`);
   if (/\bfor now\b|şimdilik/i.test(text)) fail(`${where} is a stale "for now" text: ${text}`);
 }
 
@@ -64,8 +66,8 @@ const walk = (dir: string) => {
   }
 };
 walk("app/renderer/src");
-/** Editors whose Delete acts on the open element itself, not on a selection in a list. */
-const OWN_OBJECT = new Set(["ElementEditor.tsx"]);
+/** Editors whose Delete acts on the open element itself, not on a selection in a list; the grid's selection bar (Workspace.tsx) names the selected element, so its Delete is "Delete" (WORKBENCH-RULES, Q352 phase 3). */
+const OWN_OBJECT = new Set(["ElementEditor.tsx", "Workspace.tsx"]);
 /** Delete folder acts on the focused folder, which the toolbar shows only while one is focused (Q211). */
 const OWN_BUTTON = new Set(["folders.delete"]);
 for (const { file, key, danger } of toolbars) {

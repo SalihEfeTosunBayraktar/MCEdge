@@ -85,7 +85,7 @@ await run(async (app) => {
   await app.key("Escape");
   await menu(app, "canvas", "call_procedure", "Open procedure helper");
   await app.waitFor(`document.querySelector(".edname")?.textContent === "helper"`);
-  await app.click(".abtn", "Back to main");
+  await app.click(".ctxbar [data-crumb=back]");
   await app.waitFor(`document.querySelector(".edname")?.textContent === "main"`);
   console.log("open a called procedure: 2 clicks (right click, Open), 0 keys (before: 5 clicks, 9 keys)");
 }, { project });

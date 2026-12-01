@@ -1,8 +1,10 @@
+import { bigSlots } from "../blockInventory.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Element } from "../../elements/model.ts";
 import { idExpr, itemTagExpr, jstr, list, pascal, qualify, str } from "../java.ts";
 import { readPng } from "../png.ts";
+import { withFont } from "../fonts.ts";
 import { GUI_SESSION_SEGMENT, GUI_TEXT_SEGMENT, guiServerTexts, guiTextRead, procEnv, procedureBuild, procedureCall, procedureCallById } from "../procedures.ts";
 import { modClassName } from "../registries.ts";
 import { frameIndexExpr, imageKey, textureAnimationsClass, textureAnimationsSource } from "../textureAnimations.ts";
@@ -23,6 +25,8 @@ import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../type
  *   { kind: "label", x, y, text, color, textProcedure (text shown instead), condition, textScale }
  *   { kind: "button", x, y, width, height, text, procedure, condition, invisible (draws nothing, click area only), textScale }
  *   { kind: "image_button", x, y, width, height, image (normal state), hoverImage (hover state), procedure, condition }
+ *     Q346: a button or image_button with slotLayer "above" draws over the slots' items (default "below": under them,
+ *     as the game draws its widgets).
  *     Without hoverImage, or with hoverImage the same file as image, the old layout: image holds the normal state above
  *     the hover state, twice the height.
  *   { kind: "toggle_button", x, y, width, height, image (off), hoverImage (off, hover), onImage (on), onHoverImage (on,
@@ -93,8 +97,12 @@ export interface GuiWidget {
   keepOnClose?: boolean;
   /** button: draws nothing, only its area is clickable. */
   invisible?: boolean;
+  /** label, button (Q359): the font of the text, a project font's name or a game font's id; "" the default font. */
+  font?: string;
   /** label, button: text size, 1 = the normal font (0.5 to 4). */
   textScale?: number;
+  /** button, image_button (Q346): "above" draws it over the slots' items; "below" (default) under them. */
+  slotLayer?: string;
   /**
    * image, label: drawing order (KUYRUK 103). Higher draws on top; above 0 draws over slots, items and buttons;
    * 0 and below keeps the normal place (images under buttons and items, labels under items). Ties keep the list
@@ -193,6 +201,10 @@ export const zOf = (w: { z?: unknown; overlay?: unknown }): number => {
 /** Widgets in drawing order: by `z`, keeping the list order among equal ones. */
 export const byZ = <T extends { z?: unknown; overlay?: unknown }>(list: T[]): T[] =>
   list.map((w, i) => ({ w, i })).sort((a, b) => zOf(a.w) - zOf(b.w) || a.i - b.i).map((x) => x.w);
+
+/** Q346: a visible button or image button drawn over the slots' items (slotLayer "above") instead of under them. */
+export const aboveSlots = (w: { kind?: unknown; slotLayer?: unknown; invisible?: unknown }): boolean =>
+  (w.kind === "button" && w.invisible !== true || w.kind === "image_button") && w.slotLayer === "above";
 
 /** A widget's text scale: 1 unless a number from 0.25 to 8 is set. */
 export const textScaleOf = (w: { textScale?: unknown }): number => {
@@ -355,9 +367,10 @@ export function stateMembers(w: GuiWidget, prefix: string, expression: string, s
 
 /**
  * state_image: draws the shown state at x, y, `width` x `height`; an animated one plays on the game clock, or from
- * its first frame when the state was entered (`restartAnimation`). `bind` (1.16.5) binds a texture id.
+ * its first frame when the state was entered (`restartAnimation`). `bind` (1.16.5) binds a texture id. `state` is the
+ * shown state's int expression (default `prefix`State(); Q353: the recipe viewer passes its recipe-time progress).
  */
-export function stateDraw(env: GenEnv, w: GuiWidget, drawn: (StateTexture | undefined)[], prefix: string, x: string, y: string, bind: (id: string) => string): string {
+export function stateDraw(env: GenEnv, w: GuiWidget, drawn: (StateTexture | undefined)[], prefix: string, x: string, y: string, bind: (id: string) => string, state = `${prefix}State()`): string {
   const legacy = env.mc === "1.16.5";
   const width = int(w.width, 16), height = int(w.height, 16);
   const clock = w.restartAnimation === true ? `(System.currentTimeMillis() - ${prefix}Since)` : "System.currentTimeMillis()";
@@ -372,7 +385,7 @@ export function stateDraw(env: GenEnv, w: GuiWidget, drawn: (StateTexture | unde
   const cases = drawn.flatMap((tex, k) => (tex ? [`if (state == ${k}) {\n                ${draw(tex)}\n            }`] : []));
   if (!cases.length) return "";
   return `{
-            int state = ${prefix}State();
+            int state = ${state};
             ${cases.join(" else ")}
         }`;
 }
@@ -389,6 +402,9 @@ export function guiSlots(gui: Element): number {
 export function openGuiCall(env: GenEnv, guiId: string, player: string, pos: string, container: string): string {
   return `${menusClass(env)}.open${pascal(guiId)}(${player}, ${pos}, ${container});`;
 }
+
+/** Whether a generated mob uses the GUI as its inventory (Q371). */
+const mobBound = (env: GenEnv, guiId: unknown) => (env.generated.living_entity ?? []).some((e) => e.guiBoundTo === guiId);
 
 const widgets = (gui: Element) => list<GuiWidget>(gui.components);
 
@@ -618,7 +634,19 @@ ${ind}        moved = true;
 ${ind}        break;
 ${ind}    }
 ${ind}}`;
-  const moveTo = `    @Override
+  // The swap keys would put a whole big slot (Q374), more than one stack, into the player's inventory.
+  const clickType = legacy ? "net.minecraft.inventory.container.ClickType" : `net.minecraft.world.inventory.${env.mc === "26.3" ? "ContainerInput" : "ClickType"}`;
+  const noBigSwap = (env.generated.block ?? []).some(bigSlots) ? `    @Override
+    public ${legacy ? N.Stack : "void"} clicked(int slotId, int button, ${clickType} type, ${N.Player} player) {
+        if (type == ${clickType}.SWAP && slotId >= 0 && slotId < this.slots.size()) {
+            ${N.Stack} item = this.slots.get(slotId).getItem();
+            if (item.getCount() > item.getMaxStackSize()) return${legacy ? ` ${N.Stack}.EMPTY` : ""};
+        }
+        ${legacy ? "return " : ""}super.clicked(slotId, button, type, player);
+    }
+
+` : "";
+  const moveTo = `${noBigSwap}    @Override
     protected boolean moveItemStackTo(${N.Stack} stack, int start, int end, boolean reverse) {
         boolean moved = false;
 ${hasFilter ? `        for (boolean preferred : new boolean[] {true, false}) {
@@ -637,7 +665,14 @@ ${body("            ", true)}
             this.container.removeItemNoUpdate(${id});`).join("")}
             this.clearContainer(player, ${legacy ? "player.level, " : ""}this.container);
         }`;
-  const tickLines = [...(onSlotChanged ? ["this.slotChanges();"] : []), ...openLater,...(onTick ? [`${onTick};`] : []), ...serverTexts, ...(syncSession ? ["this.syncSession();"] : [])];
+  // A mob moves while its GUI is open: the menu's position follows it (Q371).
+  const mob = mobBound(env, gui.id);
+  const owner = `((${menusClass(env)}.EntityContainer) this.container).owner()`;
+  const isMob = `this.container instanceof ${menusClass(env)}.EntityContainer`;
+  const follow = mob ? [`if (${isMob}) {\n    ${N.Pos} at = ${owner}.blockPosition();\n    this.x = at.getX();\n    this.y = at.getY();\n    this.z = at.getZ();\n}`] : [];
+  // With "any distance" a mob's inventory still needs its mob: alive and loaded in its level.
+  const anyDistance = mob ? `!(${isMob}) || ${owner}.isAlive() && ${owner}.${legacy ? "level" : "level()"}.getEntity(${owner}.getId()) == ${owner}` : "true";
+  const tickLines = [...follow, ...(onSlotChanged ? ["this.slotChanges();"] : []), ...openLater,...(onTick ? [`${onTick};`] : []), ...serverTexts, ...(syncSession ? ["this.syncSession();"] : [])];
   const clicks = buttons.map((b) => {
     const run = procedureCall(env, "gui", { id: gui.id, procedure: str(b.procedure) } as unknown as Element, "procedure", deps("player"));
     return `            case ${b.index}:${run ? `\n                ${run};` : ""}\n                return true;`;
@@ -653,7 +688,7 @@ public class ${cls} extends ${N.Menu} implements java.util.function.Supplier<jav
     }` : ""}
     public final ${N.Level} world;
     public final ${N.Player} entity;
-    public final int x, y, z;
+    public ${mob ? "" : "final "}int x, y, z;
     private final ${N.Container} container;
     private final boolean bound;
 ${session ? `    /** The shared session the slots belong to (server side; null on a client and when opened without one). */
@@ -707,7 +742,7 @@ ${syncSession ? `
 ` : ""}
 ` : ""}    @Override
     public boolean stillValid(${N.Player} player) {
-        return ${gui.anyDistance === true ? "true" : "this.container.stillValid(player)"};
+        return ${gui.anyDistance === true ? anyDistance : "this.container.stillValid(player)"};
     }
 
     @Override
@@ -831,8 +866,11 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
     const test = condition(w);
     if (test) shown.push(`this.${name}.visible = ${test};`);
   };
+  // Q346: a button above the slots is only a child of the screen (clicks, focus, narration); the screen draws it itself
+  // after the slots' items instead of with its renderables.
+  const add = (w: Widget) => (aboveSlots(w) ? "addWidget" : legacy ? "addButton" : "addRenderableWidget");
   for (const w of all) {
-    const t = text(env, w.key);
+    const t = withFont(env, text(env, w.key), w.font);
     const name = `widget${w.index}`;
     if (w.kind === "button") {
       const width = int(w.width, 60);
@@ -851,8 +889,8 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
           : `new ${type}(${at(w)}, ${width}, ${height}, ${t}, button -> this.press(${w.index}), java.util.function.Supplier::get)`;
         init.push(`this.${name} = this.${legacy ? "addButton" : "addRenderableWidget"}(${made} {\n            @Override\n            ${draw} {\n            }\n        });`);
       } else init.push(legacy
-        ? `this.${name} = this.addButton(new ${type}(${at(w)}, ${width}, ${height}, ${t}, button -> this.press(${w.index})));`
-        : `this.${name} = this.addRenderableWidget(${type}.builder(${t}, button -> this.press(${w.index})).bounds(${at(w)}, ${width}, ${height}).build());`);
+        ? `this.${name} = this.${add(w)}(new ${type}(${at(w)}, ${width}, ${height}, ${t}, button -> this.press(${w.index})));`
+        : `this.${name} = this.${add(w)}(${type}.builder(${t}, button -> this.press(${w.index})).bounds(${at(w)}, ${width}, ${height}).build());`);
       shownField(w, name);
       if (w.invisible !== true && textScaleOf(w) !== 1) {
         // The button's own text would be drawn at the normal size: it is left empty and drawn scaled with the labels.
@@ -881,8 +919,8 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
       const pick = pressed ? `System.currentTimeMillis() < ${cls}.this.${name}Pressed ? ${pressed} : ${shown}` : shown;
       const spriteBody = ` {\n            @Override\n            ${spriteRender} {\n                graphics.blitSprite(${spritePipeline}, ${pick}, this.getX(), this.getY(), this.width, this.height);\n            }\n        }`;
       init.push(legacy
-        ? `this.${name} = this.addButton(new ${type}(${at(w)}, ${width}, ${height}, 0, 0, ${height}, ${id}, ${width}, ${height * 2}, button -> this.press(${w.index}))${blendButton});`
-        : `this.${name} = this.addRenderableWidget(new ${type}(${at(w)}, ${width}, ${height}, new net.minecraft.client.gui.components.WidgetSprites(${sprite}, ${highlighted}), ${onPress})${spriteBody});`);
+        ? `this.${name} = this.${add(w)}(new ${type}(${at(w)}, ${width}, ${height}, 0, 0, ${height}, ${id}, ${width}, ${height * 2}, button -> this.press(${w.index}))${blendButton});`
+        : `this.${name} = this.${add(w)}(new ${type}(${at(w)}, ${width}, ${height}, new net.minecraft.client.gui.components.WidgetSprites(${sprite}, ${highlighted}), ${onPress})${spriteBody});`);
       shownField(w, name);
     } else if (w.kind === "toggle_button" && w.toggle) {
       // KUYRUK 96: a button that draws one of four textures (off / on, each plain or under the mouse); the state
@@ -960,7 +998,7 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
     // A text that needs the server comes from the menu (KUYRUK 105); calling it here would send a packet every frame.
     const dynamic = serverTexts.has(w.index) ? guiTextRead(env, "this.menu.containerId", w.index)
       : str(w.textProcedure) ? procedureCallById(env, w.textProcedure, clientDeps, `gui/${gui.id}`) : undefined;
-    const t = !dynamic ? text(env, w.key) : legacy ? `new net.minecraft.util.text.StringTextComponent(${dynamic})` : `net.minecraft.network.chat.Component.literal(${dynamic})`;
+    const t = withFont(env, !dynamic ? text(env, w.key) : legacy ? `new net.minecraft.util.text.StringTextComponent(${dynamic})` : `net.minecraft.network.chat.Component.literal(${dynamic})`, w.font);
     return conditional(w, labelText(env.mc, w, String(int(w.x, 0)), String(int(w.y, 0)), "this.font", t, argb(w.color)));
   };
   const isImage = (w: Widget) => (w.kind === "image" && str(w.image)) || (w.kind === "state_image" && (w.stateTex ?? []).some(Boolean));
@@ -984,17 +1022,54 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
         g.pose().popPose();`;
   });
   // Buttons with scaled text: white with a shadow like vanilla's, centred on the button, while the button shows.
-  for (const w of all) {
-    if (w.kind !== "button" || w.invisible === true || textScaleOf(w) === 1) continue;
-    const t = text(env, w.key);
+  const scaledButtonText = (w: Widget) => {
+    if (w.kind !== "button" || w.invisible === true || textScaleOf(w) === 1) return undefined;
+    const t = withFont(env, text(env, w.key), w.font);
     const cx = String(int(w.x, 0) + Math.floor(int(w.width, 60) / 2)), cy = String(int(w.y, 0) + Math.floor(int(w.height, 20) / 2));
     const line = scaledText(env.mc, textScaleOf(w), cx, cy, () => (legacy
       ? `this.font.drawShadow(g, ${t}, -this.font.width(${t}) / 2.0F, -4.0F, 0xFFFFFF);`
       : `g.${v26 ? "text" : "drawString"}(this.font, ${t}, -this.font.width(${t}) / 2, -4, 0xFFFFFFFF, true);`));
-    labels.push(`if (this.widget${w.index}.visible) {
+    return `if (this.widget${w.index}.visible) {
             ${line}
-        }`);
+        }`;
+  };
+  for (const w of all) {
+    const line = aboveSlots(w) ? undefined : scaledButtonText(w);
+    if (line) labels.push(line);
   }
+  // Q346: buttons above the slots, after the slots' items (and their counts) and before the carried item, each over
+  // the one before; images and labels with z > 0 still go over them. 1.16.5 and 1.21.5 draw them in renderLabels
+  // (relative to the GUI's corner, so moved back for the button's own absolute position) at depth 250 and up (item
+  // counts reach 200, the carried item about 300); 26.x draws each in a new stratum after the container's contents
+  // (the carried item gets its own stratum after that).
+  const above = all.filter(aboveSlots);
+  const aboveDraw = above.map((w, k) => {
+    const name = `this.widget${w.index}`;
+    const scaled = scaledButtonText(w);
+    if (v26) return `g.nextStratum();
+        ${name}.extractRenderState(g, mouseX, mouseY, a);${scaled ? `
+        g.pose().pushMatrix();
+        g.pose().translate((float) this.leftPos, (float) this.topPos);
+        ${scaled}
+        g.pose().popMatrix();` : ""}`;
+    const depth = 250 + Math.min(k, 40);
+    if (legacy) return `g.pushPose();
+        g.translate(0.0D, 0.0D, ${depth}.0D);
+        g.pushPose();
+        g.translate((double) -this.leftPos, (double) -this.topPos, 0.0D);
+        ${name}.render(g, mouseX, mouseY, 0.0F);
+        g.popPose();${scaled ? `
+        ${scaled}` : ""}
+        g.popPose();`;
+    return `g.pose().pushPose();
+        g.pose().translate(0.0F, 0.0F, ${depth}.0F);
+        g.pose().pushPose();
+        g.pose().translate((float) -this.leftPos, (float) -this.topPos, 0.0F);
+        ${name}.render(g, mouseX, mouseY, 0.0F);
+        g.pose().popPose();${scaled ? `
+        ${scaled}` : ""}
+        g.pose().popPose();`;
+  });
   const panel = gui.renderBgLayer !== false
     ? `        int l = this.leftPos, t = this.topPos, r = l + ${W}, b = t + ${H};
         ${fill}l, t, r, b, 0xFFC6C6C6);
@@ -1057,7 +1132,7 @@ ${background}    }
 
     @Override
     protected void renderLabels(${G} g, int mouseX, int mouseY) {
-${lines(labels)}${frontPass.length ? `        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+${lines(labels)}${lines(aboveDraw)}${frontPass.length ? `        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
         com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
         com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
         g.pushPose();
@@ -1074,15 +1149,15 @@ ${background}    }
 
     @Override
     protected void extractLabels(${G} g, int mouseX, int mouseY) {
-${lines(labels)}    }${frontPass.length ? `
+${lines(labels)}    }${frontPass.length || aboveDraw.length ? `
 
     @Override
     public void extractContents(${G} g, int mouseX, int mouseY, float a) {
         super.extractContents(g, mouseX, mouseY, a);
-        g.pose().pushMatrix();
+${lines(aboveDraw)}${frontPass.length ? `        g.pose().pushMatrix();
         g.pose().translate((float) this.leftPos, (float) this.topPos);
 ${lines(frontPass)}        g.pose().popMatrix();
-    }` : ""}`;
+` : ""}    }` : ""}`;
   } else {
     render = `    @Override
     public void render(${G} g, int mouseX, int mouseY, float partialTicks) {
@@ -1096,7 +1171,7 @@ ${background}    }
 
     @Override
     protected void renderLabels(${G} g, int mouseX, int mouseY) {
-${lines(labels)}${lines(frontPass)}    }`;
+${lines(labels)}${lines(aboveDraw)}${lines(frontPass)}    }`;
   }
   const code = `package ${pkg}.client.gui;
 
@@ -1317,7 +1392,12 @@ ${cases.join("\n")}
     }
 ${openSession}
 ${opens.join("\n\n")}
-
+${guis.some((g) => mobBound(env, g.id)) ? `
+    /** The inventory of a mob: menus follow the mob and close with it (Q371). */
+    public interface EntityContainer {
+        ${N.Entity} owner();
+    }
+` : ""}
 ${itemContainer}
 }
 `;

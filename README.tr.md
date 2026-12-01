@@ -23,7 +23,7 @@ okuyup düzenleyebilir.
 
 **Mod öğeleri**
 
-- 37 öğe türü: eşya, blok, alet, zırh, tarif, yaratıcı sekme, ganimet tablosu, arayüz, overlay, prosedür, komut,
+- 41 öğe türü: eşya, blok, alet, zırh, tarif, yaratıcı sekme, ganimet tablosu, arayüz, overlay, prosedür, komut,
   canlı varlık, mermi, sıvı, bitki, büyü, iksir etkisi, parçacık, tablo, biyom, yapı, boyut, köylü mesleği ve
   takası, oyun kuralı, tuş ataması, başarım ve daha fazlası.
 - Açıklamalı formlar, canlı önizleme ve alan bazında doğrulama; önem dereceli ve yok sayılabilen Sorunlar paneli.
@@ -67,7 +67,7 @@ okuyup düzenleyebilir.
 
 **Yapay zeka ajanları (MCP)**
 
-- 144 araçlı bir Model Context Protocol sunucusu uygulamanın yaptığı işleri kapsar: öğeler, prosedürler, dokular,
+- 172 araçlı bir Model Context Protocol sunucusu uygulamanın yaptığı işleri kapsar: öğeler, prosedürler, dokular,
   arayüz yerleşimleri, yerelleştirme, etiketler, derleme, istemci ve sunucu çalıştırma, loglar, oyun penceresinin
   ekran görüntüsü, Git.
 - Canlı ortak düzenleme: sen ve ajan aynı projede aynı anda çalışabilirsiniz; açık editörler ajanın değişikliklerini

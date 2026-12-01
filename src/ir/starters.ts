@@ -4,6 +4,7 @@ import type { Scenario, ScenarioStep } from "../build/scenario.ts";
 import EN from "../../config/ui-strings/en.json" with { type: "json" };
 import { ROOT } from "../paths.ts";
 import { applyBatch, fillPairs, replaceText, templateToOps, type BatchOp, type BatchResult, type ElementTemplate } from "./batch.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * Template gallery of verified starters (Q252): a starter is a small set of elements with its textures (a sword, an
@@ -61,7 +62,7 @@ const gallery = (): GalleryFile => JSON.parse(readFileSync(join(FOLDER, "gallery
 export const starterTargets = (): string[] => gallery().targets;
 
 export function loadStarter(id: string): StarterFile {
-  if (!/^[a-z][a-z0-9_]*$/.test(id) || !gallery().starters.some((s) => s.id === id)) throw new Error(`no starter "${id}"; see list_starters`);
+  if (!/^[a-z][a-z0-9_]*$/.test(id) || !gallery().starters.some((s) => s.id === id)) throw new UserError("error.starter.unknown", { id });
   return JSON.parse(readFileSync(join(FOLDER, id, "starter.json"), "utf8")) as StarterFile;
 }
 
@@ -80,7 +81,7 @@ function filled(starter: StarterFile, params: Record<string, string>): Record<st
   const out: Record<string, string> = {};
   for (const key of Object.keys(starter.params)) {
     const value = (params[key] ?? "").trim();
-    if (!PARAM.test(value)) throw new Error(`parameter ${key}: "${value}" must be lowercase letters, digits and _, starting with a letter`);
+    if (!PARAM.test(value)) throw new UserError("error.starter.param", { key, value });
     out[key] = value;
   }
   return out;
@@ -114,7 +115,7 @@ export function starterScenario(id: string, params: Record<string, string>, modI
 export function applyStarter(dir: string, id: string, params: Record<string, string>, options: { folder?: string; dryRun?: boolean; allowProblems?: boolean } = {}): BatchResult & { textures: string[] } {
   const textures = starterTextures(id, params);
   const taken = textures.filter((t) => existsSync(join(dir, t.to)));
-  if (taken.length) throw new Error(`the project already has ${taken.map((t) => t.to).join(", ")}; pick another name`);
+  if (taken.length) throw new UserError("error.starter.taken", { names: taken.map((t) => t.to).join(", ") });
   mkdirSync(join(dir, "textures"), { recursive: true });
   for (const t of textures) copyFileSync(t.from, join(dir, t.to));
   let result: BatchResult | undefined;

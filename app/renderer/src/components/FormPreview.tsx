@@ -2,7 +2,8 @@ import { typeFields, visibility, type ElementType } from "../../../../src/elemen
 import type { Element, ProjectSnapshot } from "../../../shared/api.ts";
 import { mappedSlots } from "../../../../src/resources/modelTextures.ts";
 import { elementTexture } from "../model.ts";
-import { ModelPreview } from "../models/ModelPreview.tsx";
+import { blockScaleOf } from "../models/blockScale.ts";
+import { ModelPreview } from "../models/Lazy3d.tsx";
 import { t } from "../strings.ts";
 import { Texture } from "./Texture.tsx";
 
@@ -28,7 +29,8 @@ export function FormPreview({ snapshot, type, draft, name }: { snapshot: Project
       {model ? (
         <div className="pvmodel">
           <ModelPreview dir={snapshot.dir} modId={snapshot.project.mod.id} model={model} textures={snapshot.textures} height={200}
-            itemDisplay={typeof draft.itemDisplay === "string" ? draft.itemDisplay : undefined} textureOverrides={Object.fromEntries(slots)} />
+            itemDisplay={typeof draft.itemDisplay === "string" ? draft.itemDisplay : undefined} textureOverrides={Object.fromEntries(slots)}
+            blockScale={type.id === "block" ? blockScaleOf(draft) : undefined} />
         </div>
       ) : (
         <div className="pvbig"><Texture dir={snapshot.dir} path={main} size={128} animate /></div>

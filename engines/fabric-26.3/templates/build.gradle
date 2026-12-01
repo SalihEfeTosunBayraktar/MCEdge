@@ -14,7 +14,8 @@ base { archivesName = '{{mod.id}}' }
     minecraft 'com.mojang:minecraft:{{minecraft}}'
     implementation 'net.fabricmc:fabric-loader:{{versions.loader}}'
     implementation 'net.fabricmc.fabric-api:fabric-api:{{versions.fabricApi}}'
-{{#each integrationGradle}}    {{line}}
+{{#if fabricEnergy}}    include implementation('teamreborn:energy:{{versions.teamRebornEnergy}}')
+{{/if}}{{#each integrationGradle}}    {{line}}
 {{/each}}}
 
 java.toolchain.languageVersion = JavaLanguageVersion.of({{java}})

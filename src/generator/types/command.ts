@@ -86,22 +86,22 @@ function serverCommands(commands: ElementContext[], env: GenEnv): { sources: Jav
     const calls = new Map(commands.map((c) => [c, procedureCall(env, "command", { id: String(c.id), program: `command:${c.id}` } as unknown as Element, "program", deps)]));
     const registrations = commands.map((c) => {
       const name = str(c.commandName) || String(c.id);
-      const typed = argumentChain(env, c, Commands, `${cls}::${c.id}`);
+      const typed = argumentChain(env, c, Commands, `${cls}::run_${c.id}`);
       if (typed) return `        dispatcher.register(${Commands}.literal(${jstr(name)})
                 .requires(source -> ${requirement(env, c)})
                 .then(${typed}));`;
       // Free text after the command only when the program reads it; MCreator commands without arguments take none.
       if (!calls.get(c)?.includes("ctx.getInput()")) return `        dispatcher.register(${Commands}.literal(${jstr(name)})
                 .requires(source -> ${requirement(env, c)})
-                .executes(${cls}::${c.id}));`;
+                .executes(${cls}::run_${c.id}));`;
       return `        dispatcher.register(${Commands}.literal(${jstr(name)})
                 .requires(source -> ${requirement(env, c)})
-                .executes(${cls}::${c.id})
-                .then(${Commands}.argument("arguments", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(${cls}::${c.id})));`;
+                .executes(${cls}::run_${c.id})
+                .then(${Commands}.argument("arguments", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(${cls}::run_${c.id})));`;
     });
     const runners = commands.map((c) => {
       const call = calls.get(c);
-      return `    private static int ${c.id}(${Ctx} ctx) {
+      return `    private static int run_${c.id}(${Ctx} ctx) {
         ${Source} source = ctx.getSource();
 ${call ? `        ${Entity} entity = source.getEntity();
         if (entity == null) entity = ${fake};
@@ -160,7 +160,7 @@ function clientSource(commands: ElementContext[], env: GenEnv): JavaSourceFile {
   const deps = { x: "player.getX()", y: "player.getY()", z: "player.getZ()", world: legacy ? "player.level" : "player.level()", entity: "player", command: "input" };
   const runners = commands.map((c) => {
     const call = procedureCall(env, "command", { id: String(c.id), program: `command:${c.id}` } as unknown as Element, "program", deps);
-    return `    private static void ${c.id}(String input) {
+    return `    private static void run_${c.id}(String input) {
         ${legacy ? "net.minecraft.client.entity.player.ClientPlayerEntity" : "net.minecraft.client.player.LocalPlayer"} player = net.minecraft.client.Minecraft.getInstance().player;
         if (player == null) return;
 ${call ? `        ${call};
@@ -175,7 +175,7 @@ ${call ? `        ${call};
         String name = input.split(" ", 2)[0];
         switch (name) {
 ${commands.map((c) => `        case ${jstr(str(c.commandName) || String(c.id))}:
-            ${c.id}(input);
+            run_${c.id}(input);
             net.minecraft.client.Minecraft.getInstance().gui.getChat().addRecentChat(message);
             return true;`).join("\n")}
         default:
@@ -187,8 +187,8 @@ ${commands.map((c) => `        case ${jstr(str(c.commandName) || String(c.id))}:
     const builders = env.loader === "neoforge" ? "net.minecraft.commands.Commands" : env.mc === "26.3" ? "net.fabricmc.fabric.api.client.command.v2.ClientCommands" : "net.fabricmc.fabric.api.client.command.v2.ClientCommandManager";
     entry = `    public static void register(com.mojang.brigadier.CommandDispatcher<${Source}> dispatcher) {
 ${commands.map((c) => `        dispatcher.register(${builders}.literal(${jstr(str(c.commandName) || String(c.id))})
-                .executes(ctx -> { ${c.id}(ctx.getInput()); return 1; })
-                .then(${builders}.argument("arguments", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx -> { ${c.id}(ctx.getInput()); return 1; })));`).join("\n")}
+                .executes(ctx -> { run_${c.id}(ctx.getInput()); return 1; })
+                .then(${builders}.argument("arguments", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes(ctx -> { run_${c.id}(ctx.getInput()); return 1; })));`).join("\n")}
     }`;
   }
   const code = `package ${pkg};

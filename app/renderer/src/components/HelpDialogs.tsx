@@ -134,6 +134,7 @@ export const globalShortcuts = (): Shortcut[] => [
   ["Ctrl+E", t("export.title")],
   ["Ctrl+Shift+A", t("keys.aiPanel")],
   ["Ctrl+,", t("keys.preferences")],
+  ["Ctrl+\\", t("keys.toggleRail")],
   ["F5", t("top.run")],
   ["Shift+F5", t("top.stop")],
   ["F10 / Alt", t("keys.menubar")],

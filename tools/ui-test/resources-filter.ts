@@ -2,7 +2,7 @@
  * KUYRUK #31: every folder filter of Resources shows textures, on a project whose folders are items/ and blocks/
  * rather than MCEdge's item/ and block/ (a converted mod) and with folders of its own (made up by the test, Q213), and a search without a match says so.
  */
-import { assert, copyProject, run } from "./cdp.ts";
+import { assert, copyProject, run, expandFolders } from "./cdp.ts";
 import { seedTextureFolders } from "./fixtures.ts";
 
 const project = copyProject("C:/MyProjects/AI-Assisted/ETREconomy-MCEdge", "etr");
@@ -11,6 +11,8 @@ const cells = `document.querySelectorAll(".texcell").length`;
 
 await run(async (app) => {
   await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(cells, 15000);
   const select = `document.querySelector(".fsel select")`;
   const values = await app.eval<string[]>(`[...${select}.options].map((o) => o.value)`);

@@ -10,10 +10,10 @@
  *   node tools/ui-test/tour.ts          the whole thing; TOUR_NO_SERVER=1 skips the real scenario run
  * Screenshots in design/245/ (en/tr, dark/light).
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/245");
 const ENGINE = "fabric-1.21.5";
@@ -43,8 +43,8 @@ async function createProject(app: App, s: Record<string, string>, parent: string
 
 for (const [lang, theme, full] of [["en", "dark", true], ["tr", "light", false], ["en", "light", false], ["tr", "dark", false]] as const) {
   const s = JSON.parse(readFileSync(join(REPO, "config", "ui-strings", `${lang}.json`), "utf8")) as Record<string, string>;
-  const parent = mkdtempSync(join(tmpdir(), "mcedge-tour-"));
-  const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+  const parent = makeTempDir("mcedge-tour-");
+  const userData = makeTempDir("mcedge-ui-data-");
   let app = await launchApp({ theme, language: lang, level: null, userData });
   try {
     // 1. The offer, and No thanks.
@@ -80,7 +80,7 @@ for (const [lang, theme, full] of [["en", "dark", true], ["tr", "light", false],
     await app.waitFor(`document.querySelector(".popform input")`);
     await app.type("Tour Ruby");
     await app.key("Enter");
-    await app.waitFor(`document.querySelector(".pagetabs")`, 20_000);
+    await app.waitFor(`document.querySelector(".pageindex")`, 20_000);
     await waitState(app, "block", "done");
     await waitState(app, "texture", "current");
     assert(saved(userData).tour?.subject === "tour_ruby", `the block is the tour's subject: ${JSON.stringify(saved(userData).tour)}`);
@@ -116,7 +116,7 @@ for (const [lang, theme, full] of [["en", "dark", true], ["tr", "light", false],
     assert((await stateOf(app, "texture")) === "current", "a painted texture the block does not use does not tick the step");
     await app.click(".rail [data-section=elements]");
     await app.click(".tiles .tile", "Tour Ruby", { double: true });
-    await app.waitFor(`document.querySelector(".pagetabs")`);
+    await app.waitFor(`document.querySelector(".pageindex")`);
     await app.click(".texpicked");
     await app.waitFor(`document.querySelector(".texpop .texcell")`);
     await app.click(`.texpop .texcell[title$="tour_ruby.png"]`);

@@ -2,8 +2,7 @@
 // translation key, datapack folder and package name follows, nothing else changes, and refusals and failures leave the
 // project as it was. usage: node tools/codegen-test/identity-check.ts
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { changeModIdentity } from "../../src/ir/modIdentity.ts";
 import { findAllReferences } from "../../src/ir/references.ts";
@@ -12,8 +11,9 @@ import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
 import { addElement } from "../ui-test/fixtures.ts";
 import { buildRefsProject, fingerprint } from "./refs-fixture.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const root = mkdtempSync(join(tmpdir(), "mcedge-identity-"));
+const root = makeTempDir("mcedge-identity-");
 const read = (dir: string, path: string) => JSON.parse(readFileSync(join(dir, path), "utf8"));
 try {
   const dir = join(root, "p");

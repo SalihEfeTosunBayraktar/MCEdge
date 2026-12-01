@@ -1,4 +1,6 @@
-import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useVirtualRows } from "../hooks/useVirtualRows.ts";
 import { issueText, t } from "../strings.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 
@@ -42,7 +44,23 @@ export const Separator = () => <i className="sep" aria-hidden="true" />;
 /** Name of the rail section a view belongs to; its find bar shows it first (KUYRUK 122). Editors have their own header. */
 export const SectionName = createContext<string | undefined>(undefined);
 
-/** Section name, then search, filter and sort: always the first row of a section (search disabled while there is nothing to search yet). */
+/**
+ * The name of the rail section a section view's find bar shows as its crumb (Q357; Q352 phase 7 had it in a context bar
+ * above): the find bar then starts with the view's main action and the crumb instead of the plain name.
+ */
+export const NamedByBar = createContext<string | false>(false);
+
+/**
+ * Puts a view's main action (New tag, Add key, ...) at the left of the find bar, before the section crumb, after the
+ * first paint of the bar's lead slot (Q357; Q352 phase 7 put it in the context bar).
+ */
+export function ContextLead({ children }: { children: React.ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setSlot(document.querySelector<HTMLElement>(".content .findbar [data-slot=lead]")), []);
+  return slot ? createPortal(children, slot) : null;
+}
+
+/** Section name (or, in a section view, its main action and crumb), then search, filter and sort: always the first row of a section (search disabled while there is nothing to search yet). */
 export function FindBar({ query, onQuery, placeholder, meta, disabled, children, actions, denseActions }: {
   query: string;
   onQuery: (q: string) => void;
@@ -56,9 +74,17 @@ export function FindBar({ query, onQuery, placeholder, meta, disabled, children,
   denseActions?: boolean;
 }) {
   const section = useContext(SectionName);
+  const named = useContext(NamedByBar);
   return (
     <div className={`findbar ${denseActions ? "dense" : ""}`}>
-      {section && <span className="fsection">{section}</span>}
+      {section && !named && <span className="fsection">{section}</span>}
+      {/* A section view's main action and the crumb (section / the element grid's path) start the bar (Q357). */}
+      {named && <div className="ctxlead" data-slot="lead" />}
+      {named && (
+        <nav className="fcrumbs" aria-label={t("ctx.where")}>
+          <ol className="crumbs" data-slot="trail"><li><span className="crumb" data-crumb="section" aria-current="page">{named}</span></li></ol>
+        </nav>
+      )}
       <label className="search">
         <Icon name="search" />
         <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} spellCheck={false} disabled={disabled} />
@@ -296,14 +322,28 @@ export function DataTable<R>({ columns, rows, rowKey, selected, picked, onSelect
   const gid = useId();
   const section = useContext(SectionName);
   const rowId = (key: string) => `${gid}-${key.replace(/\s/g, "_")}`;
+  // Every line of the table in order: a section heading, or a row. A long table draws only the lines in view (Q285).
+  const groups = sections ?? [{ key: "", heading: null, rows, attrs: undefined, className: "" }];
+  const lines = groups.flatMap((group) => [...(group.heading ? [{ group, row: undefined, key: undefined }] : []), ...group.rows.map((row) => ({ group, row, key: rowKey(row) }))]);
+  const lineOf = new Map(lines.flatMap((line, index) => (line.key === undefined ? [] : [[line.key, index] as const])));
+  const body = useRef<HTMLTableSectionElement>(null);
+  const virtual = useVirtualRows({ count: lines.length, list: body, estimate: 27, header: 27, stripes: true });
+  const drawn = virtual.enabled ? virtual.items.map((item) => item.index) : lines.map((_, index) => index);
+  // The selected row stays in view while the arrow keys or another view move it (it may not be drawn yet).
+  useEffect(() => {
+    const at = selected === undefined ? undefined : lineOf.get(selected);
+    if (virtual.enabled && at !== undefined) virtual.scrollTo(at);
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
   const move = (step: number) => {
     const index = rows.findIndex((r) => rowKey(r) === selected);
     const next = rows[Math.min(rows.length - 1, Math.max(0, index + step))];
     if (next) onSelect(rowKey(next));
   };
+  const spacer = (height: number) => <tr className="spacer" aria-hidden="true"><td colSpan={columns.length} style={{ height }} /></tr>;
   // The table is one tab stop: the arrow keys move the selected row, which the screen reader follows (aria-activedescendant).
   return (
     <div className="tablewrap" tabIndex={0} role="grid" aria-label={label ?? section} aria-multiselectable={picked ? true : undefined}
+      aria-rowcount={virtual.enabled ? lines.length + 1 : undefined}
       aria-activedescendant={selected && rows.some((r) => rowKey(r) === selected) ? rowId(selected) : undefined} onKeyDown={(e) => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") (e.preventDefault(), move(e.key === "ArrowDown" ? 1 : -1));
       else if (e.key === "PageDown" || e.key === "PageUp") (e.preventDefault(), move(e.key === "PageDown" ? 10 : -10));
@@ -316,7 +356,7 @@ export function DataTable<R>({ columns, rows, rowKey, selected, picked, onSelect
           return <col key={i} style={w ? { width: w } : c.width ? { width: c.width } : undefined} />;
         })}</colgroup>
         <thead>
-          <tr role="row">{columns.map((c, i) => (
+          <tr role="row" aria-rowindex={virtual.enabled ? 1 : undefined}>{columns.map((c, i) => (
             <th key={i} role="columnheader">
               {c.label}
               {resizeKey && <span className="colgrip" role="separator" aria-orientation="vertical" data-testid="colgrip"
@@ -324,21 +364,24 @@ export function DataTable<R>({ columns, rows, rowKey, selected, picked, onSelect
             </th>
           ))}</tr>
         </thead>
-        <tbody>
-          {(sections ?? [{ key: "", heading: null, rows, attrs: undefined, className: "" }]).map((section) => (
-            <Fragment key={section.key}>
-              {section.heading && <tr role="row" className={`grouprow ${section.className ?? ""}`} {...section.attrs}><td role="gridcell" colSpan={columns.length}>{section.heading}</td></tr>}
-              {section.rows.map((row) => {
-                const key = rowKey(row);
-                return (
-                  <tr key={key} data-key={key} id={rowId(key)} role="row" aria-selected={key === selected || picked?.includes(key) || false} className={`${key === selected || picked?.includes(key) ? "sel" : ""} ${section.className ?? ""}`} onClick={(e) => onSelect(key, e)}
-                    onDoubleClick={() => onActivate?.(key)} draggable={!!onRowDragStart || undefined} onDragStart={onRowDragStart && ((e) => onRowDragStart(key, e))} {...section.attrs}>
-                    {columns.map((c, i) => <td key={i} role="gridcell">{c.cell(row)}</td>)}
-                  </tr>
-                );
-              })}
-            </Fragment>
-          ))}
+        <tbody ref={body}>
+          {virtual.before > 0 && spacer(virtual.before)}
+          {drawn.map((at) => {
+            const line = lines[at];
+            const group = line.group;
+            const place = virtual.enabled ? { "data-index": at, "aria-rowindex": at + 2, ref: virtual.measure } : {};
+            if (line.row === undefined || line.key === undefined) {
+              return <tr key={`head:${group.key}`} role="row" className={`grouprow ${group.className ?? ""}`} {...group.attrs} {...place}><td role="gridcell" colSpan={columns.length}>{group.heading}</td></tr>;
+            }
+            const { row, key } = line;
+            return (
+              <tr key={key} data-key={key} id={rowId(key)} role="row" aria-selected={key === selected || picked?.includes(key) || false} className={`${key === selected || picked?.includes(key) ? "sel" : ""} ${group.className ?? ""}`} onClick={(e) => onSelect(key, e)}
+                onDoubleClick={() => onActivate?.(key)} draggable={!!onRowDragStart || undefined} onDragStart={onRowDragStart && ((e) => onRowDragStart(key, e))} {...group.attrs} {...place}>
+                {columns.map((c, i) => <td key={i} role="gridcell">{c.cell(row)}</td>)}
+              </tr>
+            );
+          })}
+          {virtual.after > 0 && spacer(virtual.after)}
         </tbody>
       </table>
       {rows.length === 0 && !sections?.length && <p className="table-empty">{empty}</p>}
@@ -350,6 +393,8 @@ export interface MenuItem {
   /** Stable name of the item (its label's string key), for hiding it in Simple mode. */
   id?: string;
   label: string;
+  /** `data-testid` of the item's button, for UI tests. */
+  testId?: string;
   /** Missing while the command is unavailable (no project, build running). */
   onClick?: () => void;
   /** Not implemented yet; shown as "coming soon". */
@@ -368,6 +413,10 @@ export interface MenuItem {
   danger?: boolean;
   /** Stays open after the click (it opens another page of the same menu). */
   keepOpen?: boolean;
+  /** A row of a tree (Q363): indented by `depth`; with `expanded` it has children, shows a chevron, and Right/Left or a click on the chevron call `onToggle`. */
+  depth?: number;
+  expanded?: boolean;
+  onToggle?: () => void;
 }
 
 /** What had the focus before the last menu opened: a dialog opened from a menu item gives the focus back there when it closes. */
@@ -379,7 +428,7 @@ let menuReturn: HTMLElement | null = null;
  * and the focus goes back to the control that opened it. Left/Right go to `onSide` (the menu bar's neighbouring menu).
  * Closes on an outside click too.
  */
-export function MenuList({ items, onClose, className = "", style, label, opener, onSide }: {
+export function MenuList({ items, onClose, className = "", style, label, opener, onSide, fit }: {
   items: MenuItem[];
   onClose: () => void;
   className?: string;
@@ -390,6 +439,8 @@ export function MenuList({ items, onClose, className = "", style, label, opener,
   opener?: HTMLElement | null;
   /** Left or Right was pressed: the menu bar moves to the next menu. */
   onSide?: (step: -1 | 1) => void;
+  /** Keep a tall or wide menu inside the window: it scrolls when it is taller than the room below its opener (Q363). */
+  fit?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [from] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null));
@@ -430,9 +481,29 @@ export function MenuList({ items, onClose, className = "", style, label, opener,
       if (back?.isConnected && (!active || active === document.body || menu.contains(active))) back.focus();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    if (!fit || !menu) return;
+    const margin = 8;
+    menu.style.maxHeight = "";
+    menu.style.left = "";
+    const rect = menu.getBoundingClientRect();
+    menu.style.maxHeight = `${Math.max(120, window.innerHeight - rect.top - margin)}px`;
+    menu.style.overflowY = "auto";
+    const over = rect.right - (window.innerWidth - margin);
+    if (over > 0) menu.style.left = `${-over}px`;
+  }, [fit, items.length]);
   const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const at = enabled.indexOf(Number((document.activeElement as HTMLElement | null)?.dataset.i));
     const go = (to: number | undefined) => (e.preventDefault(), e.stopPropagation(), focusItem(to));
+    const row = items[Number((document.activeElement as HTMLElement | null)?.dataset.i)];
+    if (row?.onToggle && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+      // A tree row: Right opens it, Left closes it (the menu bar's side moves keep their keys on other rows).
+      e.preventDefault();
+      e.stopPropagation();
+      if ((e.key === "ArrowRight") !== !!row.expanded) row.onToggle();
+      return;
+    }
     if (e.key === "ArrowDown") go(enabled[(at + 1) % enabled.length]);
     else if (e.key === "ArrowUp") go(enabled[(at <= 0 ? enabled.length : at) - 1]);
     else if (e.key === "Home") go(enabled[0]);
@@ -450,10 +521,15 @@ export function MenuList({ items, onClose, className = "", style, label, opener,
     <div ref={ref} className={`menulist ${className}`} role="menu" aria-label={label} style={style} onKeyDown={move}>
       {items.map((item, i) =>
         item.separator ? <i key={i} className="msep" role="separator" /> : (
-          <button key={i} data-i={i} role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"} aria-checked={item.checked !== undefined ? item.checked : undefined} aria-keyshortcuts={item.shortcut}
+          <button key={i} data-i={i} data-testid={item.testId} role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"} aria-checked={item.checked !== undefined ? item.checked : undefined} aria-keyshortcuts={item.shortcut}
             tabIndex={i === stop ? 0 : -1} className={item.danger ? "danger" : undefined} disabled={item.disabled || !item.onClick}
+            aria-expanded={item.onToggle ? !!item.expanded : undefined}
             onFocus={() => setFocused(i)} onClick={() => (!item.keepOpen && onClose(), item.onClick?.())}>
             {item.checked !== undefined && <span className="mcheck" aria-hidden="true">{item.checked && <Icon name="check" size={12} />}</span>}
+            {item.depth !== undefined && (
+              <span className={`mchev ${item.onToggle ? "" : "none"} ${item.expanded ? "open" : ""}`} aria-hidden="true" style={item.depth ? { marginLeft: item.depth * 16 } : undefined}
+                onClick={item.onToggle ? (e) => (e.stopPropagation(), item.onToggle?.()) : undefined}>{item.onToggle && <Icon name="chev" size={10} />}</span>
+            )}
             {item.swatch !== undefined && <span className="mswatch" aria-hidden="true" style={item.swatch ? { background: item.swatch } : undefined} />}
             {item.icon && <span className="micon" aria-hidden="true" style={item.iconColor ? { color: item.iconColor } : undefined}><Icon name={item.icon} size={16} /></span>}
             {item.label}

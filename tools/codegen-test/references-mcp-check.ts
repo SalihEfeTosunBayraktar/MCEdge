@@ -1,15 +1,15 @@
 // find_references and unused_elements through a real stdio MCP connection on a throwaway project.
 // usage: node tools/codegen-test/references-mcp-check.ts
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildRefsProject } from "./refs-fixture.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const root = join(import.meta.dirname, "../..");
-const dir = join(mkdtempSync(join(tmpdir(), "mcedge-refs-mcp-")), "p");
+const dir = join(makeTempDir("mcedge-refs-mcp-"), "p");
 buildRefsProject(dir);
 const client = new Client({ name: "mcedge-refs-test", version: "1.0.0" });
 await client.connect(new StdioClientTransport({ command: "node", args: ["src/cli.ts", "mcp", dir], cwd: root }));

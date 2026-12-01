@@ -10,11 +10,16 @@ import { READ_ONLY, targetOf } from "./live.ts";
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 
 /** Calls that run for minutes or touch only build output: logged, but not compared before and after. */
-const NOT_COMPARED = /^(build|export_jar|publish_mod|run_client|run_server|stop_client|stop_server|debug_client|stop_debug_client|gradle_task|server_command|observe_run|git_push|begin_step|ack_note)$/;
+const NOT_COMPARED = /^(build|export_jar|publish_mod|run_client|run_server|stop_client|stop_server|debug_client|stop_debug_client|gradle_task|server_command|observe_run|git_push|begin_step|ack_note|open_project)$/;
 /** Timeline tools whose `id` names a note or a task, not a procedure: they have no target. */
 const NO_TARGET = /^(begin_step|read_notes|ack_note|list_tasks|claim_task|update_task|complete_task)$/;
 /** One MCP server run is one agent session; its calls and the tasks it claims carry this id. */
 export const SESSION = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/** Calls, steps and the named model go on when the server opens another project (Q314): ids stay unique within the session. */
+let calls = 0;
+let steps = 0;
+/** The model the agent named in begin_step (KUYRUK 195): MCP's clientInfo names the client, not the model. */
+let model: string | undefined;
 /** Without an explicit step, a pause this long starts a new one. */
 const STEP_GAP_MS = 30_000;
 /** An explicit step (begin_step) ends after this long without calls. */
@@ -34,10 +39,7 @@ export function registerActivityTools(server: McpServer, root: string, options: 
   let sessionAllowed = false;
   const client = () => server.server.getClientVersion()?.name;
   const clientVersion = () => server.server.getClientVersion()?.version;
-  /** The model the agent named in begin_step (KUYRUK 195): MCP's clientInfo names the client, not the model. */
-  let model: string | undefined;
   const tracker = new FileTracker(root);
-  let calls = 0;
   const step = { n: 0, title: undefined as string | undefined, named: false, lastAt: 0, lastTarget: undefined as string | undefined, lastChanged: false };
   const told = new Set<string>();
   /** Compared calls run one at a time, so each one's before/after is its own. */
@@ -46,7 +48,7 @@ export function registerActivityTools(server: McpServer, root: string, options: 
   const stepFor = (target: string | undefined, now: number) => {
     const gap = now - step.lastAt;
     const fresh = step.n === 0 || (step.named ? gap > NAMED_STEP_GAP_MS : gap > STEP_GAP_MS || (step.lastChanged && target !== step.lastTarget));
-    if (fresh) Object.assign(step, { n: step.n + 1, title: undefined, named: false });
+    if (fresh) Object.assign(step, { n: ++steps, title: undefined, named: false });
     step.lastAt = now;
     step.lastTarget = target;
   };
@@ -147,7 +149,7 @@ export function registerActivityTools(server: McpServer, root: string, options: 
     },
   }, ({ title, model: named }) => {
     if (named?.trim()) model = named.trim();
-    Object.assign(step, { n: step.n + 1, title, named: true, lastAt: Date.now(), lastChanged: false });
+    Object.assign(step, { n: ++steps, title, named: true, lastAt: Date.now(), lastChanged: false });
     return { content: [{ type: "text" as const, text: `step ${step.n}: ${title}` }] };
   });
 

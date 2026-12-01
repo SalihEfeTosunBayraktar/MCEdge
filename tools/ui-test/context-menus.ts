@@ -24,7 +24,7 @@ await run(async (app) => {
   await app.click(".rtab", "Mod elements");
   await app.waitFor(`document.querySelectorAll(".tile").length > 2`);
   // Move is an action on the selection (KUYRUK 175); since Q279 the actions of a selection exist only while something is selected.
-  assert(await app.eval<boolean>(`[...document.querySelectorAll(".view .actions .abtn")].find((b) => b.textContent === "Move") === undefined`), "Move needs a selection");
+  assert(await app.eval<boolean>(`[...document.querySelectorAll(".selbar .abtn")].find((b) => b.textContent === "Move") === undefined`), "Move needs a selection");
 
   // Folder menu and colour.
   await rightClick(app, "Box");

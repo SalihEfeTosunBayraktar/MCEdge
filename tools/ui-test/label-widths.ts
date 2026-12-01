@@ -5,8 +5,9 @@
  * Args: language (en|tr), theme, suffix ("before" records and fails at the end). Screenshots go to design/123/.
  */
 import { typeRegistry } from "../../src/elements/registry.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { openCollapsedGroups } from "./pages.ts";
 
 const lang = (process.argv[2] ?? "en") as "en" | "tr";
 const theme = (process.argv[3] ?? "dark") as "dark" | "light";
@@ -57,12 +58,13 @@ await run(async (app) => {
     const name = await app.eval<string>(`(() => { const t = document.querySelectorAll(".tile:not(.foldertile)")[${i}]; t.scrollIntoView({ block: "nearest" }); t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return t.querySelector(".tname").textContent; })()`);
     await app.waitFor(`document.querySelector(".edhead")`, 15000);
     await app.sleep(300);
-    const pages = await app.eval<number>(`document.querySelectorAll(".pagetabs .ltab").length`);
+    const pages = await app.eval<number>(`document.querySelectorAll(".pageindex .pgi").length`);
     for (let p = 0; p < Math.max(1, pages); p++) {
       if (p > 0) {
-        await app.eval(`document.querySelectorAll(".pagetabs .ltab")[${p}].click()`);
+        await app.eval(`document.querySelectorAll(".pageindex .pgi")[${p}].click()`);
         await app.sleep(200);
       }
+      await openCollapsedGroups(app);
       await measure(`${name} p${p + 1}`);
       if (SHOOT.has(`${name} p${p + 1}`)) await app.shot(evidence(`design/123/${name.replace("label_", "")}-p${p + 1}-${lang}-${theme}-${suffix}.png`));
     }
@@ -76,10 +78,10 @@ await run(async (app) => {
     await app.sleep(400);
     await app.eval(`document.querySelector(".content .grid tbody tr, .content .texcell:not(.draft)")?.click()`);
     await app.sleep(200);
-    const tabs = await app.eval<number>(`document.querySelectorAll(".content [role=tablist]:not(.edtabs) [role=tab]").length`);
+    const tabs = await app.eval<number>(`document.querySelectorAll(".content [role=tablist] [role=tab]").length`);
     for (let k = 0; k < Math.max(1, tabs); k++) {
       if (k > 0) {
-        await app.eval(`document.querySelectorAll(".content [role=tablist]:not(.edtabs) [role=tab]")[${k}].click()`);
+        await app.eval(`document.querySelectorAll(".content [role=tablist] [role=tab]")[${k}].click()`);
         await app.sleep(200);
         await app.eval(`document.querySelector(".content .grid tbody tr")?.click()`);
         await app.sleep(150);
@@ -91,18 +93,20 @@ await run(async (app) => {
   // Texture editor, the new element name step and the dialogs.
   await app.eval(`document.querySelectorAll(".rail .rtab")[1].click()`);
   await app.eval(`document.querySelector(".view [role=tab]").click()`);
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell:not(.draft)")`);
   await app.click(".texcell:not(.draft)", undefined, { double: true });
   await app.waitFor(`document.querySelector(".ptools")`, 10000);
   await measure("texture editor");
   await home();
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.waitFor(`document.querySelector(".addpop .ptype:not(:disabled)")`);
   await app.eval(`document.querySelector(".addpop .ptype:not(:disabled)").click()`);
   await app.waitFor(`document.querySelector(".popform")`);
   await measure("new element name");
   await app.click(".popform .abtn:not(.primary)");
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.key("e", 2);
   await app.waitFor(`document.querySelector(".exportdlg")`);
   await measure("export dialog");

@@ -1,14 +1,17 @@
 // KUYRUK 140: layer.json "generates" must list every field the generator uses, or the editor and the MCP coverage tool
 // badge it "not generated". For each engine this changes one field of a project at a time (in every element of the
 // type that shows it) and generates again without Gradle: a field that changes the output but is not declared is
-// reported, and the check fails. Fields the project does not show, and field types it cannot change (lists, textures,
-// layouts), are counted as not exercised.
-// usage: node tools/codegen-test/coverage-check.ts [project dir] [engine ids]
-// Without a project dir it uses tools/codegen-test/project when it has an mcedge.json (a local test project with many elements;
-// only its models/ and textures/ are committed), otherwise the committed examples/hello (fewer elements, so fewer fields are exercised).
+// reported, and the check fails. List fields are probed too (KUYRUK 306): an undeclared list is tested by adding a default row,
+// and every undeclared sub-field ("tabs.label") by changing it in the rows (a default row is added when the list is empty).
+// Fields the project does not show, and field types it cannot change (textures, layouts, nested lists), are counted as not exercised.
+// usage: node tools/codegen-test/coverage-check.ts [project dir] [engine ids] [--declared]   (engine ids may come first)
+// Without a project dir it builds its own fixture from tools/codegen-test/spec.ts (make.ts into a temp folder, with the committed
+// models/ and textures/ of tools/codegen-test/project), so it never depends on a stale local project.
+// --declared also reports the opposite drift (informational, exit code unchanged): a declared field whose change leaves the
+// output identical, i.e. a declaration that may be false (a field only some values, rows or other fields make effective is a false alarm).
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { typeFields, visibility, type Element, type FieldDef } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
@@ -18,10 +21,27 @@ import { generateTarget } from "../../src/generator/generate.ts";
 import { TYPE_MODULES } from "../../src/generator/typeModule.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import type { ModProject } from "../../src/ir/types.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const [projectArg, ...engineArgs] = process.argv.slice(2);
-const testProject = join(import.meta.dirname, "project");
-const projectDir = projectArg ?? (existsSync(join(testProject, "mcedge.json")) ? testProject : join(import.meta.dirname, "..", "..", "examples", "hello"));
+const args = process.argv.slice(2);
+const declaredMode = args.includes("--declared");
+// An argument that names an engine selects it; the first other one is the project dir.
+const engineIds = new Set(listEngines().map((e) => e.id));
+const positional = args.filter((a) => a !== "--declared");
+const engineArgs = positional.filter((a) => engineIds.has(a));
+const projectArg = positional.find((a) => !engineIds.has(a));
+/** A fresh project built from spec.ts (plus the committed models and textures), in a temp folder removed on exit. */
+function buildFixture(): string {
+  const dir = makeTempDir("mcedge-cov-fixture-");
+  for (const kept of ["models", "textures"]) {
+    const from = join(import.meta.dirname, "project", kept);
+    if (existsSync(from)) cpSync(from, join(dir, kept), { recursive: true });
+  }
+  const made = spawnSync(process.execPath, [join(import.meta.dirname, "make.ts"), dir], { encoding: "utf8" });
+  if (made.status !== 0) throw new Error(`make.ts failed: ${made.stderr || made.stdout}`);
+  return dir;
+}
+const projectDir = projectArg ?? buildFixture();
 console.log(`project ${projectDir}`);
 const project = loadProject(projectDir);
 const registry = typeRegistry();
@@ -32,7 +52,7 @@ function changed(field: FieldDef, value: unknown): unknown {
   switch (field.type) {
     case "boolean": return !value;
     case "integer": case "number": {
-      const n = Number(value ?? 0), step = field.type === "integer" ? 1 : (field.step ?? 0.5);
+      const n = Number(value ?? 0), step = field.step ?? (field.type === "integer" ? 1 : 0.5);
       return field.max !== undefined && n + step > field.max ? n - step : n + step;
     }
     case "text": case "multiline": return `${String(value ?? "")}x`;
@@ -48,7 +68,7 @@ function changed(field: FieldDef, value: unknown): unknown {
 /** Generated files and their hashes. */
 function generate(p: ModProject, engineId: string): Map<string, string> {
   const engine = listEngines().find((e) => e.id === engineId)!;
-  const out = mkdtempSync(join(tmpdir(), "mcedge-cov-"));
+  const out = makeTempDir("mcedge-cov-");
   try {
     generateTarget(p, projectDir, engine, out);
     const files = new Map<string, string>();
@@ -79,33 +99,89 @@ for (const engineId of engines) {
   console.log = log;
   if (!same(base, again)) throw new Error(`${engineId}: two generations of the same project differ`);
   const found: string[] = [];
+  const idle: string[] = [];
   let exercised = 0, unexercised = 0;
   for (const [typeId, elements] of Object.entries(project.elements)) {
     const type = registry.byId.get(typeId);
     if (!type || !TYPE_MODULES.has(typeId) || !coverage[typeId]) continue;
     const fields = typeFields(type);
-    for (const field of fields) {
-      if (coverage[typeId][field.key] !== undefined) continue;
-      // Every element of the type that shows the field gets another value.
+    /** Generates with every element changed by `mutate` (undefined = leave it) and says whether the output differs from `from`. */
+    const probe = (label: string, mutate: (element: Element) => Element | undefined, from: Map<string, string> = base): boolean | undefined => {
       let touched = false;
       const next = elements.map((element) => {
-        if (!visibility({ fields, values: element })(field.key)) return element;
-        const value = changed(field, element[field.key]);
-        if (value === undefined) return element;
+        const result = mutate(element);
+        if (!result) return element;
         touched = true;
-        return { ...element, [field.key]: value } as Element;
+        return result;
       });
-      if (!touched) { unexercised++; continue; }
-      exercised++;
+      if (!touched) return undefined;
       console.log = () => {};
-      let output: Map<string, string>;
-      try { output = generate({ ...project, elements: { ...project.elements, [typeId]: next } }, engineId); }
-      catch (error) { console.log = log; found.push(`${typeId}.${field.key} (changing it fails generation: ${(error as Error).message.split("\n")[0]})`); continue; }
-      console.log = log;
-      if (!same(base, output)) found.push(`${typeId}.${field.key}`);
+      try { return !same(from, generate({ ...project, elements: { ...project.elements, [typeId]: next } }, engineId)); }
+      catch (error) { console.log = log; found.push(`${label} (changing it fails generation: ${(error as Error).message.split("\n")[0]})`); return undefined; }
+      finally { console.log = log; }
+    };
+    for (const field of fields) {
+      const declared = coverage[typeId][field.key] !== undefined;
+      if (field.type === "list" && field.fields?.length) {
+        const subs = field.fields;
+        // A row of the list: sub-field defaults, then the given changes.
+        const row = () => Object.fromEntries(subs.map((f) => [f.key, f.default]));
+        const shows = (element: Element) => visibility({ fields, values: element })(field.key);
+        const withRows = (element: Element, make: (rows: Record<string, unknown>[]) => Record<string, unknown>[]) =>
+          ({ ...element, [field.key]: make(Array.isArray(element[field.key]) ? (element[field.key] as Record<string, unknown>[]) : []) }) as Element;
+        let listGenerated = declared;
+        if (!declared) {
+          // The list itself: one more default row.
+          const differs = probe(`${typeId}.${field.key}`, (e) => (shows(e) ? withRows(e, (rows) => [...rows, row()]) : undefined));
+          if (differs === undefined) { unexercised++; continue; }
+          exercised++;
+          if (differs) { found.push(`${typeId}.${field.key}`); listGenerated = true; }
+        }
+        if (!listGenerated) continue;
+        // Sub-fields: the reference has a default row in every element that shows the list, the variant changes one sub-field of every row.
+        const ownRows = (e: Element) => withRows(e, (rows) => (rows.length ? rows : [row()]));
+        let ref: Map<string, string> | undefined;
+        console.log = () => {};
+        try { ref = generate({ ...project, elements: { ...project.elements, [typeId]: elements.map((e) => (shows(e) ? ownRows(e) : e)) } }, engineId); }
+        catch { ref = undefined; }
+        finally { console.log = log; }
+        if (!ref) { unexercised += subs.length; continue; }
+        for (const sub of subs) {
+          if (coverage[typeId][`${field.key}.${sub.key}`] !== undefined) continue;
+          const differs = probe(`${typeId}.${field.key}.${sub.key}`, (e) => {
+            if (!shows(e) || changed(sub, sub.default) === undefined) return undefined;
+            return withRows(e, (rows) => (rows.length ? rows : [row()]).map((r) => ({ ...r, [sub.key]: changed(sub, r[sub.key]) })));
+          }, ref);
+          if (differs === undefined) { unexercised++; continue; }
+          exercised++;
+          if (differs) found.push(`${typeId}.${field.key}.${sub.key}`);
+        }
+        continue;
+      }
+      if (declared) {
+        // Opposite drift (--declared): a declared scalar whose change leaves the output identical.
+        if (!declaredMode || field.type === "list") continue;
+        const differs = probe(`${typeId}.${field.key}`, (e) => {
+          if (!visibility({ fields, values: e })(field.key)) return undefined;
+          const value = changed(field, e[field.key]);
+          return value === undefined ? undefined : ({ ...e, [field.key]: value } as Element);
+        });
+        if (differs === false) idle.push(`${typeId}.${field.key}`);
+        continue;
+      }
+      // Every element of the type that shows the field gets another value.
+      const differs = probe(`${typeId}.${field.key}`, (element) => {
+        if (!visibility({ fields, values: element })(field.key)) return undefined;
+        const value = changed(field, element[field.key]);
+        return value === undefined ? undefined : ({ ...element, [field.key]: value } as Element);
+      });
+      if (differs === undefined) { unexercised++; continue; }
+      exercised++;
+      if (differs) found.push(`${typeId}.${field.key}`);
     }
   }
   missing += found.length;
   console.log(`${engineId}: ${exercised} undeclared fields changed, ${unexercised} not exercised; generated but not declared: ${found.length ? found.join(", ") : "none"}`);
+  if (declaredMode) console.log(`${engineId}: declared but the output did not change (${idle.length}): ${idle.join(", ") || "none"}`);
 }
 process.exit(missing ? 1 : 0);

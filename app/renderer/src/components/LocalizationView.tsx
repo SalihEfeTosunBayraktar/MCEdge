@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Localization, ProjectSnapshot } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { LANGUAGE_CODE, MINECRAFT_LANGUAGES } from "../../../../src/ir/languages.ts";
@@ -11,6 +11,8 @@ import {
 } from "../../../../src/ir/localizationIO.ts";
 import { spriteFor } from "../catalog.ts";
 import { useAutosave } from "../hooks/useAutosave.ts";
+import { merge3 } from "../live/merge.ts";
+import { onCommit } from "../leaving.ts";
 import type { ElementRef } from "../model.ts";
 import { t } from "../strings.ts";
 import { typeOf } from "../types.ts";
@@ -18,8 +20,10 @@ import { Flag } from "./Brand.tsx";
 import { PageNav, PageNavItem } from "../dock/Dock.tsx";
 import { Sprite } from "./Sprite.tsx";
 import { useRevealQuery } from "../hooks/reveal.ts";
+import { useVirtualRows, VIRTUAL_MIN_ROWS } from "../hooks/useVirtualRows.ts";
+import { reason } from "../ipcError.ts";
 import {
-  ActionButton, Dialog, FindBar, FindSelect, FormGroup, FormRow, MenuList, Separator, ShortcutsButton, startResize, useColumnWidths,
+  ActionButton, ContextLead, Dialog, FindBar, FindSelect, FormGroup, FormRow, MenuList, Separator, ShortcutsButton, startResize, useColumnWidths,
 } from "./ui.tsx";
 
 /** DOM id of a grid cell: the grid names its current cell by it (aria-activedescendant) for a screen reader (Q248). */
@@ -50,8 +54,9 @@ const prefixOf = (key: string) => (key.includes(".") ? key.split(".")[0] : "");
  * element that uses it and a placeholder check.
  */
 export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }: Props) {
-  const [localization, setLocalization, , replaceLocalization] = useAutosave<Localization>(snapshot.project.localization, async (next) =>
-    onSaved(await api.saveLocalization(snapshot.dir, next)),
+  const [localization, setLocalization, , replaceLocalization] = useAutosave<Localization>(snapshot.project.localization, async (next, base) =>
+    onSaved(await api.saveLocalization(snapshot.dir, next, [], base)),
+    merge3,
   );
   const [query, setQuery] = useState("");
   useRevealQuery("localization", setQuery);
@@ -201,6 +206,7 @@ export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }:
 
   return (
     <section className="view">
+      <ContextLead><ActionButton icon="plus" label={t("localization.addKey")} tone="primary" onClick={() => setDialog("key")} /></ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("localization.search")} denseActions
         actions={<>
           <div className="menuwrap">
@@ -232,7 +238,6 @@ export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }:
             ["Ctrl+Enter", t("keys.loc.nextMissing")], ["Esc", t("keys.loc.cancel")], [t("keys.k.arrows"), t("keys.loc.move")],
             [t("keys.k.shiftClick"), t("keys.loc.select")], ["?", t("keys.list")],
           ]} />
-          <ActionButton icon="plus" label={t("localization.addKey")} tone="primary" onClick={() => setDialog("key")} />
         </>}
         meta={rows.length === keys.length
           ? t("localization.count", { count: keys.length, languages: languages.length })
@@ -261,7 +266,7 @@ export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }:
       <div className="locbody">
       <Groups keys={found} group={group} onGroup={setGroup} typeOfKey={(k) => defaults[k]?.typeId} typeName={typeName} />
       <div ref={gridRef} className="tablewrap locgrid" tabIndex={0} role="grid" aria-label={t("section.localization")} aria-activedescendant={cell ? cellId(cell.key, cell.lang) : undefined}
-        onKeyDown={gridKeys} data-rows={rows.length}>
+        aria-rowcount={rows.length > VIRTUAL_MIN_ROWS ? rows.length + 1 : undefined} onKeyDown={gridKeys} data-rows={rows.length}>
         <LocTable scroller={gridRef} rows={rows} languages={columns} selected={selected} cell={cell} editing={editing}
           keyType={(k) => defaults[k]?.typeId} typeName={typeName}
           header={(l) => (
@@ -394,12 +399,9 @@ interface CellView {
   editValue: string;
 }
 
-/** Rows drawn above and below the visible ones, so a fast scroll does not show blank space. */
-const OVERSCAN = 12;
-
 /**
- * The grid. Only the rows in view (plus OVERSCAN) are in the DOM, between two spacer rows that keep the scroll height
- * (KUYRUK 118: 5000 keys). Rows have one fixed height, measured from a drawn row.
+ * The grid. Only the rows in view (plus a few more) are in the DOM, between two spacer rows that keep the scroll height
+ * (KUYRUK 118: 5000 keys; windowing by useVirtualRows, Q285).
  */
 function LocTable({ scroller, rows, languages, selected, cell, editing, keyType, typeName, header, view, onPickRow, onOpen, onFinish }: {
   scroller: React.RefObject<HTMLDivElement | null>;
@@ -420,35 +422,21 @@ function LocTable({ scroller, rows, languages, selected, cell, editing, keyType,
   const columns = ["key", ...languages];
   const isSel = new Set(selected);
   const body = useRef<HTMLTableSectionElement>(null);
-  const [port, setPort] = useState({ top: 0, height: 900 });
-  const [rowHeight, setRowHeight] = useState(28);
-  useEffect(() => {
-    const box = scroller.current;
-    if (!box) return;
-    const update = () => setPort((p) => (p.top === box.scrollTop && p.height === box.clientHeight ? p : { top: box.scrollTop, height: box.clientHeight }));
-    update();
-    box.addEventListener("scroll", update, { passive: true });
-    const resize = new ResizeObserver(update);
-    resize.observe(box);
-    return () => (box.removeEventListener("scroll", update), resize.disconnect());
-  }, [scroller]);
-  useLayoutEffect(() => {
-    const drawn = body.current?.querySelector<HTMLElement>("tr[data-key]")?.getBoundingClientRect().height;
-    if (drawn && Math.abs(drawn - rowHeight) > 0.5) setRowHeight(drawn);
-  });
-  // An even first row keeps the zebra stripes on the same rows while scrolling.
-  let start = Math.max(0, Math.floor(port.top / rowHeight) - OVERSCAN);
-  start -= start % 2;
-  const end = Math.min(rows.length, Math.ceil((port.top + port.height) / rowHeight) + OVERSCAN);
+  const virtual = useVirtualRows({ count: rows.length, list: body, scroller, estimate: 28, header: 28, stripes: true });
+  const drawn = virtual.enabled ? virtual.items.map((item) => item.index) : rows.map((_, index) => index);
   // Keep the cell under the cursor in view while moving with the keyboard (it may not be drawn yet).
   useEffect(() => {
     const box = scroller.current;
     if (!cell || !box) return;
-    const head = box.querySelector("thead")?.getBoundingClientRect().height ?? 0;
-    const top = rows.indexOf(cell.key) * rowHeight;
-    if (top < box.scrollTop) box.scrollTop = top;
-    else if (top + rowHeight > box.scrollTop + box.clientHeight - head) box.scrollTop = top + rowHeight - box.clientHeight + head;
+    virtual.scrollTo(rows.indexOf(cell.key));
     requestAnimationFrame(() => {
+      if (!virtual.enabled) {
+        const row = box.querySelector<HTMLElement>(`tr[data-key="${CSS.escape(cell.key)}"]`)?.getBoundingClientRect();
+        const view = box.getBoundingClientRect();
+        const head = box.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+        if (row && row.top < view.top + head) box.scrollTop -= view.top + head - row.top;
+        else if (row && row.bottom > view.bottom) box.scrollTop += row.bottom - view.bottom;
+      }
       const td = box.querySelector<HTMLElement>(`td[data-lang="${cell.lang}"][data-row="${CSS.escape(cell.key)}"]`);
       const keyWidth = box.querySelector<HTMLElement>("th")?.offsetWidth ?? 0;
       if (!td) return;
@@ -461,7 +449,7 @@ function LocTable({ scroller, rows, languages, selected, cell, editing, keyType,
     <table className="grid" role="presentation" style={{ minWidth: 280 + 200 * languages.length }}>
       <colgroup>{columns.map((id) => <col key={id} style={widths[id] ? { width: widths[id] } : id === "key" ? { width: "30%" } : undefined} />)}</colgroup>
       <thead>
-        <tr role="row">{columns.map((id) => (
+        <tr role="row" aria-rowindex={virtual.enabled ? 1 : undefined}>{columns.map((id) => (
           <th key={id} role="columnheader">
             {id === "key" ? t("localization.key") : header(id)}
             <span className="colgrip" role="separator" aria-orientation="vertical" onMouseDown={(e) => startResize(e, id, widths, setWidths)} />
@@ -469,9 +457,12 @@ function LocTable({ scroller, rows, languages, selected, cell, editing, keyType,
         ))}</tr>
       </thead>
       <tbody ref={body}>
-        {spacer(start * rowHeight)}
-        {rows.slice(start, end).map((key) => (
-          <tr key={key} data-key={key} role="row" aria-selected={isSel.has(key)} className={isSel.has(key) ? "sel" : ""}>
+        {virtual.before > 0 && spacer(virtual.before)}
+        {drawn.map((at) => {
+          const key = rows[at];
+          return (
+          <tr key={key} data-key={key} role="row" aria-selected={isSel.has(key)} className={isSel.has(key) ? "sel" : ""}
+            {...(virtual.enabled ? { "data-index": at, "aria-rowindex": at + 2, ref: virtual.measure } : {})}>
             <td className="lockey" role="rowheader" onMouseDown={(e) => (e.preventDefault(), onPickRow(key, e))}>
               <KeyLabel name={key} typeId={keyType(key)} typeName={typeName} />
             </td>
@@ -488,8 +479,9 @@ function LocTable({ scroller, rows, languages, selected, cell, editing, keyType,
               );
             })}
           </tr>
-        ))}
-        {spacer((rows.length - end) * rowHeight)}
+          );
+        })}
+        {virtual.after > 0 && spacer(virtual.after)}
       </tbody>
     </table>
   );
@@ -504,6 +496,10 @@ function CellEditor({ initial, onDone }: { initial: string; onDone: (value: stri
     done.current = true;
     onDone(value, move);
   };
+  // Closing the window or leaving the project keeps what is typed here, as leaving the cell does.
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => onCommit(() => ref.current && finishRef.current(ref.current.value, "none")), []);
   return (
     <input ref={ref} className="celledit" autoFocus defaultValue={initial} spellCheck={false}
       onFocus={(e) => e.currentTarget.select()}
@@ -731,7 +727,7 @@ function ImportDialog({ file, languages, plan, onApply, onCancel }: {
   try {
     incoming = isJson ? jsonTranslations(file.text, language) : csvTranslations(file.text);
   } catch (e) {
-    error = (e as Error).message;
+    error = reason(e);
   }
   const preview = incoming ? plan(incoming) : undefined;
   const writes = preview ? preview.changes.filter((c) => c.kind !== "unknown" || addUnknown).length : 0;

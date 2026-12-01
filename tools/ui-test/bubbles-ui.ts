@@ -6,7 +6,7 @@
  */
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, launchApp, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, launchApp, type App, evidence, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/212");
@@ -99,11 +99,13 @@ for (const language of ["en", "tr"] as const) {
     await app.setTheme("dark");
 
     // Resources > Textures: the Bubble icons folder with its PNG, add and delete.
-    await app.click(".abtn", s["editor.back"]);
+    await app.click(".ctxbar [data-crumb=section]");
     await app.click(".rtab", language === "en" ? "Resources" : "Kaynaklar");
+    await app.waitFor(`document.querySelector(".gfold")`, 30000);
+    await expandFolders(app);
     await app.waitFor(`document.querySelector('.tgroup[data-group="bubbles"]')`, 15000);
     const group = (extra: string) => `document.querySelector('.tgroup[data-group="bubbles"] ${extra}')`;
-    assert(await app.eval<string>(`${group(".gtitle")}.textContent`) === s["resources.bubbleIcons"], `${language}: the folder is titled ${s["resources.bubbleIcons"]}`);
+    assert(await app.eval<string>(`${group(".gtitle .gname")}.textContent`) === s["resources.bubbleIcons"], `${language}: the folder is titled ${s["resources.bubbleIcons"]}`);
     assert(await app.eval<string>(`${group(".hint")}.textContent`) === s["resources.bubblesHint"], `${language}: the folder explains itself`);
     assert(await app.eval<boolean>(`!!${group('.texcell[data-path="textures/bubbles/trade.png"]')}`), `${language}: trade.png is shown in the folder`);
     await app.shot(`${OUT}/resources-${language}-dark.png`);

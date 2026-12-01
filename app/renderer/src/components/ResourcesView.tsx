@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProjectSnapshot, ResourceKind } from "../../../shared/api.ts";
 import { AnimationsPane } from "./AnimationsPane.tsx";
 import { FilesPane } from "./FilesPane.tsx";
 import { SoundsPane } from "./SoundsPane.tsx";
-import { typeFields, valuesOfType } from "../../../../src/elements/model.ts";
+import { texturesInUse } from "../../../../src/ir/textureUse.ts";
 import { api } from "../api.ts";
 import { allElements, elementName } from "../model.ts";
 import { t } from "../strings.ts";
@@ -11,9 +11,11 @@ import { typeOf } from "../types.ts";
 import { newDraftPaths } from "../textures/drafts.ts";
 import { ImportAnimatedDialog } from "../textures/ImportAnimatedDialog.tsx";
 import { LazyTexture, Texture } from "./Texture.tsx";
-import { ActionButton, FindBar, FindSelect, FormRow, MenuList, TabList } from "./ui.tsx";
-import { InspectorToggle, TabsRow, ViewShell, type DockSection } from "../dock/Dock.tsx";
+import { ActionButton, ContextLead, FindBar, FindSelect, FormRow, MenuList, TabList } from "./ui.tsx";
+import { DrawerToggle, TabsRow, ViewShell, useDrawer, type DockSection } from "../dock/Dock.tsx";
 import { byFolderPath, folderName } from "../../../../src/ir/folders.ts";
+import { useColumns, useVirtualRows } from "../hooks/useVirtualRows.ts";
+import { useRevealQuery } from "../hooks/reveal.ts";
 import { OWN, useFolderDrop, useResourceFolders, useSelection } from "./ResourceFolders.tsx";
 
 const DEFAULT_FOLDERS = ["block", "item"];
@@ -35,9 +37,9 @@ interface Props {
   onImport: (kind: ResourceKind) => void;
 }
 
-export type ResourceTab = "textures" | "sounds" | "models" | "animations" | "structures";
-const TABS: ResourceTab[] = ["textures", "sounds", "models", "animations", "structures"];
-const KIND: Record<"models" | "structures", ResourceKind> = { models: "model", structures: "structure" };
+export type ResourceTab = "textures" | "sounds" | "models" | "animations" | "structures" | "fonts";
+const TABS: ResourceTab[] = ["textures", "sounds", "models", "animations", "structures", "fonts"];
+const KIND: Record<"models" | "structures" | "fonts", ResourceKind> = { models: "model", structures: "structure", fonts: "font" };
 
 /** Project resources by kind: textures (grid, editor), sounds, models and structure templates (lists). */
 export function ResourcesView(props: Props) {
@@ -68,6 +70,8 @@ export function ResourcesView(props: Props) {
 function TexturesPane({ snapshot, onChanged, onSearchUsages, onCreate, onEdit, tabs }: Omit<Props, "tab" | "onTab" | "onImport"> & { tabs: React.ReactNode }) {
   const [query, setQuery] = useState("");
   const [folderFilter, setFolderFilter] = useState("all");
+  // An open texture editor's "Show in Resources" (Q358) searches for its path.
+  useRevealQuery("textures", (path) => (setFolderFilter("all"), setQuery(path)));
   const [importing, setImporting] = useState(false);
   const [importingAnimated, setImportingAnimated] = useState(false);
   const usage = usageByTexture(snapshot);
@@ -83,16 +87,40 @@ function TexturesPane({ snapshot, onChanged, onSearchUsages, onCreate, onEdit, t
   const folders = [...new Set([...DEFAULT_FOLDERS, ...groupByFolder(snapshot.textures).keys()].filter((f) => f && f !== BUBBLES))];
   const activeFilter = groups.has(folderFilter) ? folderFilter : "all";
   const q = query.trim().toLowerCase();
+  // Folders start collapsed and a subfolder shows only inside an open parent (Q364); a search or the folder filter opens them all, so no match hides.
+  const searching = !!q || activeFilter !== "all";
+  const isFolded = (folder: string) => !searching && !res.isOpen(folder);
+  const parentFolded = (folder: string) => {
+    const parts = mineOf(folder)?.split("/") ?? [];
+    return !searching && parts.slice(0, -1).some((_, i) => !res.isOpen(`${OWN}${parts.slice(0, i + 1).join("/")}`));
+  };
   const visible = [...groups]
     .filter(([folder]) => activeFilter === "all" || folder === activeFilter)
+    .filter(([folder]) => !parentFolded(folder))
     .map(([folder, paths]) => [folder, paths.filter((p) => !q || p.toLowerCase().includes(q))] as const)
     // An empty folder of the user's stays in sight while nothing is searched, so textures can be dropped into it.
     .filter(([folder, paths]) => paths.length > 0 || ((folder.startsWith(OWN) || folder === BUBBLES) && !q));
   // A selection the folder filter or the search hides is dropped (KUYRUK 142, as 112).
-  const order = visible.flatMap(([, paths]) => paths);
+  const order = visible.filter(([folder]) => !isFolded(folder)).flatMap(([, paths]) => paths);
   const sel = useSelection(order, { selector: ".texcell[data-path]", attr: "data-path" });
   const { current, chosen } = sel;
+  const drawer = useDrawer();
   const drop = useFolderDrop("textures", res.moveInto);
+  // A long list draws only the rows in view (Q285): each group is a heading line and lines of `columns` textures.
+  const listRef = useRef<HTMLDivElement>(null);
+  const columns = useColumns(listRef, 84, 6, true);
+  const lines = visible.flatMap(([folder, paths]) => {
+    const rows = isFolded(folder) ? 0 : Math.ceil(paths.length / columns);
+    return [{ folder, paths, row: -1, last: rows === 0 }, ...Array.from({ length: rows }, (_, row) => ({ folder, paths, row, last: row === rows - 1 }))];
+  });
+  const virtual = useVirtualRows({ count: lines.length, list: listRef, estimate: 96 });
+  const drawn = virtual.enabled ? virtual.items.map((item) => item.index) : [];
+  // The texture the selection moved to (the details panel shows it) is scrolled to when its line is not drawn.
+  useEffect(() => {
+    if (!virtual.enabled || !current) return;
+    const at = lines.findIndex((line) => line.row >= 0 && line.paths.slice(line.row * columns, (line.row + 1) * columns).includes(current));
+    if (at >= 0) virtual.scrollTo(at);
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const drafts = newDraftPaths(snapshot.dir).filter((p) => !snapshot.textures.includes(p));
   const [exported, setExported] = useState<string>();
   const users = current ? usage.get(current) ?? [] : [];
@@ -129,8 +157,36 @@ function TexturesPane({ snapshot, onChanged, onSearchUsages, onCreate, onEdit, t
     ) : hint(t("resources.selectHint")), defaultOpen: false },
   ];
 
+  const groupClass = (folder: string) => `tgroup ${mineOf(folder) !== undefined ? "own" : ""} ${drop.over === folder ? "dropping" : ""}`;
+  const groupProps = (folder: string) => {
+    const mine = mineOf(folder);
+    return { style: mine ? { marginLeft: (mine.split("/").length - 1) * 16 } : undefined, ...drop.bind(folder, mine ?? "") };
+  };
+  /** The heading of a group with its hints; a group with no texture says so (the windowed list draws it as one line). */
+  const groupHead = (folder: string, paths: string[]) => {
+    const mine = mineOf(folder);
+    return (
+      <>
+        {res.heading({ path: mine, label: mine ? folderName(mine) : groupTitle(folder), locked: mine === undefined, chosen, onFocus: sel.clear,
+          fold: { open: !isFolded(folder), count: paths.length, onToggle: (open) => res.setOpen([folder], open) } })}
+        {folder === BUBBLES && !isFolded(folder) && <p className="hint nomargin">{t("resources.bubblesHint")}</p>}
+        {virtual.enabled && paths.length === 0 && folder !== BUBBLES && !isFolded(folder) && <p className="hint nomargin">{t("resources.folderEmpty")}</p>}
+      </>
+    );
+  };
+  /** One texture; `place` is its position in its group while only some of the group is drawn. */
+  const textureCell = (path: string, place?: number, size?: number) => (
+    <button key={path} role="option" aria-selected={chosen.includes(path)} aria-posinset={place} aria-setsize={size} draggable data-path={path}
+      onDragStart={(e) => drop.dragStart(e, path, sel)}
+      className={`texcell ${chosen.includes(path) ? "sel" : ""}`} onClick={(e) => sel.pick(path, e)} onDoubleClick={() => onEdit(path)}
+      title={path}>
+      <span className="slot"><LazyTexture dir={snapshot.dir} path={path} size={48} /></span>
+      <span className="texname">{fileName(path)}</span>
+    </button>
+  );
   return (
     <>
+      <ContextLead><ActionButton icon="plus" label={t("resources.create")} tone="primary" onClick={onCreate} /></ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t("resources.search")}
         meta={t("resources.count", { count: snapshot.textures.length })}
         actions={<>
@@ -144,8 +200,7 @@ function TexturesPane({ snapshot, onChanged, onSearchUsages, onCreate, onEdit, t
             )}
           </div>
           {res.toolbar(chosen)}
-          <ActionButton icon="plus" label={t("resources.create")} tone="primary" onClick={onCreate} />
-          <InspectorToggle />
+          <DrawerToggle open={drawer.open} onToggle={drawer.toggle} />
         </>}>
         <FindSelect icon="filter" label={t("find.show")} value={activeFilter} onChange={setFolderFilter} options={[
           { value: "all", label: t("resources.allFolders") },
@@ -167,7 +222,7 @@ function TexturesPane({ snapshot, onChanged, onSearchUsages, onCreate, onEdit, t
         <ActionButton icon="trash" label={t("resources.delete")} tone="danger" disabled={inUse}
           title={inUse ? t("resources.inUse") : undefined} onClick={remove} />
       </>} />
-      <ViewShell sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="resinsp">
+      <ViewShell sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="resinsp" drawer={drawer.open} onCloseDrawer={drawer.close}>
         <div className="scrollarea texarea" ref={sel.area} onMouseDown={sel.startBox}>
           {sel.box && <div className="selbox" style={sel.box} />}
           {snapshot.textures.length === 0 && <p className="empty-note">{t("resources.empty")}</p>}
@@ -186,35 +241,55 @@ function TexturesPane({ snapshot, onChanged, onSearchUsages, onCreate, onEdit, t
             </div>
           )}
           {res.folderError && <p className="ferr">{res.folderError}</p>}
-          {visible.map(([folder, paths]) => {
-            const mine = folder.startsWith(OWN) ? folder.slice(OWN.length) : undefined;
-            const heading = res.heading({ path: mine, label: mine ? folderName(mine) : groupTitle(folder), locked: mine === undefined, chosen, onFocus: sel.clear });
-            return (
-              <div key={folder} className={`tgroup ${mine !== undefined ? "own" : ""} ${drop.over === folder ? "dropping" : ""}`} data-group={folder}
-                style={mine ? { marginLeft: (mine.split("/").length - 1) * 16 } : undefined} {...drop.bind(folder, mine ?? "")}>
-                {heading}
-                {folder === BUBBLES && <p className="hint nomargin">{t("resources.bubblesHint")}</p>}
-                <div className="texgrid" role="listbox" aria-multiselectable aria-label={t("resources.tab.textures")}>
-                  {paths.length === 0 && folder !== BUBBLES && <p className="hint nomargin">{t("resources.folderEmpty")}</p>}
-                  {paths.map((path) => (
-                    <button key={path} role="option" aria-selected={chosen.includes(path)} draggable data-path={path}
-                      onDragStart={(e) => drop.dragStart(e, path, sel)}
-                      className={`texcell ${chosen.includes(path) ? "sel" : ""}`} onClick={(e) => sel.pick(path, e)} onDoubleClick={() => onEdit(path)}
-                      title={path}>
-                      <span className="slot"><LazyTexture dir={snapshot.dir} path={path} size={48} /></span>
-                      <span className="texname">{fileName(path)}</span>
-                    </button>
+          <div ref={listRef} style={virtual.enabled ? { paddingTop: virtual.before, paddingBottom: virtual.after } : undefined}>
+          {virtual.enabled ? (
+            <>
+              {groupRuns(drawn.map((at) => ({ at, ...lines[at] }))).map((run) => (
+                <div key={run[0].at} className={groupClass(run[0].folder)} data-group={run[0].folder} {...groupProps(run[0].folder)}
+                  style={{ ...groupProps(run[0].folder).style, marginBottom: 0 }}>
+                  {run.map(({ at, folder, paths, row, last }) => row < 0 ? (
+                    <div key={at} ref={virtual.measure} data-index={at} style={{ paddingBottom: last ? 6 : 0 }}>{groupHead(folder, paths)}</div>
+                  ) : (
+                    <div key={at} ref={virtual.measure} data-index={at} className="texgrid" role="listbox" aria-multiselectable aria-label={t("resources.tab.textures")}
+                      style={{ gridTemplateColumns: `repeat(${columns}, 84px)`, paddingBottom: last ? 12 : 6 }}>
+                      {paths.slice(row * columns, (row + 1) * columns).map((path, i) => textureCell(path, row * columns + i + 1, paths.length))}
+                    </div>
                   ))}
                 </div>
-              </div>
-            );
-          })}
+              ))}
+            </>
+          ) : visible.map(([folder, paths]) => (
+            <div key={folder} className={groupClass(folder)} data-group={folder} {...groupProps(folder)}>
+              {groupHead(folder, paths)}
+              {!isFolded(folder) && (
+                <div className="texgrid" role="listbox" aria-multiselectable aria-label={t("resources.tab.textures")}>
+                  {paths.length === 0 && folder !== BUBBLES && <p className="hint nomargin">{t("resources.folderEmpty")}</p>}
+                  {paths.map((path) => textureCell(path))}
+                </div>
+              )}
+            </div>
+          ))}
+          </div>
           {res.dialogs}
         </div>
       </ViewShell>
     </>
   );
 }
+
+/** Consecutive lines of one group, so the windowed list keeps a group's heading and rows under one `.tgroup`. */
+function groupRuns<L extends { folder: string }>(lines: L[]): L[][] {
+  const runs: L[][] = [];
+  for (const line of lines) {
+    const last = runs[runs.length - 1];
+    if (last && last[0].folder === line.folder) last.push(line);
+    else runs.push([line]);
+  }
+  return runs;
+}
+
+/** The own folder a group key names (`@folder:Blocks/Decor` is "Blocks/Decor"); undefined for a disk folder's group. */
+const mineOf = (folder: string) => (folder.startsWith(OWN) ? folder.slice(OWN.length) : undefined);
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -238,12 +313,10 @@ function groupByFolder(paths: string[]): Map<string, string[]> {
 }
 
 function usageByTexture(snapshot: ProjectSnapshot): Map<string, string[]> {
+  // Q331: GUI and overlay widget images count, as in every delete guard (src/ir/textureUse.ts).
   const usage = new Map<string, string[]>();
-  const add = (path: string, name: string) => usage.set(path, [...(usage.get(path) ?? []), name]);
-  for (const { typeId, element } of allElements(snapshot)) {
-    const type = typeOf(typeId);
-    if (type) valuesOfType(typeFields(type), element, "texture").forEach((path) => add(path, elementName(typeId, element)));
-  }
-  if (snapshot.project.mod.logo) add(snapshot.project.mod.logo, t("resources.logo"));
+  const names = new Map(allElements(snapshot).map(({ typeId, element }) => [`${typeId}/${element.id}`, elementName(typeId, element)]));
+  for (const [path, who] of texturesInUse(snapshot.project.elements, typeOf)) usage.set(path, who.map((key) => names.get(key) ?? key));
+  if (snapshot.project.mod.logo) usage.set(snapshot.project.mod.logo, [...(usage.get(snapshot.project.mod.logo) ?? []), t("resources.logo")]);
   return usage;
 }

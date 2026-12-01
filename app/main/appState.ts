@@ -1,6 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { app } from "electron";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { app, safeStorage } from "electron";
+import { writeFileAtomic } from "../../src/fsAtomic.ts";
+import { dpapiVault } from "../../src/dpapi.ts";
+import { openSecrets, sealSecrets, type SecretVault } from "../../src/secrets.ts";
 import type { Preferences, RecentProject } from "../shared/api.ts";
 
 /**
@@ -25,20 +28,65 @@ const MAX_RECENT = 10;
 
 const file = () => join(app.getPath("userData"), "app-state.json");
 
-export function readAppState(): AppState {
-  try {
-    return { ...structuredClone(DEFAULTS), ...JSON.parse(readFileSync(file(), "utf8")) };
-  } catch {
-    return structuredClone(DEFAULTS);
+/** Legacy (Q324): values sealed by Electron safeStorage ("enc:v1:") are still opened here, and re-sealed with DPAPI on the next write. */
+const legacyVault: SecretVault = {
+  isAvailable: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (text) => safeStorage.encryptString(text),
+  decrypt: (data) => safeStorage.decryptString(Buffer.from(data)),
+};
+
+function parseFile(path: string): Partial<AppState> | undefined {
+  const parsed = JSON.parse(readFileSync(path, "utf8"));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not a JSON object");
+  return parsed;
+}
+
+/** The file as stored; a corrupt or cut-short one falls back to app-state.json.bak (Q324), else to nothing remembered. */
+function readStored(): Partial<AppState> {
+  const path = file();
+  const failures: string[] = [];
+  for (const candidate of [path, `${path}.bak`]) {
+    if (!existsSync(candidate)) continue;
+    try {
+      const parsed = parseFile(candidate);
+      if (failures.length) console.warn(`app-state: ${failures.join("; ")}; restored from ${candidate}`);
+      return parsed!;
+    } catch (error) {
+      failures.push(`${candidate} is unreadable (${(error as Error).message})`);
+    }
   }
+  if (failures.length) console.warn(`app-state: ${failures.join("; ")}; starting with defaults`);
+  return {};
+}
+
+export function readAppState(): AppState {
+  const stored = readStored();
+  // Q341: secrets are sealed with Windows DPAPI ("enc:dpapi:", also readable by the CLI and MCP servers); plain elsewhere.
+  const state = { ...structuredClone(DEFAULTS), ...stored } as AppState;
+  const probe = structuredClone(state.preferences);
+  const needsSeal = sealSecrets(probe, dpapiVault) || JSON.stringify(state.preferences ?? {}).includes('"enc:v1:');
+  const dropped = openSecrets(state.preferences, [dpapiVault, legacyVault]);
+  if (dropped.length) console.warn(`app-state: could not decrypt ${dropped.join(", ")}; enter them again in Preferences`);
+  if (needsSeal && dpapiVault.isAvailable()) {
+    try {
+      writeState(state); // first read of plain (or safeStorage) secrets: seal them on disk
+    } catch (error) {
+      console.warn(`app-state: could not seal secrets (${(error as Error).message})`);
+    }
+  }
+  return state;
+}
+
+function writeState(state: AppState): void {
+  const out = structuredClone(state);
+  sealSecrets(out.preferences, dpapiVault);
+  writeFileAtomic(file(), JSON.stringify(out, null, 2) + "\n", { backup: true });
 }
 
 export function updateAppState(change: (state: AppState) => void): AppState {
   const state = readAppState();
   change(state);
-  const path = file();
-  if (!existsSync(dirname(path))) mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(state, null, 2) + "\n");
+  writeState(state);
   return state;
 }
 
@@ -71,7 +119,5 @@ export function saveDraft(dir: string, path: string, text: string | undefined): 
   else mine[path] = text;
   if (Object.keys(mine).length) store[dir] = mine;
   else delete store[dir];
-  const file = draftFile();
-  if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(store));
+  writeFileAtomic(draftFile(), JSON.stringify(store));
 }

@@ -11,10 +11,10 @@
  * Screenshots in design/244/ (en/tr, dark/light).
  *   node tools/ui-test/experience.ts
  */
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, copyProject, launchApp, REPO, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/244");
 const EXPERIENCE = JSON.parse(readFileSync(join(REPO, "config", "experience.json"), "utf8")) as { simple: { elementTypes: string[] } };
@@ -26,13 +26,13 @@ const menuLabels = async (app: App, menu: string) => {
   await app.key("Escape");
   return labels;
 };
-const pageTabs = (app: App) => app.eval<number>(`document.querySelectorAll(".pagetabs [role=tab]").length`);
+const pageTabs = (app: App) => app.eval<number>(`document.querySelectorAll(".pageindex .pgi").length`);
 
 for (const lang of ["en", "tr"]) {
   const strings = JSON.parse(readFileSync(join(REPO, "config", "ui-strings", `${lang}.json`), "utf8")) as Record<string, string>;
   for (const theme of ["dark", "light"] as const) {
     const project = copyProject(join(REPO, "examples", "hello"), "hello");
-    const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+    const userData = makeTempDir("mcedge-ui-data-");
     let app = await launchApp({ project, theme, language: "en", level: null, userData });
     try {
       // 1. The setup on the first start.
@@ -58,7 +58,9 @@ for (const lang of ["en", "tr"]) {
       assert(build.includes(strings["top.run"]) && build.includes(strings["menu.exportJar"]), `Build keeps Run and Export: ${build}`);
       const windowMenu = await menuLabels(app, strings["menu.window"]);
       assert(windowMenu.some((l) => l.includes(strings["menu.simpleMode"])), `Window has Simple mode: ${windowMenu}`);
-      assert(await app.eval<boolean>(`!document.querySelector("[data-testid=top-run-another]")`), "no Run another client button");
+      await app.click("[data-testid=top-run-more]");
+      assert(await app.eval<boolean>(`!document.querySelector("[data-testid=top-run-another]") && !!document.querySelector("[data-testid=top-build]")`), "Simple mode: the Run menu has no Run another client entry, keeps Build");
+      await app.key("Escape");
       await app.click(".menubar .menu", strings["menu.window"]);
       await app.click(".menulist button", strings["panel.build"]);
       await app.waitFor(`document.querySelector(".bottom-panel")`);
@@ -71,7 +73,7 @@ for (const lang of ["en", "tr"]) {
       assert(shownTypes.includes("block") && shownTypes.includes("item"), "New element keeps block and item");
       await app.key("Escape");
       await app.click(".tiles .tile", "Ruby", { double: true });
-      await app.waitFor(`document.querySelector(".pagetabs")`);
+      await app.waitFor(`document.querySelector(".pageindex")`);
       const simplePages = await pageTabs(app);
       await app.shot(`${OUT}/simple-block-${lang}-${theme}.png`);
 
@@ -82,9 +84,9 @@ for (const lang of ["en", "tr"]) {
       await app.waitFor(`document.querySelectorAll(".rail .rtab").length === 7`);
       assert(saved(userData).mode === "advanced", "the switch is saved");
       // The open block editor stays open and gets its advanced pages back.
-      await app.waitFor(`document.querySelectorAll(".pagetabs [role=tab]").length > ${simplePages}`);
+      await app.waitFor(`document.querySelectorAll(".pageindex .pgi").length > ${simplePages}`);
       const allPages = await pageTabs(app);
-      assert(allPages > simplePages && allPages === 12, `block pages: simple ${simplePages}, advanced ${allPages}`);
+      assert(allPages > simplePages && allPages === 10, `block pages: simple ${simplePages}, advanced ${allPages}`);
       await app.shot(`${OUT}/advanced-block-${lang}-${theme}.png`);
     } catch (error) {
       await app.shot("tools/ui-test/last-failure.png").catch(() => {});
@@ -106,7 +108,7 @@ for (const lang of ["en", "tr"]) {
   }
 
   // 5. Skip: Advanced, not asked again.
-  const skipData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+  const skipData = makeTempDir("mcedge-ui-data-");
   await run(async (app) => {
     await app.waitFor(`document.querySelector("[data-testid=setup]")`);
     await app.click(".dialog .abtn", strings["setup.skip"]);

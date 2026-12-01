@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { textWidth } from "../../src/elements/pixelFont.ts";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, openAlign } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/usability");
@@ -16,7 +16,8 @@ addElement(project, "gui", "shop", { type: 1, width: 176, height: 166 });
 addElement(project, "procedure", "buy");
 const saved = () => JSON.parse(readFileSync(join(project, "elements/guis/shop.json"), "utf8")).components as Record<string, number | string>[];
 const settle = async (app: App) => (await app.sleep(600), await app.waitFor(`!document.querySelector(".smsg.saving")`));
-const alignBtn = (app: App, edge: string) => app.click(`[data-align=${edge}] .abtn`);
+/** The align edges sit beside the floating selection bar (Q352 phase 5): Align opens them first. */
+const alignBtn = async (app: App, edge: string) => (await openAlign(app), app.click(`[data-align=${edge}] .abtn`));
 
 await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile")`);
@@ -76,7 +77,7 @@ await run(async (app) => {
   await app.eval(`[...document.querySelectorAll(".guiform .frow")].find((r) => r.textContent.includes("On click")).querySelector(".procnew").id = "np"`);
   await app.click("#np");
   await app.waitFor(`document.querySelector(".edname")?.textContent === "shop_procedure"`);
-  await app.click(".abtn", "Back to shop");
+  await app.click(".ctxbar [data-crumb=back]");
   await app.waitFor(`document.querySelector(".guistage")`);
   await settle(app);
   assert(saved()[1].procedure === "shop_procedure", `button runs the new procedure: ${saved()[1].procedure}`);

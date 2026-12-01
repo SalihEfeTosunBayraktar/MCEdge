@@ -29,6 +29,7 @@ await run(async (app) => {
   await app.click('[data-testid="top-run"]');
   await app.waitFor(`/Stop client/.test(${btn("top-run")}.title)`);
   const engineId = (await events()).find((e) => e.type === "start")!.engineId.replace(/ client$/, "");
+  await app.click('[data-testid="top-run-more"]');
   await app.click('[data-testid="top-run-another"]');
   await app.waitFor(`document.querySelector('[name="player"]')?.value === "Dev2"`);
   await app.click('[data-testid="run-client"] button[type="submit"]');

@@ -14,7 +14,7 @@ import { typeRegistry } from "../../src/elements/registry.ts";
 import { showInApp } from "../../src/live/show.ts";
 import { animationSchedule, frameAt, HOLD_TICKS, vanillaMcmeta } from "../../src/resources/textureAnimation.ts";
 import { widgetSchedule } from "../../src/resources/widgetAnimation.ts";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, expandFolders } from "./cdp.ts";
 
 const OUT = evidence("design/229");
 
@@ -67,6 +67,8 @@ const play = async (app: App, mode: string) => {
 const showPicker = (app: App) => app.eval(`document.querySelector(".paintform select.playbackmode").scrollIntoView({ block: "center" })`);
 async function open(app: App) {
   await app.eval(`[...document.querySelectorAll(".rtab")].find((b) => /Resources|Kaynaklar/.test(b.textContent)).click()`);
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`[...document.querySelectorAll(".texcell")].some((c) => c.textContent.includes("pong.png"))`, 10000);
   await app.click(".texcell", "pong.png", { double: true });
   await app.waitFor(`document.querySelectorAll(".framecell").length === 4`);

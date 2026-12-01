@@ -4,7 +4,7 @@
  * by a click. The Game HUD box in the side panel turns it off, and the app remembers that when the editor opens again.
  * BEFORE=1 only takes the before screenshot. Screenshots go to design/169/ (en and tr, dark and light).
  */
-import { assert, exampleProject, run, type App, evidence, textOf } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, textOf, openBadge } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/169");
@@ -58,13 +58,16 @@ for (const language of ["en", "tr"]) {
 
     if (language !== "en") return;
     // The box turns it off; the editor opened again remembers.
+    await openBadge(app);
     await app.click(".hudctl input");
     await app.waitFor(`!document.querySelector(".ghud")`);
     await app.shot(`${OUT}/after-off-en-dark.png`);
     await app.key("w", 2);
     await app.waitFor(`!document.querySelector(".guistage")`);
     await openEditor(app);
+    await openBadge(app);
     assert(await app.eval<boolean>(`!document.querySelector(".ghud") && !document.querySelector(".hudctl input").checked`), "stays off when opened again");
+    await openBadge(app);
     await app.click(".hudctl input");
     await app.waitFor(`document.querySelector(".ghud")`);
   }, { project, language, width: 1440, height: 900 });

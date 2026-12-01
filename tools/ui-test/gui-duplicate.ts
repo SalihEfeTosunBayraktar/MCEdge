@@ -69,7 +69,7 @@ await run(async (app) => {
   assert(list.some((w) => w.kind === "button" && w.x === 76 && w.y === 43 && w.name === "buy_3"), `second paste one more step: ${JSON.stringify(list.map((w) => [w.x, w.y, w.name]))}`);
 
   // Into another GUI: same place.
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await open(app, "target", 1);
   await app.eval(`document.querySelector(".guistage").focus?.()`);
   await app.key("v", CTRL);

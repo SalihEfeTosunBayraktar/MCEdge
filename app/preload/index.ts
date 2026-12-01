@@ -1,16 +1,20 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { AiEvent, BuildEvent, FsChange, McedgeApi, UpdateState } from "../shared/api.ts";
+import { applyPatches, enablePatches, setAutoFreeze } from "immer";
+import type { AddonEvent, AiEvent, BuildEvent, FsChange, McedgeApi, ProjectSnapshot, UpdateState } from "../shared/api.ts";
+import type { SnapshotReply } from "../shared/snapshotPatch.ts";
 
 const api: McedgeApi = {
   openProjectDialog: () => ipcRenderer.invoke("project:openDialog"),
   newProjectFolder: () => ipcRenderer.invoke("project:newFolder"),
   importProjectZip: (zip, parent) => ipcRenderer.invoke("project:importZip", zip, parent),
+  importMcreator: (file, parent, language) => ipcRenderer.invoke("project:importMcreator", file, parent, language),
+  pickMcreator: () => ipcRenderer.invoke("dialog:mcreator"),
   pickZip: () => ipcRenderer.invoke("dialog:zip"),
   createProject: (options) => ipcRenderer.invoke("project:create", options),
   starters: () => ipcRenderer.invoke("starter:list"),
   addStarter: (dir, id, params) => ipcRenderer.invoke("starter:add", dir, id, params),
   openProject: (dir) => ipcRenderer.invoke("project:open", dir),
-  reloadProject: (dir) => ipcRenderer.invoke("project:reload", dir),
+  reloadProject: (dir, paths) => ipcRenderer.invoke("project:changed", dir, paths),
   onFsChange: (listener) => {
     const handler = (_e: IpcRendererEvent, change: FsChange) => listener(change);
     ipcRenderer.on("fs:changed", handler);
@@ -60,6 +64,8 @@ const api: McedgeApi = {
   gitPull: (dir) => ipcRenderer.invoke("git:pull", dir),
   gitPush: (dir) => ipcRenderer.invoke("git:push", dir),
   liveState: (dir) => ipcRenderer.invoke("live:state", dir),
+  getEngine: (dir) => ipcRenderer.invoke("engine:get", dir),
+  setEngine: (dir, engineId, ran) => ipcRenderer.invoke("engine:set", dir, engineId, ran),
   livePresence: (dir, open, shown) => ipcRenderer.invoke("live:presence", dir, open, shown),
   liveApprovals: (dir) => ipcRenderer.invoke("live:approvals", dir),
   liveAnswerApproval: (dir, id, answer) => ipcRenderer.invoke("live:answerApproval", dir, id, answer),
@@ -84,18 +90,21 @@ const api: McedgeApi = {
   renameElement: (dir, typeId, id, newId, dryRun) => ipcRenderer.invoke("element:rename", dir, typeId, id, newId, dryRun),
   unusedElements: (dir) => ipcRenderer.invoke("references:unused", dir),
   readTexture: (dir, path) => ipcRenderer.invoke("texture:read", dir, path),
+  textureUvMaps: (dir, path) => ipcRenderer.invoke("texture:uvMaps", dir, path),
   vanillaCatalog: (kind, minecraft, language) => ipcRenderer.invoke("vanilla:catalog", kind, minecraft, language),
   vanillaIcons: (kind, ids, minecraft) => ipcRenderer.invoke("vanilla:icons", kind, ids, minecraft),
-  saveModInfo: (dir, mod) => ipcRenderer.invoke("mod:save", dir, mod),
+  vanillaAltFont: (minecraft) => ipcRenderer.invoke("vanilla:altFont", minecraft),
+  saveModInfo: (dir, mod, base) => ipcRenderer.invoke("mod:save", dir, mod, base),
   changeModIdentity: (dir, change, dryRun) => ipcRenderer.invoke("mod:identity", dir, change, dryRun),
-  saveTags: (dir, tags) => ipcRenderer.invoke("tags:save", dir, tags),
-  saveVariables: (dir, variables) => ipcRenderer.invoke("variables:save", dir, variables),
+  saveTags: (dir, tags, base) => ipcRenderer.invoke("tags:save", dir, tags, base),
+  saveVariables: (dir, variables, base) => ipcRenderer.invoke("variables:save", dir, variables, base),
   updateProblems: (dir, action) => ipcRenderer.invoke("problems:update", dir, action),
   saveFolders: (dir, folders) => ipcRenderer.invoke("folders:save", dir, folders),
   saveTextureFolders: (dir, folders) => ipcRenderer.invoke("texture-folders:save", dir, folders),
-  saveLocalization: (dir, localization, removed) => ipcRenderer.invoke("localization:save", dir, localization, removed),
+  saveLocalization: (dir, localization, removed, base) => ipcRenderer.invoke("localization:save", dir, localization, removed, base),
   importTextures: (dir, folder) => ipcRenderer.invoke("texture:import", dir, folder),
   writeTexture: (dir, path, base64) => ipcRenderer.invoke("texture:write", dir, path, base64),
+  writeTextureFile: (dir, path, base64) => ipcRenderer.invoke("texture:writeFile", dir, path, base64),
   deleteTexture: (dir, path) => ipcRenderer.invoke("texture:delete", dir, path),
   listDrafts: (dir) => ipcRenderer.invoke("drafts:list", dir),
   saveDraft: (dir, path, text) => ipcRenderer.invoke("drafts:save", dir, path, text),
@@ -119,6 +128,13 @@ const api: McedgeApi = {
   runScenario: (dir, engineId, name) => ipcRenderer.invoke("scenarios:run", dir, engineId, name),
   reloadData: (dir, engineId) => ipcRenderer.invoke("scenarios:reload", dir, engineId),
   setTitleBarTheme: (theme) => ipcRenderer.invoke("window:theme", theme),
+  onCloseRequest: (listener) => {
+    // Answered at once, so the main process knows the page is alive and waits for the real answer (a question may be open).
+    const handler = () => (ipcRenderer.send("window:close-ack"), listener());
+    ipcRenderer.on("window:close-request", handler);
+    return () => ipcRenderer.removeListener("window:close-request", handler);
+  },
+  answerClose: (close) => ipcRenderer.send("window:close-answer", close),
   exportFolder: (dir) => ipcRenderer.invoke("export:folder", dir),
   exportTranslations: (name, text) => ipcRenderer.invoke("localization:exportFile", name, text),
   importTranslations: () => ipcRenderer.invoke("localization:importFile"),
@@ -146,6 +162,8 @@ const api: McedgeApi = {
   planPack: (dir, options) => ipcRenderer.invoke("pack:preview", dir, options),
   createPack: (dir, options) => ipcRenderer.invoke("pack:create", dir, options),
   readSound: (dir, path) => ipcRenderer.invoke("resource:read", dir, path),
+  readResourceBytes: (dir, path) => ipcRenderer.invoke("resource:readBytes", dir, path),
+  saveFontSettings: (dir, name, settings) => ipcRenderer.invoke("font:settings", dir, name, settings),
   runGradle: (dir, engineId, mode, args) => ipcRenderer.invoke("gradle:run", dir, engineId, mode, args),
   stopGradle: (key) => ipcRenderer.invoke("gradle:stop", key),
   cancelGradle: () => ipcRenderer.invoke("gradle:cancel"),
@@ -155,6 +173,7 @@ const api: McedgeApi = {
   mcpCommand: () => ipcRenderer.invoke("app:mcpCommand"),
   bugContext: () => ipcRenderer.invoke("bug:context"),
   openIssue: (url) => ipcRenderer.invoke("bug:open", url),
+  openRunFolder: (dir, engineId, what) => ipcRenderer.invoke("project:revealRun", dir, engineId, what),
   openProjectFolder: (dir) => ipcRenderer.invoke("project:reveal", dir),
   openExternal: (url) => ipcRenderer.invoke("shell:external", url),
   listDocs: (language) => ipcRenderer.invoke("docs:list", language),
@@ -167,6 +186,19 @@ const api: McedgeApi = {
     return () => ipcRenderer.removeListener("updates:state", handler);
   },
   installUpdate: () => ipcRenderer.invoke("updates:install"),
+  addons: () => ipcRenderer.invoke("addons:state"),
+  addonFreeSpace: (folder) => ipcRenderer.invoke("addons:freeSpace", folder),
+  installAddon: (id, parent) => ipcRenderer.invoke("addons:install", id, parent),
+  updateAddon: (id) => ipcRenderer.invoke("addons:update", id),
+  cancelAddon: (id) => ipcRenderer.invoke("addons:cancel", id),
+  uninstallAddon: (id) => ipcRenderer.invoke("addons:uninstall", id),
+  checkAddon: (id) => ipcRenderer.invoke("addons:check", id),
+  callAddonSlot: (slot, params) => ipcRenderer.invoke("addons:call", slot, params),
+  onAddonEvent: (listener) => {
+    const handler = (_e: IpcRendererEvent, event: AddonEvent) => listener(event);
+    ipcRenderer.on("addons:event", handler);
+    return () => ipcRenderer.removeListener("addons:event", handler);
+  },
   aiStatus: () => ipcRenderer.invoke("ai:status"),
   aiSend: (dir, reply, text) => ipcRenderer.invoke("ai:send", dir, reply, text),
   aiStop: (dir) => ipcRenderer.invoke("ai:stop", dir),
@@ -182,5 +214,50 @@ const api: McedgeApi = {
     return () => ipcRenderer.removeListener("build:event", handler);
   },
 };
+
+enablePatches();
+// The snapshot is plain data that other code reads; nothing needs it frozen.
+setAutoFreeze(false);
+
+/** The snapshot of each project this window holds: the one the last call returned, which a save's patches build on (Q286). */
+const held = new Map<string, ProjectSnapshot>();
+
+const isSnapshot = (value: unknown): value is ProjectSnapshot =>
+  typeof value === "object" && value !== null && typeof (value as ProjectSnapshot).rev === "number" && typeof (value as ProjectSnapshot).dir === "string";
+
+/** Remembers any snapshot a call returns, bare or inside an object (`{ snapshot }`, `{ kind, snapshot }`). */
+function remember<T>(result: T): T {
+  const found = isSnapshot(result) ? result : isSnapshot((result as { snapshot?: unknown } | null)?.snapshot) ? (result as { snapshot: ProjectSnapshot }).snapshot : undefined;
+  if (found) {
+    const { merged: _, ...plain } = found;
+    held.set(found.dir, plain);
+  }
+  return result;
+}
+
+/** The saves whose IPC reply is a SnapshotReply: the preload turns it back into the snapshot the callers expect. */
+const PATCHED = ["saveElement", "saveModInfo", "saveTags", "saveVariables", "updateProblems", "saveFolders", "saveTextureFolders", "saveLocalization", "reloadProject", "importTextures", "writeTexture", "deleteTexture"] as const;
+
+/** The patched snapshot; the whole one is asked for when this window does not hold the revision the patches start from. */
+async function resolveReply(dir: string, reply: SnapshotReply): Promise<ProjectSnapshot> {
+  if ("snapshot" in reply) return reply.snapshot;
+  const base = held.get(dir);
+  if (base?.rev !== reply.patch.base) return ipcRenderer.invoke("project:reload", dir);
+  return applyPatches(base, reply.patch.patches);
+}
+
+for (const [name, call] of Object.entries(api) as [keyof McedgeApi, (...args: unknown[]) => unknown][]) {
+  const patched = (PATCHED as readonly string[]).includes(name);
+  (api as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+    const result = call(...args);
+    if (!(result instanceof Promise)) return result;
+    return result.then(async (value) => {
+      if (!patched) return remember(value);
+      const { merged, ...reply } = value as SnapshotReply & { merged?: ProjectSnapshot["merged"] };
+      const snapshot = remember(await resolveReply(args[0] as string, reply as SnapshotReply));
+      return merged ? { ...snapshot, merged } : snapshot;
+    });
+  };
+}
 
 contextBridge.exposeInMainWorld("mcedge", api);

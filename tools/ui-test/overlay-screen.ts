@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, openSection, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, openSection, openBadge, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/170");
@@ -33,7 +33,9 @@ const at = async (app: App, text: string, perUnit: number) => {
   return { x: Math.round((r.x - stage.x) / perUnit), y: Math.round((r.y - stage.y) / perUnit) };
 };
 const stageUnit = async (app: App, screenWidth: number) => (await app.rect(".guistage")).width / screenWidth;
-const meta = (app: App) => app.eval<string>(`document.querySelector(".guiscreenmeta").textContent`);
+/** The screen preview lives in the size and zoom popover (Q352 phase 5): every use opens it first. */
+const meta = async (app: App) => (await openBadge(app), app.eval<string>(`document.querySelector(".guiscreenmeta").textContent`));
+const preview = async (app: App, selector: string, value: string) => (await openBadge(app), app.setValue(selector, value));
 const windowSelect = `.guiscreen select[aria-label="Window"]`;
 const scaleSelect = `.guiscreen select[aria-label="GUI scale"]`;
 
@@ -52,7 +54,7 @@ await run(async (app) => {
   await app.shot(`${OUT}/canvas-dark.png`);
 
   // 1920x1080, GUI scale auto (4): 480x270 canvas pixels; TL at 4,4, BR 53 px right and 30 down, MID 27 right and 15 down.
-  await app.setValue(windowSelect, "4");
+  await preview(app, windowSelect, "4");
   await app.waitFor(`document.querySelector(".guistage.onscreen")`);
   const u = await stageUnit(app, 480);
   const r1 = await app.rect(".guistage");
@@ -68,7 +70,8 @@ await run(async (app) => {
   await app.shot(`${OUT}/1920-auto-dark.png`);
 
   // GUI scale 2: the screen is 960x540 canvas pixels, BR 533 right of its canvas place.
-  await app.setValue(scaleSelect, "2");
+  await preview(app, scaleSelect, "2");
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".guiscreenmeta").textContent.includes("960 x 540")`);
   const u2 = await stageUnit(app, 960);
   const br2 = await at(app, "BR", u2);
@@ -76,13 +79,18 @@ await run(async (app) => {
   await app.shot(`${OUT}/1920-gui2-dark.png`);
 
   // Dragging a widget on the previewed screen changes its canvas x, y.
-  const c = await app.center(".guistage .gwidget", "TL");
+  // The layers drawer floats over the stage's top left: close it for the drag.
+  if (await app.eval<boolean>(`!!document.querySelector(".gdrawer")`)) await app.click(".gdrawerbtn");
+  // Its toggle button still covers a little of the corner: grab the widget by its lower edge.
+  const tlBox = await app.rect(".guistage .gwidget", "TL");
+  const c: [number, number] = [tlBox.x + tlBox.width / 2, tlBox.y + tlBox.height - 2];
   await app.drag(c, [c[0] + 20 * u2, c[1] + 10 * u2], 6);
   await waitSaved(app);
   const moved = saved().components[0];
   assert(moved.x === 24 && moved.y === 14, `drag on the preview saves canvas x, y: ${JSON.stringify(moved)}`);
 
   // A widget's own anchor (widget form) and the overlay's anchor and size (Overlay tab).
+  await app.click(".gdrawerbtn");
   await app.click(".guilist .lrow", "MID");
   const anchorShown = await app.eval<string>(`(() => { const row = [...document.querySelectorAll(".guiform .frow")].find((r) => r.querySelector(":scope > label")?.textContent.trim() === "Anchor"); const s = row.querySelector("select"); return s.options[s.selectedIndex].textContent; })()`);
   assert(anchorShown === "As the overlay", `an unset widget anchor shows the overlay's: ${anchorShown}`);
@@ -95,14 +103,17 @@ await run(async (app) => {
   await app.setField("Size", "2", ".guiform"); // gui, fixed, fit
   await waitSaved(app);
   assert(saved().scaleMode === "fit", "scale mode saved");
-  await app.setField("Anchor", "2", '.dk-sec[data-section="gui.screen"]'); // top_left, top, top_right
+  await app.setField("Anchor", "2", ".gpage"); // top_left, top, top_right
   await waitSaved(app);
   assert(saved().anchor === "top_right", "overlay anchor saved");
+  await app.click(".ctxpage[data-page=editor]");
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".guiscreenmeta")?.textContent.includes("427 x 240")`);
   const fitU = await stageUnit(app, 427);
   const fitAt = await at(app, "TL", fitU);
   assert(fitAt.x === 24 && fitAt.y === 14, `fill the screen: the canvas is the screen on 16:9: ${JSON.stringify(fitAt)}`);
-  await app.setValue(windowSelect, "6"); // 3440x1440 ultrawide: fill by the height, the canvas wider than 427
+  await preview(app, windowSelect, "6"); // 3440x1440 ultrawide: fill by the height, the canvas wider than 427
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".guiscreenmeta").textContent.includes("GUI scale")`);
   assert((await meta(app)).includes("x 240"), `fit fills the height on an ultrawide screen: ${await meta(app)}`);
   await app.setTheme("light");
@@ -113,9 +124,12 @@ await run(async (app) => {
 await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "screenhud", { double: true });
+  await app.waitFor(`document.querySelector(".guistage")`);
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".guiscreen")`);
-  assert(await app.eval<boolean>(`[...document.querySelectorAll(".procpanel .fgroup, .procpanel h3, .procpanel *")].some((e) => e.textContent.trim() === "Ekran önizlemesi")`), "tr: Ekran önizlemesi");
+  assert(await app.eval<boolean>(`[...document.querySelectorAll(".dk-badgepop *")].some((e) => e.textContent.trim() === "Ekran önizlemesi")`), "tr: Ekran önizlemesi");
   await app.setValue(`.guiscreen select[aria-label="Pencere"]`, "1");
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".guiscreenmeta").textContent.includes("Arayüz ölçeği 3")`);
   await app.shot(`${OUT}/1280-tr-dark.png`);
 }, { project, language: "tr" });

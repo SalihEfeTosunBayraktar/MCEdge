@@ -81,7 +81,7 @@ for (const language of ["en", "tr"]) {
     await until(app, () => read().icons?.["Tools/Ores"] === "gem" && read().colors?.["Tools/Ores"] === "#80c71f", `icon and colour follow the move: ${JSON.stringify(read())}`);
     await app.click(tile("Tools"), undefined, { double: true });
     await app.waitFor(`document.querySelector(${JSON.stringify(`${tile("Tools/Ores")} .slot`)})?.dataset.icon === "gem"`);
-    await app.click(".crumb .linkbtn");
+    await app.click(".ctxtrail .linkbtn");
     await app.sleep(300);
     await app.shot(`${OUT}/after-en-dark.png`);
     await app.setTheme("light");

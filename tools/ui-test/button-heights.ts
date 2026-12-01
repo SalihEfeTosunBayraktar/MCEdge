@@ -5,7 +5,7 @@
  * button: anything that is a <button> but not a row, tile, tab, menu item, rail entry or pop-up cell. Prints the heights
  * with an example of each; fails with more than three. Args: "report" only prints.
  */
-import { assert, exampleProject, run, type App } from "./cdp.ts";
+import { assert, exampleProject, run, type App, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const project = exampleProject();
@@ -14,7 +14,7 @@ addElement(project, "procedure", "main");
 const reportOnly = process.argv[2] === "report";
 
 /** Rows, tiles, tabs and menu entries are not command buttons; their height follows their content. */
-const NOT_COMMANDS = "[role=option], [role=menuitem], [role=tab], .tile, .rtab, .rtoggle, .menubar .menu, .texcell, .lrow, .quickrow, .torow, .procrow, .ptype, .linkbtn, .slot, .rslot, .colgrip, .gwidget, .blocklyWidgetDiv button, .blocklyToolboxDiv button, .etclose, .tofold, .swatch, .pswatch, .crumb button, .sitem, .sgrow, .iconbtn, .gmore, .pact, .gact, .dk-sech, .fgtoggle";
+const NOT_COMMANDS = "[role=option], [role=menuitem], [role=tab], .pgi, .tile, .rtab, .rtoggle, .regtile, .menubar .menu, .texcell, .lrow, .quickrow, .torow, .procrow, .ptype, .linkbtn, .slot, .rslot, .colgrip, .gwidget, .blocklyWidgetDiv button, .blocklyToolboxDiv button, .etclose, .tofold, .swatch, .pswatch, .crumb button, .sitem, .sgrow, .iconbtn, .gmore, .gfold, .pact, .gact, .dk-sech, .fgtoggle";
 // Q284: status-bar readouts (.sitem, .sgrow), the glyph toggles of rows and headings (.iconbtn, .gmore, .pact, .gact) and the section
 // headers of the dock (.dk-sech, .fgtoggle: 30 px by design) are not command buttons either; what is left is 24 / 28 / 36 px.
 const MEASURE = `(() => {
@@ -61,15 +61,17 @@ await run(async (app) => {
     await measure(app, name);
   }
   await app.eval(`document.querySelectorAll(".rail .rtab")[1].click()`);
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell:not(.draft)")`);
   await app.click(".texcell:not(.draft)", undefined, { double: true });
   await app.waitFor(`document.querySelector(".ptools")`, 10000);
   await measure(app, "texture-editor");
   await home(app);
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.waitFor(`document.querySelector(".addpop")`);
   await measure(app, "new-popup");
-  await app.click(".view .actions .abtn.primary");
+  await app.click(".ctxlead .abtn.primary");
   await app.key("e", 2);
   await app.waitFor(`document.querySelector(".dialog")`);
   await measure(app, "export-dialog");

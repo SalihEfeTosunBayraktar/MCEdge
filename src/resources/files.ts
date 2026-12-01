@@ -1,21 +1,26 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname, join, relative, resolve } from "node:path";
+import { basename, extname, join } from "node:path";
+import { MOD_ID_PATTERN } from "../ir/modId.ts";
 import { loadProject } from "../ir/storage.ts";
 import { convertBbmodel } from "./blockbench.ts";
 import { elementsNaming } from "./resourceUse.ts";
 import { unzipToFolder, zipFolder } from "./zip.ts";
+import { insidePath } from "../fsSafe.ts";
+import { UserError } from "../userError.ts";
+import { forgetFontSettings } from "./fonts.ts";
 
 /**
  * Project resources besides textures, shared by the app (Resources view, menus) and the MCP server:
  *   sounds/<name>.ogg          sound events "<modid>:<name>"
  *   models/<name>.json|java|obj (+ .mtl), .bbmodel   custom models named "<name>"; an imported .bbmodel becomes <name>.json
  *   structures/<name>.nbt      structure templates "<modid>:<name>"
+ *   fonts/<name>.ttf|otf|png   fonts "<modid>:<name>" (Q359, src/resources/fontTypes.ts)
  */
-export type ResourceKind = "sound" | "model" | "structure";
+export type ResourceKind = "sound" | "model" | "structure" | "font";
 
-export const RESOURCE_FOLDERS: Record<ResourceKind, string> = { sound: "sounds", model: "models", structure: "structures" };
-const ACCEPTED: Record<ResourceKind, string[]> = { sound: [".ogg"], model: [".bbmodel", ".json", ".java", ".obj", ".mtl"], structure: [".nbt"] };
-const LISTED: Record<ResourceKind, RegExp> = { sound: /\.ogg$/, model: /\.(json|java|obj|bbmodel)$/, structure: /\.nbt$/ };
+export const RESOURCE_FOLDERS: Record<ResourceKind, string> = { sound: "sounds", model: "models", structure: "structures", font: "fonts" };
+const ACCEPTED: Record<ResourceKind, string[]> = { sound: [".ogg"], model: [".bbmodel", ".json", ".java", ".obj", ".mtl"], structure: [".nbt"], font: [".ttf", ".otf", ".png"] };
+const LISTED: Record<ResourceKind, RegExp> = { sound: /\.ogg$/, model: /\.(json|java|obj|bbmodel)$/, structure: /\.nbt$/, font: /\.(ttf|otf|png)$/ };
 /** Never put into a workspace export: generated projects, build output, caches, version control. */
 const EXPORT_SKIP = new Set(["out", "build", ".gradle", "run", ".git", "node_modules", "dist"]);
 
@@ -38,7 +43,7 @@ export function importResources(dir: string, kind: ResourceKind, files: string[]
   const warnings: string[] = [];
   for (const file of files) {
     const ext = extname(file).toLowerCase();
-    if (!ACCEPTED[kind].includes(ext)) throw new Error(`${basename(file)}: a ${kind} must be ${ACCEPTED[kind].join(", ")}`);
+    if (!ACCEPTED[kind].includes(ext)) throw new UserError("error.resource.kind", { file: basename(file), kind, accepted: ACCEPTED[kind].join(", ") });
     const name = resourceName(basename(file, extname(file)));
     if (ext === ".bbmodel") {
       const converted = convertBbmodel(readFileSync(file, "utf8"), name, loadProject(dir).mod.id);
@@ -51,6 +56,8 @@ export function importResources(dir: string, kind: ResourceKind, files: string[]
       warnings.push(...converted.warnings.map((w) => `${basename(file)}: ${w}`));
       imported.push(`${RESOURCE_FOLDERS[kind]}/${name}.json`);
     } else {
+      // One font per name (Q359): a font imported again in another format replaces the old file.
+      if (kind === "font") for (const other of ACCEPTED.font) if (other !== ext) rmSync(join(folder, `${name}${other}`), { force: true });
       copyFileSync(file, join(folder, `${name}${ext}`));
       imported.push(`${RESOURCE_FOLDERS[kind]}/${name}${ext}`);
     }
@@ -70,15 +77,16 @@ export function resourceBlocker(dir: string, path: string): string | undefined {
 
 /** Deletes an imported resource; refused while an element names it ("<modid>:<name>" or "<name>"). */
 export function deleteResource(dir: string, path: string): void {
-  if (!/^(sounds|models|structures)\/[^/\\]+$/.test(path)) throw new Error(`not a resource: ${path}`);
+  if (!/^(sounds|models|structures|fonts)\/[^/\\]+$/.test(path)) throw new UserError("error.resource.notOne", { path });
   const blocker = resourceBlocker(dir, path);
   if (blocker) throw new Error(blocker);
-  const file = resolve(dir, path);
-  if (relative(dir, file).startsWith("..")) throw new Error("path outside project");
+  const file = insidePath(dir, path, "path outside project", false);
   rmSync(file);
   // An OBJ model's material file goes with it.
   const mtl = file.replace(/\.obj$/, ".mtl");
   if (mtl !== file && existsSync(mtl)) rmSync(mtl);
+  // A font's settings go with it (Q359).
+  if (path.startsWith("fonts/")) forgetFontSettings(dir, basename(path, extname(path)));
 }
 
 /** Zips the project under a folder named after the mod id, without generated folders; returns the file count. */
@@ -98,10 +106,12 @@ export function importWorkspace(zip: string, parent: string): string {
     unzipToFolder(zip, temp);
     const inner = existsSync(join(temp, "mcedge.json")) ? temp
       : readdirSync(temp).map((n) => join(temp, n)).find((p) => statSync(p).isDirectory() && existsSync(join(p, "mcedge.json")));
-    if (!inner) throw new Error(`${basename(zip)} holds no MCEdge project (no mcedge.json)`);
+    if (!inner) throw new UserError("error.zip.noProject", { zip: basename(zip) });
     const name = inner === temp ? loadProject(temp).mod.id : basename(inner);
-    const target = join(parent, name);
-    if (existsSync(target)) throw new Error(`a folder ${target} already exists; move it or import into another folder`);
+    // The zip's own mod id becomes a folder name: a valid mod id only (no separators, "..", drive or UNC).
+    if (inner === temp && !MOD_ID_PATTERN.test(name)) throw new UserError("error.zip.badModId", { zip: basename(zip), id: JSON.stringify(name) });
+    const target = insidePath(parent, name, `${basename(zip)}: project folder ${JSON.stringify(name)} outside ${parent}`, false);
+    if (existsSync(target)) throw new UserError("error.zip.folderExists", { target });
     renameSync(inner, target);
     return target;
   } finally {

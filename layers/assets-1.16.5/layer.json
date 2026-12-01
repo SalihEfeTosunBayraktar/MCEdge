@@ -10,14 +10,33 @@
       "onExpired",
       "renderStatusInInventory",
       "renderStatusInHUD",
-      "isCuredbyHoney"
+      "isCuredbyHoney",
+      "onMobHurt",
+      "onMobRemoved"
     ],
     "key_binding": [
       "keyBindingCategoryKey=movement|misc|multiplayer|gameplay|inventory|creative"
     ],
     "dimension": [
       "hasFixedTime",
-      "fixedTimeValue"
+      "fixedTimeValue",
+      "skyType",
+      "hasClouds",
+      "cloudHeight",
+      "useCustomEffects",
+      "airColor",
+      "sunHeightAffectsFog",
+      "hasFog",
+      "enableCustomSkyboxTextures",
+      "skyboxTextureUp",
+      "skyboxTextureDown",
+      "skyboxTextureNorth",
+      "skyboxTextureSouth",
+      "skyboxTextureWest",
+      "skyboxTextureEast",
+      "enableCustomSunMoonTextures",
+      "sunTexture",
+      "moonTexture"
     ],
     "plant": [
       "colorOnMap",
@@ -25,6 +44,23 @@
     ],
     "fluid": [
       "flowStrength"
+    ],
+    "item": [
+      "providedBannerPatterns",
+      "providedBannerPatterns.pattern"
+    ],
+    "banner_pattern": [
+      "texture",
+      "shieldTexture",
+      "name",
+      "requireItem"
+    ],
+    "feature": [
+      "skipPlacement",
+      "generationStep",
+      "restrictionBiomes",
+      "restrictionBiomes.biome",
+      "generateCondition"
     ]
   }
 }

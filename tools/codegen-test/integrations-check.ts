@@ -7,10 +7,10 @@
 // javac [removal] warning (KUYRUK 141).
 // usage: node tools/codegen-test/make.ts && node tools/codegen-test/integrations-check.ts [--build [engine...]]
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const T = import.meta.dirname;
 const ROOT = join(T, "../..");
@@ -21,7 +21,7 @@ const check = (ok: boolean, what: string) => {
 };
 const walk = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)])) : []);
 const copy = (required: boolean) => {
-  const dir = join(mkdtempSync(join(tmpdir(), "mcedge-integration-")), "project");
+  const dir = join(makeTempDir("mcedge-integration-"), "project");
   cpSync(join(T, "project"), dir, { recursive: true, filter: (p) => !/[\\/](out|build|run|\.gradle)$/.test(p) });
   const file = join(dir, "mcedge.json");
   const json = JSON.parse(readFileSync(file, "utf8"));
@@ -48,8 +48,24 @@ for (const engine of listEngines().map((e) => e.id)) {
   check(fabric ? new RegExp(`"suggests"[^}]*"${on.modId}"`).test(meta) : new RegExp(`modId="${on.modId}"\\s+type="optional"|modId="${on.modId}"\\s+mandatory=false`).test(meta),
     `${engine}: ${on.modId} is an optional dependency in the metadata`);
   const plugin = read(out, fabric ? /ReiPlugin\.java$/ : /JeiPlugin\.java$/);
-  check(plugin.includes("ruby_chest") && plugin.includes('"Ruby Chest"') && (plugin.match(/MachineRecipe\(java\.util\.Arrays/g) ?? []).length === 2 && plugin.includes("wavethree:ruby"),
+  // Two recipes of ruby_chest, two of rv_press, one of rv_mill (Q353).
+  check(plugin.includes("ruby_chest") && plugin.includes('"Ruby Chest"') && (plugin.match(/MachineRecipe\(java\.util\.Arrays/g) ?? []).length === 5 && plugin.includes("wavethree:ruby"),
     `${engine}: ${fabric ? "REI" : "JEI"} plugin with ruby_chest's category, its two recipes and the ruby catalyst`);
+  // Q353: rv_press is drawn with rv_press_gui: the GUI cropped to its slots and progress widgets (GUI 51,12 86x62),
+  // inputs in slots 0 and 1, the output in the output slot, flame and arrow on the recipe's time; rv_mill (no GUI) and
+  // ruby_chest (a recipe with two outputs, its GUI has one output slot) keep the plain page.
+  const category = (name: string) => plugin.slice(plugin.indexOf(`class ${name}Category`), plugin.indexOf("\n    }\n", plugin.indexOf(`class ${name}Category`)));
+  const press = category("RvPress"), mill = category("RvMill"), chest = category("RubyChest");
+  const baked = join(out, "src/main/resources/assets/wavethree/textures/gui/recipe_viewer");
+  check(press.includes("wavethree:textures/gui/recipe_viewer/rv_press.png") && press.includes("INPUTS = {{4, 4}, {4, 40}}") && press.includes("OUTPUTS = {{64, 22}}")
+    && press.includes("textures/screens/rv_press_gui_3_s3.png") && press.includes("textures/screens/rv_press_gui_4_s3.png") && !press.includes('"->"') && !press.includes("createArrow")
+    && (fabric ? press.includes("createTexturedWidget") && press.includes("disableBackground()") && plugin.includes("static int progress(")
+      : press.includes("drawableBuilder(") && press.includes(".setTextureSize(86, 62)") && press.includes("createTickTimer(time, count - 1, false)")),
+    `${engine}: Q353 rv_press page drawn with its GUI, slots at the GUI's positions, progress widgets on the recipe time`);
+  const png = existsSync(join(baked, "rv_press.png")) ? readFileSync(join(baked, "rv_press.png")) : Buffer.alloc(0);
+  check(png.length > 24 && png.readUInt32BE(16) === 86 && png.readUInt32BE(20) === 62 && readdirSync(baked).length === 1, `${engine}: Q353 baked GUI background 86x62, none for plain machines`);
+  check([mill, chest].every((c) => c.length && (fabric ? c.includes("createArrow") && c.includes("createRecipeBase") : c.includes('"->"')) && !c.includes("recipe_viewer/")),
+    `${engine}: Q353 rv_mill and ruby_chest keep the plain page`);
   if (fabric) check(/"rei_client": \["dev\.mcedge\.wavethree\.integration\.WavethreeModReiPlugin"\]/.test(meta) && (() => { try { JSON.parse(meta); return true; } catch { return false; } })(),
     `${engine}: rei_client entrypoint, fabric.mod.json is valid JSON`);
   const req = read(generate(required, engine), fabric ? /fabric\.mod\.json$/ : /mods\.toml$/);

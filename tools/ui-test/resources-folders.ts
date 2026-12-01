@@ -13,7 +13,7 @@
  */
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, copyProject, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, copyProject, expandFolders, exampleProject, openDetails, run, type App, evidence } from "./cdp.ts";
 
 const OUT = evidence("design/211");
 interface Stored { folders: string[]; placement: Record<string, string>; colors?: Record<string, string>; icons?: Record<string, string> }
@@ -38,8 +38,18 @@ const dnd = (app: App, from: string, to: string) => app.eval(`(() => {
 const modClick = (app: App, selector: string, key: "ctrlKey" | "shiftKey") =>
   app.eval(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new MouseEvent("click", { bubbles: true, ${key}: true }))`);
 const picked = (app: App) => app.eval<string[]>(`[...document.querySelectorAll('.texcell[aria-selected="true"]')].map((c) => c.dataset.path)`);
+/** Scrolls the list until the selector is drawn: a long list draws only the rows in view (Q285). */
+const seek = async (app: App, selector: string) => {
+  for (let top = 0; top < 60000 && !(await app.eval<boolean>(`!!document.querySelector(${JSON.stringify(selector)})`)); top += 500) {
+    await app.eval(`document.querySelector(".texarea").scrollTop = ${top}`);
+    await app.sleep(150);
+  }
+  await app.eval(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: "center" })`);
+  await app.sleep(400);
+};
 /** Opens a folder's menu with the heading's own button (not a right click) and picks the entries. */
 const menu = async (app: App, folder: string, ...path: string[]) => {
+  await seek(app, `${own(folder)} .gmore`);
   await app.click(`${own(folder)} .gmore`);
   for (const label of path) await app.click(".menulist button", label);
 };
@@ -61,6 +71,8 @@ for (const language of ["en", "tr"]) {
   await run(async (app) => {
     await app.waitFor(`document.querySelector(".tile")`, 60000);
     await app.click(".rtab", en ? "Resources" : "Kaynaklar");
+    await app.waitFor(`document.querySelector(".gfold")`);
+    await expandFolders(app);
     await app.waitFor(`document.querySelector(${JSON.stringify(cell(tex("gem_d")))})`);
 
     // Nested folders: New folder, then New subfolder from its menu.
@@ -116,7 +128,8 @@ for (const language of ["en", "tr"]) {
     await app.sleep(200);
     const three = await picked(app);
     assert(three.join() === [tex("gem_a"), tex("gem_b"), tex("gem_c")].join(), `box selected ${three}`);
-    assert((await app.eval<string>(`document.querySelector(".panel, .side, aside")?.textContent ?? document.body.textContent`)).includes("3 textures selected"), "details show the count");
+    await openDetails(app);
+    assert((await app.eval<string>(`document.querySelector(".griddrawer")?.textContent ?? document.body.textContent`)).includes("3 textures selected"), "details show the count");
     await app.shot(`${OUT}/selected-en-dark.png`);
     await dnd(app, cell(tex("gem_a")), own("Gems/Red"));
     await until(app, () => ["gem_a", "gem_b", "gem_c"].every((n) => stored(project).placement[tex(n)] === "Gems/Red"), `multi drag: ${JSON.stringify(stored(project))}`);
@@ -186,39 +199,54 @@ for (const language of ["en", "tr"]) {
   const project = copyProject("C:/MyProjects/AI-Assisted/ETREconomy-MCEdge", "etr");
   await run(async (app) => {
     await app.click(".rtab", "Resources");
-    await app.waitFor(`document.querySelector(".texcell")`, 30000);
+    await app.waitFor(`document.querySelector(".gfold")`, 30000);
+    // The disk groups come after the project's own folders; the long list draws only what is in view (Q285), so scroll to them.
+    // Rows are measured as they are drawn, so the end moves while the list settles.
+    for (let i = 0; i < 2; i++) {
+      await app.eval(`document.querySelector(".texarea").scrollTop = 1e9`);
+      await app.sleep(700);
+    }
+    await app.waitFor(`document.querySelector(".tgroup:not(.own) .gtitle")`, 10000);
+    // Open the first disk group only: opening every folder of this big project would push the disk groups out of the drawn window.
+    await app.eval(`document.querySelector(".tgroup:not(.own) .gfold").click()`);
+    await app.waitFor(`document.querySelector(".tgroup:not(.own) .texcell")`, 10000);
     const groups = await app.eval<{ disk: number; locks: number; buttons: number }>(`(() => {
-      const disk = [...document.querySelectorAll(".tgroup:not(.own)")];
+      const disk = [...document.querySelectorAll(".tgroup:not(.own)")].filter((g) => g.querySelector(".gtitle"));
       return { disk: disk.length, locks: disk.filter((g) => g.querySelector(".glock")).length, buttons: disk.filter((g) => g.querySelector(".gmore")).length };
     })()`);
     assert(groups.disk > 0 && groups.locks === groups.disk && groups.buttons === groups.disk, `disk groups have a lock and a button: ${JSON.stringify(groups)}`);
     // With nothing selected the disk group's menu offers New folder only; with a texture selected, also Move selected into new folder.
-    const first = await app.eval<string>(`document.querySelector(".tgroup:not(.own) .texcell").dataset.path`);
-    const diskGroup = await app.eval<string>(`document.querySelector(".tgroup:not(.own) .texcell").closest(".tgroup").dataset.group`);
+    const first = await app.eval<string>(`[...document.querySelectorAll(".tgroup:not(.own)")].find((g) => g.querySelector(".gtitle") && g.querySelector(".texcell")).querySelector(".texcell").dataset.path`);
+    const diskGroup = await app.eval<string>(`document.querySelector('.texcell[data-path="${first}"]').closest(".tgroup").dataset.group`);
     const diskButton = `.tgroup[data-group="${diskGroup}"] .gmore`;
+    const reveal = async () => (await app.eval(`document.querySelector(${JSON.stringify(diskButton)}).scrollIntoView({ block: "center" })`), await app.sleep(500));
+    await reveal();
     await app.click(diskButton);
     assert(await app.eval<string>(`[...document.querySelectorAll(".menulist button")].map((b) => b.textContent).join("|")`) === "New folder", "disk group menu: New folder");
     await app.shot(`${OUT}/disk-group-menu-en-dark.png`);
     await app.key("Escape");
+    await reveal();
     await app.click(cell(first));
+    await reveal();
     await app.click(diskButton);
     assert((await app.eval<string>(`[...document.querySelectorAll(".menulist button")].map((b) => b.textContent).join("|")`)) === "New folder|Move selected into new folder", "disk group menu with a selection");
     await app.click(".menulist button", "Move selected into new folder");
     await name(app, "Picked");
-    await app.waitFor(`document.querySelector(${JSON.stringify(own("Picked"))})`);
+    // The new folder sorts among the own folders, which may be out of view.
+    await seek(app, own("Picked"));
     await until(app, () => stored(project).placement[first] === "Picked" && stored(project).folders.includes("Picked"), `moved into the new folder: ${JSON.stringify(stored(project))}`);
     assert(existsSync(join(project, first)), "the texture file stayed where it was");
     // Everything else from the visible button: subfolder, rename, move, delete.
     await menu(app, "Picked", "New subfolder");
     await name(app, "Deep");
-    await app.waitFor(`document.querySelector(${JSON.stringify(own("Picked/Deep"))})`);
+    await seek(app, own("Picked/Deep"));
     await menu(app, "Picked/Deep", "Rename");
     await name(app, "Deeper");
     await until(app, () => stored(project).folders.includes("Picked/Deeper"), "renamed");
-    await app.waitFor(`document.querySelector(${JSON.stringify(own("Picked/Deeper"))})`);
+    await seek(app, own("Picked/Deeper"));
     await menu(app, "Picked/Deeper", "Move", "Top");
     await until(app, () => stored(project).folders.includes("Deeper") && !stored(project).folders.includes("Picked/Deeper"), "moved to the top");
-    await app.waitFor(`document.querySelector(${JSON.stringify(own("Deeper"))})`);
+    await seek(app, own("Deeper"));
     await menu(app, "Deeper", "Delete");
     await until(app, () => !stored(project).folders.includes("Deeper"), "an empty folder is deleted at once");
     await app.waitFor(`!document.querySelector(${JSON.stringify(own("Deeper"))})`);

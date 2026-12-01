@@ -1,20 +1,25 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { elementIdLookup, validateElement, type CheckCode, type CheckValues, type ValidationContext } from "../elements/model.ts";
+import { elementIdLookup, validateElement, type FieldIssue, type CheckCode, type CheckValues, type ValidationContext } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { loadIntegrations } from "../elements/integrations.ts";
 import { listEngines } from "../engines/registry.ts";
 import { gameRuleIssues } from "./gameRules.ts";
 import { translatedStoreIssues } from "./translatedStores.ts";
+import { javaCodeLoaderIssues } from "./javaCodeLoaders.ts";
 import { guiImageIssues } from "./guiImages.ts";
+import { fontIssues } from "./fontIssues.ts";
 import type { Severity } from "./problems.ts";
+import { MOD_ID_PATTERN, RESERVED_MOD_IDS } from "./modId.ts";
+import { classNameIssues } from "./classNames.ts";
 import { registryIdIssues } from "./registryIds.ts";
 import { projectSoundFiles, SOUND_EVENTS_FILE, soundEventProblems, soundEvents } from "../resources/soundEvents.ts";
 import { VARIABLE_SCOPES, VARIABLE_TYPES, type ModProject } from "./types.ts";
 
 const RESOURCE_ID = /^[a-z][a-z0-9_]*$/;
 const JAVA_PACKAGE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
-const MOD_ID = /^[a-z][a-z0-9_-]{1,63}$/;
+// A dependency may name a mod of another loader, so "-" is allowed there; the project's own id follows modId.ts.
+const DEPENDENCY_MOD_ID = /^[a-z][a-z0-9_-]{1,63}$/;
 const DEPENDENCY_VERSION = /^(\*|>=?\s*[\w.+-]+|[\w.+-]+)$/;
 const JAVA_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const LANG_CODE = /^[a-z]{2,3}_[a-z]{2,3}$/;
@@ -33,7 +38,21 @@ export interface ValidationIssue {
 }
 
 /** Checks the rules every target generator relies on; returns all issues instead of throwing. */
-export function validateProject(project: ModProject, projectDir: string): ValidationIssue[] {
+/**
+ * What validating one element found, kept per element object (Q303): the element rules read the element itself, the ids of
+ * all elements and which files exist, so the cache holds while `files` (set by the caller: whatever lists the project's files)
+ * and the id set stay the same. A save that re-read one element then validates only that one.
+ */
+export interface ElementIssueMemo {
+  files: string;
+  key?: string;
+  byElement: WeakMap<object, FieldIssue[]>;
+  gui: WeakMap<object, FieldIssue[]>;
+}
+
+export const newElementIssueMemo = (): ElementIssueMemo => ({ files: "", byElement: new WeakMap(), gui: new WeakMap() });
+
+export function validateProject(project: ModProject, projectDir: string, memo?: ElementIssueMemo): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   // The English message is what MCP and the CLI show; the code and values let the app show it in its language (KUYRUK 157).
   const check = (ok: boolean, path: string, message: string, code?: CheckCode, values?: CheckValues) => {
@@ -42,7 +61,16 @@ export function validateProject(project: ModProject, projectDir: string): Valida
 
   check(project.schemaVersion === 2, "schemaVersion", "unsupported schema version", "schemaVersion");
   check(RESOURCE_ID.test(project.mod.id), "mod.id", "must be lowercase snake_case", "snakeCase");
+  // The loaders refuse ids of 1 or over 64 characters and the ids they own (Q325).
+  if (RESOURCE_ID.test(project.mod.id)) {
+    check(MOD_ID_PATTERN.test(project.mod.id), "mod.id", "must be 2-64 characters", "modIdLength");
+    check(!RESERVED_MOD_IDS.has(project.mod.id), "mod.id", `"${project.mod.id}" is reserved by the game or a mod loader`, "modIdReserved", { value: project.mod.id });
+  }
   check(JAVA_PACKAGE.test(project.mod.package), "mod.package", "must be a lowercase Java package", "javaPackage");
+  // Element files loading skipped (conflict markers, a cut-off write): the project opens without them (Q324).
+  for (const unreadable of project.loadIssues ?? []) {
+    check(false, unreadable.path, `${unreadable.path} cannot be read and was skipped: ${unreadable.error}`, "elementUnreadable", { file: unreadable.path, error: unreadable.error });
+  }
   const knownEngines = new Set(listEngines().map((e) => e.id));
   for (const engine of project.mod.engines ?? []) check(knownEngines.has(engine), "mod.engines", `unknown engine "${engine}"`, "unknownEngine", { value: engine });
 
@@ -59,6 +87,11 @@ export function validateProject(project: ModProject, projectDir: string): Valida
       return found;
     },
   };
+  if (memo) {
+    const key = `${memo.files}
+${Object.entries(project.elements).map(([typeId, list]) => `${typeId}:${list.map((e) => e.id).join(",")}`).join(";")}`;
+    if (memo.key !== key) (memo.key = key, memo.byElement = new WeakMap(), memo.gui = new WeakMap());
+  }
   for (const [typeId, elements] of Object.entries(project.elements)) {
     const type = registry.byId.get(typeId);
     for (const element of elements) {
@@ -71,18 +104,26 @@ export function validateProject(project: ModProject, projectDir: string): Valida
       check(RESOURCE_ID.test(element.id), `${path}.id`, "must be lowercase snake_case", "snakeCase");
       check(!ids.has(element.id), `${path}.id`, `duplicate id "${element.id}"`, "duplicateId", { value: element.id });
       ids.add(element.id);
-      for (const issue of validateElement(type, element, ctx)) issues.push({ ...issue, path: `${path}.${issue.path}` });
+      let found = memo?.byElement.get(element);
+      if (!found) (found = validateElement(type, element, ctx), memo?.byElement.set(element, found));
+      for (const issue of found) issues.push({ ...issue, path: `${path}.${issue.path}` });
     }
   }
 
   // Ids the generators derive (a bucket, a spawn egg, a wall sign) must not collide with another element's ids.
   issues.push(...registryIdIssues(project));
+  // Ids that differ only by "_" or case give one Java class or one file on Windows (Q322).
+  issues.push(...classNameIssues(project));
   // A world_game_rule_* block must name a Minecraft rule or a game_rule element of the project.
   issues.push(...gameRuleIssues(project.elements));
   // text_translate in a server procedure written into a text store the clients read (KUYRUK 204).
   issues.push(...translatedStoreIssues(project.elements, project.variables, registry.byId));
+  // java_code written for one loader (set, or found in its imports) against the engines the project builds (Q305).
+  issues.push(...javaCodeLoaderIssues(project.elements, project.mod.engines));
   // GUI and overlay images drawn at a size that blurs them, GUI images larger than the GUI (Q275).
-  issues.push(...guiImageIssues(project.elements, projectDir));
+  issues.push(...guiImageIssues(project.elements, projectDir, memo?.gui));
+  // Texts in a font the project does not have; they fall back to the default font (Q359).
+  issues.push(...fontIssues(project.elements, projectDir, project.mod.id));
 
   // Sound events (sound_events.json, KUYRUK 132).
   try {
@@ -97,7 +138,7 @@ export function validateProject(project: ModProject, projectDir: string): Valida
   const integrationIds = new Set(loadIntegrations().integrations.map((i) => i.id));
   (mod.integrations ?? []).forEach((integration, i) => check(integrationIds.has(integration.id), `mod.integrations[${i}].id`, `no integration "${integration.id}"`, "unknownIntegration", { value: integration.id }));
   mod.dependencies.forEach((dep, i) => {
-    check(MOD_ID.test(dep.modId), `mod.dependencies[${i}].modId`, "must be a valid mod id", "modId");
+    check(DEPENDENCY_MOD_ID.test(dep.modId), `mod.dependencies[${i}].modId`, "must be a valid mod id", "modId");
     check(DEPENDENCY_VERSION.test(dep.version.trim()), `mod.dependencies[${i}].version`, 'use "*", "1.2.0" or ">=1.2.0"', "dependencyVersion");
   });
 

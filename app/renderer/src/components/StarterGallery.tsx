@@ -7,6 +7,7 @@ import { t, type StringKey } from "../strings.ts";
 import { Icon } from "./Icon.tsx";
 import { Sprite } from "./Sprite.tsx";
 import { FormGroup, FormRow, useDialogFocus } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
 
 /* Template gallery of verified starters (Q252): the cards, the parameters form, the dialog of the welcome screen and the step of the New element popup. */
 
@@ -112,7 +113,7 @@ export function StarterStep({ snapshot, onBack, onCreated }: { snapshot: Project
       const { snapshot: next, first } = await api.addStarter(snapshot.dir, card.id, params);
       onCreated(next, first);
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setError(reason(e));
     } finally {
       setBusy(false);
     }

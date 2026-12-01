@@ -16,8 +16,8 @@ const OUT_MULTI = evidence("design/226");
 mkdirSync(OUT, { recursive: true });
 mkdirSync(OUT_MULTI, { recursive: true });
 const enType = JSON.parse(readFileSync("element-types/block/type.json", "utf8")) as { pages: { id: string; title: string; groups: { fields: { key: string; label: string; fields?: { key: string; label: string }[] }[] }[] }[] };
-const trType = JSON.parse(readFileSync("config/element-types/tr.json", "utf8")).block as { pages: Record<string, string>; fields: Record<string, { label: string }> };
-const seatPage = enType.pages.find((p) => p.id === "seat")!;
+const trType = JSON.parse(readFileSync("config/element-types/tr.json", "utf8")).block as { pages: Record<string, string>; groups: Record<string, string>; fields: Record<string, { label: string }> };
+const seatPage = enType.pages.find((p) => p.id === "extra")!; // Q297: Seat is a group of the Extra settings page
 const boxesPage = enType.pages.find((p) => p.id === "bounding_boxes")!;
 const enLabels = Object.fromEntries([seatPage, boxesPage].flatMap((p) => p.groups).flatMap((g) => g.fields.flatMap((f) => [[f.key, f.label], ...(f.fields ?? []).map((s) => [`${f.key}.${s.key}`, s.label])])));
 const ui = { en: JSON.parse(readFileSync("config/ui-strings/en.json", "utf8")), tr: JSON.parse(readFileSync("config/ui-strings/tr.json", "utf8")) } as Record<string, Record<string, string>>;
@@ -52,13 +52,14 @@ async function openBench(app: App, page: string) {
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "Ruby Bench", { double: true });
   await app.waitFor(`document.querySelector(".edname")?.textContent === "Ruby Bench"`);
-  await app.click(".pagetabs .ltab", page);
+  await app.click(".pageindex .pgi", page);
   await app.sleep(300);
 }
 
 for (const language of ["en", "tr"] as const) {
   const label = (key: string) => (language === "en" ? enLabels[key] : trType.fields[key].label);
-  const page = language === "en" ? seatPage.title : trType.pages.seat;
+  const page = language === "en" ? seatPage.title : trType.pages.extra;
+  const group = (title: string) => (language === "en" ? title : trType.groups[title]);
   const boxes = language === "en" ? boxesPage.title : trType.pages.bounding_boxes;
   const tick = (key: string) => app.eval(`[...document.querySelectorAll(".frow")].find((r) => r.querySelector(":scope > label")?.textContent.replace("*", "").trim() === ${JSON.stringify(label(key))}).querySelector("input[type=checkbox]").click()`);
   const project = exampleProject();
@@ -66,6 +67,8 @@ for (const language of ["en", "tr"] as const) {
   const app = await launchApp({ project, language, width: 1440, height: 900 });
   try {
     await openBench(app, page);
+    // The groups of the Extra settings page start collapsed: open Seat.
+    await app.click(".fgtoggle", group("Seat"));
     // Seatable on: the preview replaces the texture preview.
     await app.eval(`[...document.querySelectorAll(".frow")].find((r) => r.querySelector(":scope > label")?.textContent.replace("*", "").trim() === ${JSON.stringify(label("seatable"))}).querySelector("input[type=checkbox]").click()`);
     await app.waitFor(`document.querySelector(".seatcanvas canvas")`, 15000);
@@ -157,8 +160,10 @@ for (const language of ["en", "tr"] as const) {
     await app.setTheme("dark");
 
     // Reopen: the seats come back.
-    await app.click(".abtn", ui[language]["editor.back"]);
+    await app.click(".ctxbar [data-crumb=section]");
     await openBench(app, page);
+    // Reopened, the Extra settings groups are collapsed again.
+    await app.click(".fgtoggle", group("Seat"));
     await app.waitFor(`document.querySelector(".seatcanvas canvas")`, 15000);
     await app.sleep(500);
     assert(expected(await shown(app)), `${language}: reopened ${JSON.stringify(await shown(app))}`);
@@ -173,11 +178,14 @@ for (const language of ["en", "tr"] as const) {
     await waitSaved(app, project, "a lying seat", (s) => s.length === 2 && s[1].pose === "lie" && s[0].pose !== "lie");
 
     // Multi-block: Spans several blocks, then the box reaching x 32 covers two cells, outlined over the model.
-    await app.click(".pagetabs .ltab", boxes);
-    await app.sleep(300);
+    await app.click(".fgtoggle", group("Spans several blocks"));
     await tick("multiBlock");
-    await app.waitFor(`document.querySelector(".seatcanvas canvas")`, 15000);
+    await app.click(".pageindex .pgi", boxes);
+    await app.sleep(300);
     await app.setField(label("boundingBoxes.Mx"), "32");
+    await app.sleep(500);
+    await app.click(".pageindex .pgi", page);
+    await app.waitFor(`document.querySelector(".seatcanvas canvas")`, 15000);
     await app.sleep(500);
     assert(JSON.stringify(await cells(app)) === "[[0,0,0],[1,0,0]]", `${language}: two cells ${JSON.stringify(await cells(app))}`);
     for (let i = 0; i < 60 && stored(project).multiBlock !== true; i++) await app.sleep(100);
@@ -188,7 +196,7 @@ for (const language of ["en", "tr"] as const) {
       await app.shot(`${OUT_MULTI}/cells-${language}-${theme}.png`);
     }
     // The Seat page shows the cells with the seats.
-    await app.click(".pagetabs .ltab", page);
+    await app.click(".pageindex .pgi", page);
     await app.waitFor(`document.querySelector(".seatcanvas canvas")`, 15000);
     await app.sleep(500);
     assert(JSON.stringify(await cells(app)) === "[[0,0,0],[1,0,0]]" && await lying(app) === 1, `${language}: seat page cells and lying figure`);

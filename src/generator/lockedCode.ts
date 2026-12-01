@@ -19,7 +19,16 @@ export interface LockedElement {
   id: string;
   /** Per engine: the locked files, relative to the engine's out folder. */
   engines: { engine: string; files: string[] }[];
+  /** Shared init/ registry files found in an older lock: ignored on generation (always fresh), listed so the user knows. */
+  ignoredShared?: { engine: string; files: string[] }[];
+  note?: string;
 }
+
+/**
+ * Shared registry files (init/*: block entity types, menus, mobs...) take entries from all elements, so they are never
+ * locked: they can look "owned" by one element only because it is the first to need them (Q375).
+ */
+export const isSharedFile = (path: string) => /(^|\/)init\//.test(path);
 
 export interface LockedFileChange {
   engine: string;
@@ -53,9 +62,11 @@ export function lockedElements(dir: string): LockedElement[] {
     for (const id of readdirSync(join(root, type))) {
       const base = join(root, type, id);
       if (!statSync(base).isDirectory()) continue;
-      const engines = readdirSync(base).filter((e) => statSync(join(base, e)).isDirectory())
+      const all = readdirSync(base).filter((e) => statSync(join(base, e)).isDirectory())
         .map((engine) => ({ engine, files: walk(join(base, engine)).map((f) => relative(join(base, engine), f).replaceAll("\\", "/")).sort() }));
-      out.push({ type, id, engines });
+      const engines = all.map((e) => ({ engine: e.engine, files: e.files.filter((f) => !isSharedFile(f)) }));
+      const ignoredShared = all.map((e) => ({ engine: e.engine, files: e.files.filter(isSharedFile) })).filter((e) => e.files.length);
+      out.push({ type, id, engines, ...(ignoredShared.length ? { ignoredShared, note: "Shared init/ registry files in this lock are ignored and always regenerated; unlock and lock again to drop them from locked-code/." } : {}) });
     }
   }
   return out;
@@ -83,7 +94,7 @@ export function ownedFiles(project: ModProject, dir: string, engine: Engine, typ
   const withIt = generateFresh(project, dir, engine);
   const without: ModProject = { ...project, elements: { ...project.elements, [type]: project.elements[type].filter((e) => e.id !== id) } };
   const withoutIt = generateFresh(without, dir, engine);
-  return new Map([...withIt].filter(([path]) => !withoutIt.has(path)));
+  return new Map([...withIt].filter(([path]) => !withoutIt.has(path) && !isSharedFile(path)));
 }
 
 /** Locks an element: its owned files on every engine are written once into locked-code/. */
@@ -181,7 +192,7 @@ export function applyLockedCode(dir: string, generated: Record<string, { id: str
     if (!generated[locked.type]?.some((e) => e.id === locked.id)) continue;
     const base = join(lockRoot(dir, locked.type, locked.id), engine.id);
     if (!existsSync(base)) continue;
-    cpSync(base, outDir, { recursive: true });
+    cpSync(base, outDir, { recursive: true, filter: (src) => !isSharedFile(`${relative(base, src).replaceAll("\\", "/")}/`) });
     written.push(...(locked.engines.find((e) => e.engine === engine.id)?.files ?? []));
   }
   return written;

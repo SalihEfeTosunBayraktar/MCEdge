@@ -5,14 +5,14 @@
  * shows its timeline with the task it held; the old panel names still open the panel; folders stay open or closed
  * after a restart. Dark, light and Turkish; screenshots go to design/195/.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dateRangeOf } from "../../app/renderer/src/live/agents.ts";
 import { readActivity, type ActivityEntry } from "../../src/live/activity.ts";
 import { createTask } from "../../src/live/tasks.ts";
 import { connect } from "../mcp-test/client.ts";
 import { assert, exampleProject, launchApp, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/195");
@@ -46,7 +46,7 @@ const openPanel = async (app: App) => {
   await app.waitFor(`document.querySelector(".agentsview .agfolder")`, 10000);
 };
 
-const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+const userData = makeTempDir("mcedge-ui-data-");
 let app = await launchApp({ project, userData });
 let failed = false;
 try {
@@ -85,6 +85,13 @@ try {
   assert(month.startsWith("month:") && (await app.eval<boolean>(`document.querySelector('${folder("gemini")} .agrange[data-range="${month}"]').getAttribute("aria-expanded") === "false"`)),
     "an older month starts closed");
   assert((await text(app, `${folder("gemini")} .agrangehead`)).includes(new Date(earlier[2].at).getFullYear().toString()), "a month range names month and year");
+  // The DeepSeek session is 3 days old: "this week" (open) from Thursday on, else a month range (closed). Open it when it is closed,
+  // so the test does not depend on the weekday (it failed on Monday to Wednesday).
+  const deepseekRange = rangeOf(earlier[3]);
+  if (await app.eval<boolean>(`document.querySelector('${folder("deepseek")} .agrange[data-range="${deepseekRange}"]').getAttribute("aria-expanded") === "false"`)) {
+    await app.click(`${folder("deepseek")} .agrange[data-range="${deepseekRange}"] .agrangehead`);
+  }
+  await app.waitFor(`!!document.querySelector('${folder("deepseek")} .agsession')`);
   assert((await text(app, `${folder("deepseek")} .agsession .agname`)) === "deepseek-chat", "the DeepSeek session is named by its model");
 
   const selected = await text(app, ".agsession.on");

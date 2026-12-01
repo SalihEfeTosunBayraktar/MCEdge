@@ -5,17 +5,17 @@
  * adds another starter with its own name word, refuses a taken name, and opens the new element. Real clicks and keys,
  * hidden window. Args: language (en|tr), theme. Screenshots go to design/252/.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { assert, REPO, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const lang = (process.argv[2] ?? "en") as "en" | "tr";
 const theme = (process.argv[3] ?? "dark") as "dark" | "light";
 const s = JSON.parse(readFileSync(join(REPO, "config", "ui-strings", `${lang}.json`), "utf8")) as Record<string, string>;
 const gallery = JSON.parse(readFileSync(join(REPO, "config", "starters", "gallery.json"), "utf8")) as { targets: string[]; starters: { id: string; verified: Record<string, { build: string; server: string }> }[] };
 const listed = gallery.starters.filter((st) => gallery.targets.every((t) => st.verified[t]?.build === "pass" && st.verified[t]?.server === "pass")).map((st) => st.id);
-const parent = mkdtempSync(join(tmpdir(), "mcedge-starters-ui-"));
+const parent = makeTempDir("mcedge-starters-ui-");
 mkdirSync(join(REPO, "design", "252"), { recursive: true });
 const shot = (app: App, name: string) => app.shot(evidence(`design/252/${name}-${lang}-${theme}.png`));
 const files = (dir: string) => readdirSync(dir).sort();
@@ -81,13 +81,13 @@ await run(async (app) => {
   assert(added.length >= 1, `the second starter's elements are written (${added.join(", ")})`);
   assert(files(join(dir, "textures")).some((t) => t.includes("onyx")), "the second starter's textures are copied");
   // The new element opens in a tab, named from the filled name word (no placeholder left in it).
-  await app.waitFor(`!!document.querySelector(".edtab.on")`, 15_000);
-  const tab = await app.eval<string>(`document.querySelector(".edtab.on .etname").textContent`);
+  await app.waitFor(`!!document.querySelector(".ctxbar .here")`, 15_000);
+  const tab = await app.eval<string>(`document.querySelector(".ctxbar .here .etname").textContent`);
   assert(tab.toLowerCase().includes("onyx") && !tab.includes("{{"), `the added element is open with its filled name (${tab})`);
   await shot(app, "added");
 
   // The same starter with the same name again is refused before anything is written.
-  await app.click(".edtab.section");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.click(".abtn", s["action.new"]);
   await app.click('[data-testid="new-from-starter"]');
   await app.waitFor(`!!document.querySelector('.starterstep .starter-card')`);

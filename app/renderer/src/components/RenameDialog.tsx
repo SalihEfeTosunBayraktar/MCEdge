@@ -4,9 +4,8 @@ import { api } from "../api.ts";
 import { elementName, findElement, type ElementRef } from "../model.ts";
 import { t } from "../strings.ts";
 import { Dialog, FormGroup } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
 
-/** Errors from the main process arrive as "Error invoking remote method 'x': Error: message". */
-const plain = (e: Error) => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 /** Rename an element: previews what follows the new id, then renames everything that names it. */
 export function RenameDialog({ snapshot, target, onCancel, onRenamed }: {
@@ -29,7 +28,7 @@ export function RenameDialog({ snapshot, target, onCancel, onRenamed }: {
     const timer = setTimeout(() => {
       api.renameElement(snapshot.dir, target.typeId, target.id, newId, true).then(
         ({ result }) => current && (setPreview(result), setError("")),
-        (e: Error) => current && setError(plain(e)),
+        (e: Error) => current && setError(reason(e)),
       );
     }, 200);
     return () => ((current = false), clearTimeout(timer));
@@ -41,7 +40,7 @@ export function RenameDialog({ snapshot, target, onCancel, onRenamed }: {
       const { snapshot: next } = await api.renameElement(snapshot.dir, target.typeId, target.id, newId);
       if (next) onRenamed(next, { typeId: target.typeId, id: newId });
     } catch (e) {
-      setError(plain(e as Error));
+      setError(reason(e));
       setBusy(false);
     }
   };

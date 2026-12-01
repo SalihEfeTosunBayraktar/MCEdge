@@ -112,7 +112,7 @@ try {
 
   begin("element form: new item with that texture");
   await c.click(".rtab", "Mod elements");
-  await c.click(".view .actions .abtn.primary");
+  await c.click(".ctxlead .abtn.primary");
   await c.click(".ptype", "Item");
   await c.type("Ruby Gem");
   await app.setValue(".popform input", "Ruby Gem");
@@ -128,26 +128,26 @@ try {
   await app.shot(`${OUT}/${phase}-item-form.png`);
 
   begin("element form: right-click procedure that does not exist yet");
-  await c.click(".pagetabs .ltab", "Triggers");
+  await c.click(".pageindex .pgi", "Triggers");
   const hasNew = await app.eval<boolean>(`!!document.querySelector(".procnew")`);
   if (hasNew) task.clicks--; // the Triggers tab is clicked again below
   if (!hasNew) {
     note("no New next to the procedure list: leave the item, create the procedure, come back");
-    await c.click(".abtn", "Back to elements");
-    await c.click(".view .actions .abtn.primary");
+    await c.click(".ctxbar [data-crumb=section]");
+    await c.click(".ctxlead .abtn.primary");
     await c.click(".pfolder", "Logic and code");
     await c.click(".ptype", "Procedure");
     await c.type("ruby_gem_right_clicked");
     await app.setValue(".popform input", "ruby_gem_right_clicked");
     await c.click(".popform button[type=submit]");
     await app.waitFor(`document.querySelector(".blocklyhost")`);
-    await c.click(".abtn", "Back to elements");
+    await c.click(".ctxbar [data-crumb=section]");
     await openTile(app, "ruby gem", "ruby_gem");
-    await c.click(".pagetabs .ltab", "Triggers");
+    await c.click(".pageindex .pgi", "Triggers");
     await c.select("Right-clicked in the air", "ruby_gem_right_clicked", ".formscroll");
     await c.click(".frow .btn.small", "Open");
   } else {
-    await c.click(".pagetabs .ltab", "Triggers");
+    await c.click(".pageindex .pgi", "Triggers");
     await app.eval(`[...document.querySelectorAll(".frow")].find((r) => r.textContent.includes("Right-clicked in the air")).querySelector(".procnew").id = "np"`);
     await c.click("#np");
     note("New beside the field creates, sets and opens the procedure; Back returns to the item");
@@ -207,13 +207,13 @@ try {
   } else {
     await app.key("Escape");
     note("no way from the block: back to the list, search, open (the program's view is lost)");
-    await c.click(".abtn", "Back to elements");
+    await c.click(".ctxbar [data-crumb=section]");
     await openTile(app, callee, callee);
   }
   await app.waitFor(`document.querySelector(".edname")?.textContent && document.querySelector(".edname").textContent !== "tickler"`);
   // Back to the list (after the fixes Back first returns to tickler; not counted).
-  await c.click(".actions .abtn");
-  while (await app.eval<boolean>(`!!document.querySelector(".edname")`)) await app.click(".actions .abtn");
+  await c.click(".ctxbar [data-crumb=section]");
+  while (await app.eval<boolean>(`!!document.querySelector(".edname")`)) await app.click(".ctxbar [data-crumb=section]");
 
   begin("gui: open a GUI");
   const guiId = readdirSync(join(etr, "elements", "guis")).sort()[0].slice(0, -5);

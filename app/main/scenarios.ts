@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { ipcMain, type WebContents } from "electron";
 import { listEngines } from "../../src/engines/registry.ts";
-import { generateTarget } from "../../src/generator/generate.ts";
 import { resolveModDependencies } from "../../src/build/modDependencies.ts";
-import { loadProject } from "../../src/ir/storage.ts";
+import { loadModInfo } from "../../src/ir/storage.ts";
+import { generateInChild } from "./generatorProcess.ts";
 import {
   DEFAULT_TIMEOUT_SECONDS, listScenarioFiles, readScenarioFile, reloadServerData, runProbe, scenarioTemplate, serverPortInUse, textProblems, writeScenarioFile,
   type ProbeHost,
@@ -11,6 +11,7 @@ import {
 import type { Scenario } from "../../src/build/scenario.ts";
 import { runKey, type ScenarioRunOutcome, type ScenarioStatus } from "../shared/api.ts";
 import { runActive, serverRun, startServer, stopRun } from "./tools.ts";
+import { engineBusyText } from "./engineRuns.ts";
 
 const engineOf = (id: string) => {
   const engine = listEngines().find((e) => e.id === id);
@@ -53,6 +54,8 @@ export function registerScenarios(): void {
       engineOf(engineId);
       const key = runKey(engineId, "server");
       if (runActive(key)) return { ok: false, error: "serverRunning" };
+      const busy = engineBusyText(engineId);
+      if (busy) return { ok: false, error: busy };
       if (await serverPortInUse(join(dir, "out", engineId))) return { ok: false, error: "serverForeign" };
       const text = readScenarioFile(dir, name);
       const problems = textProblems(text);
@@ -70,8 +73,8 @@ export function registerScenarios(): void {
       const rcon = serverRun(runKey(engineId, "server"))?.rcon;
       if (!runActive(runKey(engineId, "server")) || !rcon) return { ok: false, message: "noServer" };
       const outDir = join(dir, "out", engineId);
-      await resolveModDependencies(loadProject(dir).mod.dependencies, engine);
-      generateTarget(loadProject(dir), dir, engine, outDir);
+      await resolveModDependencies(loadModInfo(dir).dependencies, engine);
+      await generateInChild(dir, engineId, outDir).done;
       return { ok: true, message: await reloadServerData(outDir, rcon) };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };

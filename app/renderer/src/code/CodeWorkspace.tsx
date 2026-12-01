@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { JavaStatus } from "../../../../src/java/jdtls.ts";
 import type { Side } from "../../../../src/java/sideCheck.ts";
 import type { CodeFile, CodeProjectInfo } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { Icon } from "../components/Icon.tsx";
-import { ActionBar, ActionButton, Dialog, FindBar, FormGroup, FormRow, Separator, TabList } from "../components/ui.tsx";
+import { ActionBar, ActionButton, AlertDialog, Dialog, FindBar, FormGroup, FormRow, Separator, TabList } from "../components/ui.tsx";
+import { onLeave } from "../leaving.ts";
 import { beginSave } from "../saveStatus.ts";
 import { t, type StringKey } from "../strings.ts";
 import { JavaLanguage } from "./javaLanguage.ts";
 import { languageOf, monaco } from "./monaco.ts";
+import { reason } from "../ipcError.ts";
 
 interface OpenFile {
   path: string;
@@ -49,6 +52,8 @@ export function CodeWorkspace({ project, theme, building, running, onBuild, onRu
   const [active, setActive] = useState<string>();
   const [creating, setCreating] = useState<"file" | "folder">();
   const [deleting, setDeleting] = useState(false);
+  /** Files with unsaved edits about to close (a tab, the project, the window): the user saves, discards or stays. */
+  const [asking, setAsking] = useState<{ paths: string[]; answer: (choice: "save" | "discard" | "cancel") => void; error?: string }>();
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor>(undefined);
   const openRef = useRef(open);
@@ -122,6 +127,32 @@ export function CodeWorkspace({ project, theme, building, running, onBuild, onRu
     setOpen(rest);
     if (activeRef.current === path) setActive(rest.at(-1)?.path);
   };
+  /**
+   * Before unsaved edits would go (Q333): resolves true once they are saved or the user chose to drop them, false when
+   * the user stays. A failed save keeps the question open with the error.
+   */
+  const confirmLeave = (paths: string[]) => new Promise<boolean>((resolve) => {
+    const ask = (error?: string) => setAsking({ paths, error, answer: async (choice) => {
+      if (choice !== "save") return (setAsking(undefined), resolve(choice === "discard"));
+      try {
+        for (const path of paths) await save(path, true);
+        setAsking(undefined);
+        resolve(true);
+      } catch (e) {
+        ask(reason(e));
+      }
+    } });
+    ask();
+  });
+  /** Closes a tab; one with unsaved edits asks first. */
+  const requestClose = async (path: string) => {
+    if (!openRef.current.find((f) => f.path === path)?.dirty || (await confirmLeave([path]))) close(path);
+  };
+  // Closing the project or the window asks about every file with unsaved edits.
+  useEffect(() => onLeave(() => {
+    const dirty = openRef.current.filter((f) => f.dirty).map((f) => f.path);
+    return dirty.length ? confirmLeave(dirty) : Promise.resolve(true);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
   /** Replaces a model's text from disk as one undoable edit, keeping the cursor where it was. */
   const load = (model: monaco.editor.ITextModel, text: string) => {
     if (model.getValue() === text) return;
@@ -131,13 +162,16 @@ export function CodeWorkspace({ project, theme, building, running, onBuild, onRu
     model.pushEditOperations(selections ?? [], [{ range: model.getFullModelRange(), text }], () => selections);
     flagged.mcedgeLoading = false;
   };
-  const save = async (path?: string) => {
+  /** Writes a file; a failure is thrown with `rethrow`, otherwise left to the save status. */
+  const save = async (path?: string, rethrow = false) => {
     const file = openRef.current.find((f) => f.path === path);
     if (!file?.model) return;
     const end = beginSave();
     try {
       await api.codeWrite(dir, file.path, file.model.getValue());
       patch(file.path, { dirty: false, diskChanged: false });
+    } catch (e) {
+      if (rethrow) throw e;
     } finally {
       end();
     }
@@ -229,11 +263,11 @@ export function CodeWorkspace({ project, theme, building, running, onBuild, onRu
             {open.map((f) => (
               <div key={f.path} role="tab" aria-selected={f.path === active} className={`ctab ${f.path === active ? "on" : ""} ${f.diskChanged ? "conflict" : ""}`}
                 title={f.diskChanged ? t("code.changedOnDisk") : f.path} onClick={() => switchTo(f.path)}
-                onKeyDown={(e) => (e.key === "Enter" || e.key === " " ? (e.preventDefault(), switchTo(f.path)) : e.key === "Delete" && (e.preventDefault(), close(f.path)))}>
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " " ? (e.preventDefault(), switchTo(f.path)) : e.key === "Delete" && (e.preventDefault(), void requestClose(f.path)))}>
                 <span>{f.path.slice(f.path.lastIndexOf("/") + 1)}</span>
                 {f.dirty && <i className="cdirty" aria-label={t("code.unsaved")} />}
                 {f.reloaded && !f.dirty && <span className="creload">{t("code.reloaded")}</span>}
-                <button type="button" className="cclose" tabIndex={-1} title={t("code.close")} onClick={(e) => (e.stopPropagation(), close(f.path))}><Icon name="close" size={10} /></button>
+                <button type="button" className="cclose" tabIndex={-1} title={t("code.close")} onClick={(e) => (e.stopPropagation(), void requestClose(f.path))}><Icon name="close" size={10} /></button>
               </div>
             ))}
           </TabList>
@@ -267,6 +301,21 @@ export function CodeWorkspace({ project, theme, building, running, onBuild, onRu
         }}>
           <p className="hint">{t("code.deleteConfirm", { path: selected })}</p>
         </Dialog>
+      )}
+      {/* On the body: the workspace is hidden while the Git view is shown, and closing the project from there asks too. */}
+      {asking && createPortal(
+        <AlertDialog title={t("code.closeTitle")} onEscape={() => asking.answer("cancel")}>
+          <p className="hint">{asking.paths.length === 1
+            ? t("code.closeOne", { name: asking.paths[0].slice(asking.paths[0].lastIndexOf("/") + 1) })
+            : t("code.closeMany", { count: asking.paths.length, names: asking.paths.map((p) => p.slice(p.lastIndexOf("/") + 1)).join(", ") })}</p>
+          {asking.error && <p className="error-text">{t("code.saveFailed", { message: asking.error })}</p>}
+          <div className="dlg-buttons">
+            <button type="button" autoFocus className="abtn primary" onClick={() => asking.answer("save")}><Icon name="save" /><span>{t("code.save")}</span></button>
+            <button type="button" className="abtn danger" onClick={() => asking.answer("discard")}><span>{t("code.discard")}</span></button>
+            <button type="button" className="abtn" onClick={() => asking.answer("cancel")}><span>{t("dialog.cancel")}</span></button>
+          </div>
+        </AlertDialog>,
+        document.body,
       )}
     </section>
   );

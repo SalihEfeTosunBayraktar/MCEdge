@@ -23,7 +23,7 @@ through a built-in MCP server.
 
 **Mod elements**
 
-- 37 element types: item, block, tool, armor, recipe, creative tab, loot table, GUI, overlay, procedure, command,
+- 41 element types: item, block, tool, armor, recipe, creative tab, loot table, GUI, overlay, procedure, command,
   living entity, projectile, fluid, plant, enchantment, potion effect, particle, painting, biome, structure,
   dimension, villager profession and trade, game rule, key binding, advancement and more.
 - Forms with help text, live previews and per-field validation; a Problems panel with severities and ignore rules.
@@ -65,7 +65,7 @@ through a built-in MCP server.
 
 **AI agents (MCP)**
 
-- A Model Context Protocol server with 144 tools covers what the app does: elements, procedures, textures, GUI
+- A Model Context Protocol server with 173 tools covers what the app does: elements, procedures, textures, GUI
   layouts, localization, tags, builds, client and server runs, logs, screenshots of the game window, Git.
 - Live co-editing: you and the agent can work on the same project at the same time; open editors merge the
   agent's changes field by field.
@@ -111,9 +111,10 @@ The user guide opens from **Help > User guide...** ([docs/guide/en](docs/guide/e
 
 ## AI agents over MCP
 
-The MCP server works on one project folder and talks over stdio; your AI client starts it. It comes with the
-installed app, so the agent's computer needs no Node.js or source checkout: the client runs `MCEdge.exe` as Node
-(`ELECTRON_RUN_AS_NODE=1`) on the server bundled in the app, and no window opens. **Help > Connect an AI agent**
+The MCP server works on one project folder at a time and talks over stdio; your AI client starts it (for several
+projects see [More than one project](#more-than-one-project)). It comes with the installed app, so the agent's computer
+needs no Node.js or source checkout: the client runs `MCEdge.exe` as Node (`ELECTRON_RUN_AS_NODE=1`) on the server
+bundled in the app, and no window opens. **Help > Connect an AI agent**
 (also *Connect an agent* in the Agents panel) shows the exact command for your installation and the open project, with
 ready-to-copy setup for Claude Code, Codex, Gemini CLI, Cursor and other clients.
 
@@ -148,6 +149,26 @@ with Node.js:
 node <MCEdge checkout>/src/cli.ts mcp <project folder>
 claude mcp add mcedge -- node C:/src/MCEdge/src/cli.ts mcp C:/mods/my-mod
 ```
+
+### More than one project
+
+Without more options the server stays on the project it was started with. `--allow-projects <folder>` after the project
+folder lets the agent move to another project with the `open_project` tool. The folder is a project, or a folder with
+projects in it, and the option can be given more than once:
+
+```
+claude mcp add --transport stdio --env ELECTRON_RUN_AS_NODE=1 mcedge -- "C:\Users\you\AppData\Local\Programs\MCEdge\MCEdge.exe" "C:\Users\you\AppData\Local\Programs\MCEdge\resources\app.asar\out\cli\index.js" mcp "C:\mods\my-mod" --allow-projects "C:\mods"
+```
+
+In a JSON config the two parts are two more entries of `args`: `"--allow-projects", "C:\\mods"`. Then ask the agent to
+work on the other project, for example "open C:\mods\second-mod". From then on every tool works on that project.
+
+- A project the agent makes with `create_project` in an allowed folder can be opened the same way.
+- A folder that is not allowed is refused.
+- The switch waits for you: it is refused while a game, a build or another call of the open project runs.
+- Builds and game runs ask for your permission again in the new project, which has to be open in MCEdge.
+
+### Watching the agent
 
 Keep the project open in MCEdge to watch the agent work in the Agents panel. Every tool is listed in
 [docs/MCP.md](docs/MCP.md). A plain Gradle mod folder works too, with the file, build, run and Git tools.

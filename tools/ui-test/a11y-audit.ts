@@ -15,9 +15,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { PAGE_SCRIPT } from "./a11y-page.ts";
-import { launchApp, REPO, type App, evidence } from "./cdp.ts";
+import { launchApp, REPO, type App, evidence, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 import { copyProject } from "./cdp.ts";
+import { openCollapsedGroups } from "./pages.ts";
 
 const tag = process.argv[2] === "before" ? "before" : "after";
 /** `report` writes docs/A11Y-AUDIT.md from the two saved runs without opening the app. */
@@ -261,6 +262,8 @@ async function projectAudit() {
     await attempt("texture editor", async () => {
       await home(app);
       await app.eval(`document.querySelector(".rail .rtab[data-section=resources]").click()`);
+      await app.waitFor(`document.querySelector(".gfold")`, 30000);
+      await expandFolders(app);
       await app.waitFor(`document.querySelector(".texcell")`);
       await app.click(".texcell", "ruby.png", { double: true });
       await app.waitFor(`document.querySelector(".paintcanvas")`);
@@ -279,12 +282,14 @@ async function projectAudit() {
         continue;
       }
       await app.sleep(400);
-      const pages = await app.eval<number>(`document.querySelectorAll(".content .pagetabs .ltab").length`);
+      const pages = await app.eval<number>(`document.querySelectorAll(".content .pageindex .pgi").length`);
+      await openCollapsedGroups(app);
       await audit(app, `editor: ${name}`, ".content");
       // Editors with pages: audit the others too (the first is the one just done).
       for (let p = 1; p < Math.min(pages, 4); p++) {
-        await app.eval(`document.querySelectorAll(".content .pagetabs .ltab")[${p}].click()`);
+        await app.eval(`document.querySelectorAll(".content .pageindex .pgi")[${p}].click()`);
         await app.sleep(300);
+        await openCollapsedGroups(app);
         await audit(app, `editor: ${name}, page ${p + 1}`, ".content");
       }
     }

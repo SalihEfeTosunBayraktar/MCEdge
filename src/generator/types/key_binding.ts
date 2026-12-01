@@ -86,11 +86,13 @@ function source(env: GenEnv, keys: ElementContext[]): { path: string; code: stri
     const pressed = procedureCall(env, "key_binding", key as unknown as Element, "onKeyPressed", deps);
     const released = procedureCall(env, "key_binding", key as unknown as Element, "onKeyReleased", deps);
     const c = key.constant;
+    const down = derivedConstant(String(c), "Down");
+    const pressedAt = derivedConstant(String(c), "Pressed");
     return `        boolean ${String(c).toLowerCase()} = ${c}.isDown();
-        if (${String(c).toLowerCase()} != ${c}_DOWN) {
-            ${c}_DOWN = ${String(c).toLowerCase()};
+        if (${String(c).toLowerCase()} != ${down}) {
+            ${down} = ${String(c).toLowerCase()};
             if (${String(c).toLowerCase()}) {
-                ${c}_PRESSED = System.currentTimeMillis();${pressed ? `\n                ${pressed};` : ""}
+                ${pressedAt} = System.currentTimeMillis();${pressed ? `\n                ${pressed};` : ""}
             }${released ? ` else {\n                ${released};\n            }` : ""}
         }`;
   });

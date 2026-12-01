@@ -5,15 +5,15 @@
 // is in en_us, and <Mod>Sounds registers the events.
 // usage: node tools/codegen-test/sound-events-check.ts
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const T = import.meta.dirname;
-const dir = join(mkdtempSync(join(tmpdir(), "mcedge-sounds-")), "sounds_test");
+const dir = join(makeTempDir("mcedge-sounds-"), "sounds_test");
 mkdirSync(join(dir, "sounds"), { recursive: true });
 mkdirSync(join(dir, "localization"), { recursive: true });
 writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "soundtest", name: "Sound Test", version: "0.1.0", package: "dev.mcedge.soundtest", authors: [], description: "", license: "MIT", website: "", credits: "", logo: "", dependencies: [] } }, null, 2));

@@ -1,14 +1,18 @@
-import type { Element } from "../elements/model.ts";
+import { typeFields, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { compileProcedure, defaultValue, type CompiledProcedure, type CompileIssue, type CompileScope, type ProcEnv, type Segment } from "../procedures/compile.ts";
 import { ImportSet } from "../procedures/javaNames.ts";
 import { DEPENDENCIES, type Dependency } from "../procedures/model.ts";
 import { compileScope, globalVars, type FieldUse } from "../procedures/project.ts";
 import { BLOCK_PLACE_LISTENERS, HOE_USE_LISTENERS } from "../procedures/triggers.ts";
+import { FABRIC_HOOKS, hookMixins, hookSource, usedHooks } from "../procedures/fabricHooks.ts";
 import { blockDataHolderSource, blockPlaceEventsSource, blockPlaceMixin, helperSources, hoeUseEventsSource, hoeUseMixin, networkSources, procedureSources, registrationSource, SYNC_SEGMENT, variablesSource, type JavaSource } from "../procedures/runtime.ts";
-import { elementTriggers, GLOBAL_TRIGGERS_BY_ID, triggerCode, type ElementTriggerCtx } from "../procedures/triggers.ts";
+import { elementTriggers, GLOBAL_TRIGGERS_BY_ID, triggerCode, type ElementTrigger, type ElementTriggerCtx } from "../procedures/triggers.ts";
 import { commonTag } from "./commonTags.ts";
 import { bubbleClientInit, bubbleRenderMixin, bubbleRenderSource, bubbleSegment, bubblesSource, bubbleTick, usesBubbles } from "./bubbles.ts";
+import { hologramClientInit, hologramRenderSource, hologramSegment, hologramsSource, hologramTick, usesHolograms } from "./holograms.ts";
+import { hologramSignRendererSource, hologramSignScreenSource, hologramSignsSource, signClientInit, signSegments, usesHologramSigns } from "./hologramSigns.ts";
+import { toastClientInit, toastRenderSource, toastSegment, toastsSource, usesToasts } from "./toasts.ts";
 import { guiSessionsClass, guiSessionsSource, sessionGuis, usesSessions } from "./guiSessions.ts";
 import { transitionsSource } from "./transitions.ts";
 import { radialClientInit, radialSegments, radialServerHooks, radialSources, radialUsed } from "./radial.ts";
@@ -70,8 +74,9 @@ function createBuild(env: GenEnv): ProcedureBuild {
     usesQueue ||= result.usesQueue;
     for (const issue of summarize(result.issues)) warnings.push(`procedure/${unit.id}: ${issue}`);
   }
-  // Global triggers.
+  // Global triggers; client ones (Q300) are registered by the client initialisation.
   const triggers: string[] = [];
+  const clientTriggers: string[] = [];
   for (const element of env.generated.procedure ?? []) {
     const id = String(element.globalTrigger ?? "no_ext_trigger");
     const unit = scope.procedures.get(element.id)!;
@@ -91,13 +96,23 @@ function createBuild(env: GenEnv): ProcedureBuild {
         return `boolean mcedgeCancel = ${h}.beginEvent();\ntry {\n${args};\n} finally {\nmcedgeCancel = ${h}.endEvent(mcedgeCancel);\n}${cancel ? `\nif (mcedgeCancel) {\n${cancel}\n}` : ""}`;
       },
     });
-    if (text) triggers.push(text);
+    if (text) (trigger.side === "client" ? clientTriggers : triggers).push(text);
   }
   // Defaults of missing dependencies reference simple names; qualify the few that can appear.
   const qualified = triggers.map((t) => qualifyDefaults(t, penv));
+  // Client registrations sit in the mod's client class (another package, one method): a hook's events class is named in full
+  // and each registration gets its own block, so the cancel flag of one does not clash with the next.
+  const qualifiedClient = clientTriggers.map((t) => `{
+${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.procedures.$1.LISTENERS`)}
+}`);
+  // MCEdge's own Fabric events the triggers listen to (Q300).
+  const elementHooks = penv.loader === "fabric" ? elementFabricHooks(env) : new Set<string>();
+  const hooks = penv.loader === "fabric" ? FABRIC_HOOKS.filter((h) => usedHooks([...qualified, ...qualifiedClient]).includes(h) || elementHooks.has(h.id)) : [];
   const vars = env.project.variables.map((v) => ({ ...globalVars(project).get(v.name)!, initial: v.initial, scope: v.scope }));
-  // The runtime is written for procedures, and for radial menus even in a mod without any.
-  const hasProcedures = compiled.size > 0 || (env.generated.radial_menu?.length ?? 0) > 0;
+  // The runtime is written for procedures, and for radial menus and hologram signs even in a mod without any.
+  const signs = usesHologramSigns(env);
+  const hasProcedures = compiled.size > 0 || (env.generated.radial_menu?.length ?? 0) > 0 || signs;
+  if (signs) segments.push(...signSegments(penv));
   const listensToPlace = qualified.some((t) => t.includes(BLOCK_PLACE_LISTENERS));
   const listensToHoe = qualified.some((t) => t.includes(HOE_USE_LISTENERS));
   const syncsVars = vars.length > 0;
@@ -120,6 +135,15 @@ function createBuild(env: GenEnv): ProcedureBuild {
     segments.push(bubbleSegment(penv));
     qualified.push(bubbleTick(penv));
   }
+  // Holograms (Q288): placed by procedures, kept on the server and sent to each dimension's clients.
+  const holograms = usesHolograms(penv, procedureCode);
+  if (holograms) {
+    segments.push(hologramSegment(penv));
+    qualified.push(hologramTick(penv));
+  }
+  // Toasts (Q289): sent to players by procedures, drawn on each client's HUD.
+  const toasts = usesToasts(penv, procedureCode);
+  if (toasts) segments.push(toastSegment(penv));
   if (syncsVars) segments.push({ name: SYNC_SEGMENT, path: "variables_sync", direction: "toClient", fields: [{ name: "scope", type: "number" }, { name: "data", type: "tag" }], method: "receive", owner: `${penv.pkg}.procedures.${penv.modClass}Variables` });
   const sources: JavaSource[] = [];
   const init: string[] = [];
@@ -132,20 +156,45 @@ function createBuild(env: GenEnv): ProcedureBuild {
     if (syncsGuiText) sources.push(guiTextSource(penv));
     // Session blocks without a session GUI still need the store (the GUI module writes it otherwise).
     if (!sessionGuis(env).length && usesSessions(env, [...compiled.values()].map((c) => `${c.source}${c.clientSource ?? ""}`))) sources.push(guiSessionsSource(env));
-    if (bubbles) sources.push(transitionsSource(penv), bubblesSource(penv), bubbleRenderSource(penv));
+    if (bubbles || holograms || toasts) sources.push(transitionsSource(penv));
+    if (bubbles) sources.push(bubblesSource(penv), bubbleRenderSource(penv));
+    if (holograms) sources.push(hologramsSource(penv), hologramRenderSource(penv));
+    if (toasts) sources.push(toastsSource(penv), toastRenderSource(penv));
+    if (signs) sources.push(hologramSignsSource(penv), hologramSignScreenSource(penv), hologramSignRendererSource(penv));
     if (radial) sources.push(...radialSources(env, penv, (id, deps, returns) => callIn({ env: penv, compiled, scope, warnings }, id, deps, "radial_menu", returns)));
     sources.push(registrationSource(penv, qualified, usesQueue, vars.some((v) => v.player), syncsVars, [...helpers].some((name) => /^(set)?[eE]ntitySaved/.test(name))));
     if (listensToPlace) sources.push(blockPlaceEventsSource(penv.pkg));
     if (listensToHoe) sources.push(hoeUseEventsSource(penv.pkg));
+    for (const hook of hooks) sources.push(hookSource(penv.pkg, hook, penv.gen));
     sources.push(variablesSource(penv, vars));
     const registration = `${penv.pkg}.procedures.${penv.modClass}Procedures.init(${penv.loader === "fabric" ? "" : "modBus"});`;
     init.push(registration);
     clientInit.push(`${penv.pkg}.procedures.client.${penv.modClass}NetworkClient.register(${penv.loader === "neoforge" ? "modBus" : ""});`);
+    clientInit.push(...qualifiedClient);
     if (bubbles) clientInit.push(...bubbleClientInit(penv));
+    if (holograms) clientInit.push(...hologramClientInit(penv));
+    if (toasts) clientInit.push(...toastClientInit(penv));
+    if (signs) clientInit.push(...signClientInit(env, penv));
     if (radial) clientInit.push(...radialClientInit(penv));
   }
   return { env: penv, compiled, sources, init, clientInit, warnings, uses, scope, bubbles: bubbles && hasProcedures, mixins: [...(listensToPlace ? [blockPlaceMixin(penv.pkg, env.modId)] : []), ...(listensToHoe ? [hoeUseMixin(penv.pkg, env.modId)] : []),
-    ...(bubbles && hasProcedures && penv.loader === "fabric" ? [bubbleRenderMixin(penv)] : [])] };
+    ...(bubbles && hasProcedures && penv.loader === "fabric" ? [bubbleRenderMixin(penv)] : []),
+    ...(hasProcedures ? hooks.flatMap((hook) => hookMixins(penv.pkg, env.modId, hook, penv.gen)) : [])] };
+}
+
+/** MCEdge's Fabric events that element fields listen to (their trigger's fabricHook), for the fields an element sets. */
+function elementFabricHooks(env: GenEnv): Set<string> {
+  const byTrigger = new Map(elementTriggers("x").filter((t) => t.fabricHook).map((t) => [t.id, t.fabricHook!]));
+  const ids = new Set<string>();
+  for (const [typeId, elements] of Object.entries(env.generated)) {
+    const type = typeRegistry().byId.get(typeId);
+    if (!type) continue;
+    for (const field of typeFields(type)) {
+      const hook = field.type === "procedure" ? byTrigger.get(field.trigger ?? "") : undefined;
+      if (hook && elements.some((e) => typeof e[field.key] === "string" && e[field.key] !== "")) ids.add(hook);
+    }
+  }
+  return ids;
 }
 
 /** Packet carrying a server-computed GUI label text: menu container id, widget index, text. */
@@ -291,6 +340,7 @@ export function procedureMembers(env: GenEnv, typeId: string, element: Element, 
   if (!type) return { members, handled };
   const byId = new Map(elementTriggers(build.env.pkg).map((t) => [t.id, t]));
   const fields = type.pages.flatMap((p) => p.groups.flatMap((g) => g.fields)).filter((f) => f.type === "procedure");
+  const active: { key: string; trigger: ElementTrigger; ctx: ElementTriggerCtx; code: (t: ElementTriggerCtx) => string }[] = [];
   for (const field of fields) {
     const procedureId = element[field.key];
     if (typeof procedureId !== "string" || !procedureId) continue;
@@ -317,8 +367,25 @@ export function procedureMembers(env: GenEnv, typeId: string, element: Element, 
       returns: wanted && unit.returnType === wanted ? wanted : undefined,
       extra: extras[field.key],
     };
-    members.push(code(ctx));
-    handled.add(field.key);
+    active.push({ key: field.key, trigger: trigger!, ctx, code });
+  }
+  // Triggers sharing one method (Q301): one writes the override (a trigger without a statement form if any), the others
+  // run their statement inside it.
+  const statementOf = (entry: (typeof active)[number]) => entry.trigger.statement && triggerCode(entry.trigger.statement, build.env.gen, build.env.loader);
+  for (const entry of active) {
+    const group = entry.trigger.shares;
+    if (!group) continue;
+    const sharing = active.filter((e) => e.trigger.shares === group);
+    const host = sharing.find((e) => !statementOf(e)) ?? sharing[0];
+    const statement = statementOf(entry);
+    if (entry === host || !statement) continue;
+    host.ctx.extra = [host.ctx.extra, entry.ctx.extra, statement(entry.ctx)].filter(Boolean).join("\n");
+    handled.add(entry.key);
+  }
+  for (const entry of active) {
+    if (handled.has(entry.key)) continue;
+    members.push(entry.code(entry.ctx));
+    handled.add(entry.key);
   }
   return { members, handled };
 }

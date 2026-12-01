@@ -60,7 +60,11 @@ const sharp = (drawn: { w: number; h: number }, frame: { w: number; h: number })
   return sx === sy && Number.isInteger(sx) && sx >= 1;
 };
 
-export function guiImageIssues(elements: Record<string, Element[]>, projectDir: string): FieldIssue[] {
+/**
+ * `memo` keeps what one element found, per element object (Q303): the caller drops it when the project's files may have changed
+ * under elements it kept (a texture written), so only elements that were read again are looked at again.
+ */
+export function guiImageIssues(elements: Record<string, Element[]>, projectDir: string, memo?: WeakMap<object, FieldIssue[]>): FieldIssue[] {
   const issues: FieldIssue[] = [];
   // Many widgets draw the same few textures: each file is looked at once per validation.
   const frames = new Map<string, ReturnType<typeof frameOf>>();
@@ -71,6 +75,12 @@ export function guiImageIssues(elements: Record<string, Element[]>, projectDir: 
   };
   for (const typeId of ["gui", "overlay"]) {
     for (const element of elements[typeId] ?? []) {
+      const known = memo?.get(element);
+      if (known) {
+        issues.push(...known);
+        continue;
+      }
+      const first = issues.length;
       const widgets = Array.isArray(element.components) ? (element.components as Widget[]) : [];
       widgets.forEach((w, i) => {
         if (!w || typeof w !== "object") return;
@@ -83,6 +93,11 @@ export function guiImageIssues(elements: Record<string, Element[]>, projectDir: 
           for (const s of w.states as Widget[]) if (s && str(s.image)) textures.push({ path: str(s.image), square: s.frame !== undefined && s.frame !== null && s.frame !== "", stacked: false });
         }
         for (const t of textures) {
+          // Q331: a missing image would fail the build (copying it throws ENOENT); say so before.
+          if (!existsSync(join(projectDir, t.path))) {
+            issues.push(checkIssue(path, "fileNotFound", { path: t.path }));
+            continue;
+          }
           const frame = cachedFrame(t.path, t.square, t.stacked);
           if (!frame) continue;
           // An image without a size is drawn at its frame size; buttons and state images default to 16 x 16.
@@ -97,6 +112,7 @@ export function guiImageIssues(elements: Record<string, Element[]>, projectDir: 
           }
         }
       });
+      memo?.set(element, issues.slice(first));
     }
   }
   return issues;

@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { showInApp } from "../../src/live/show.ts";
-import { assert, copyProject, run, type App, evidence } from "./cdp.ts";
+import { assert, copyProject, run, type App, evidence, openDetails } from "./cdp.ts";
 
 const OUT = evidence("design/171");
 const project = copyProject("C:/MyProjects/AI-Assisted/ETREconomy-MCEdge", "etr");
@@ -96,6 +96,7 @@ for (const language of ["en", "tr"]) {
     await app.click(".rtab", "Resources");
     await app.click(".ltab", "Models");
     await app.click("tr", "industrialovenon");
+    await openDetails(app);
     await app.waitFor(`[...document.querySelectorAll(".actions .abtn")].some((b) => b.textContent.includes("Edit in Blockbench") && !b.disabled)`);
     await app.click(".actions .abtn", "Edit in Blockbench");
     await app.waitFor(`document.querySelector(".bbnote.hint")`);

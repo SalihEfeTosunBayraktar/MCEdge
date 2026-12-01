@@ -4,6 +4,7 @@ import type { IntegrationInfo } from "../../src/elements/integrations.ts";
 import type { Coverage } from "../../src/engines/coverage.ts";
 import type { DependencyResolution } from "../../src/build/modDependencies.ts";
 import type { PickerKind, VanillaCatalog } from "../../src/resources/vanillaAssets.ts";
+import type { UvMap } from "../../src/textures/uvFaces.ts";
 import type { LockedFileChange } from "../../src/generator/lockedCode.ts";
 import type { NewProject } from "../../src/ir/createProject.ts";
 import type { ModInfo, ModProject, Variable } from "../../src/ir/types.ts";
@@ -34,6 +35,8 @@ export interface TypeCatalog {
 
 export interface ProjectSnapshot {
   dir: string;
+  /** Counts the snapshots the main process made of this project; a save's patches say which revision they start from (Q286). */
+  rev: number;
   project: ModProject;
   /** Problems with their severity, without the ignored ones (problems.json, KUYRUK 196). */
   issues: ValidationIssue[];
@@ -44,6 +47,9 @@ export interface ProjectSnapshot {
   sounds: string[];
   models: string[];
   structures: string[];
+  /** Imported fonts (fonts/*.ttf|otf|png) and their settings by font name (fonts.json, Q359). */
+  fonts: string[];
+  fontSettings: Record<string, import("../../src/resources/fontTypes.ts").FontSettings>;
   /** Sound events: one per sound file, or as sound_events.json lists them (KUYRUK 132). */
   soundEvents: SoundEvent[];
   /** Model animations in models/ (Blockbench Java animation exports, .bbmodel animations). */
@@ -68,6 +74,9 @@ export interface EngineInfo {
 }
 
 /** Build-event key of a Gradle run that is not a build: the game client, a server, or a console command. */
+/** Message of the `element:save` refusal when the file is really gone; any other failure carries its own reason. */
+export const DELETED_ON_DISK = "element deleted on disk";
+
 export const runKey = (engineId: string, kind: "client" | "server" | "gradle") => `${engineId} ${kind}`;
 /**
  * Build-event key of a client run of an engine: "<engine> client" for Dev, "<engine> client <player>" for the other
@@ -136,6 +145,7 @@ export interface LiveState {
   show?: ShowRequest;
 }
 import type { GitBranch, GitLogCommit, GitStatus } from "../../src/vcs/git.ts";
+import type { McreatorImport } from "../../src/import/mcreator.ts";
 import type { ResourceKind } from "../../src/resources/files.ts";
 
 export interface ResourceImport {
@@ -199,6 +209,11 @@ export interface McpCommand {
 }
 
 /** App preferences of this computer (userData), applied live. */
+/** Settings > Add-ons (Q291): a list change (installed, removed, started, stopped, health) or download progress. */
+export type AddonEvent = { type: "changed" } | { type: "progress"; id: string; received: number; total: number };
+/** Outcome of an add-on action; `cancelled` when the user cancelled a download. */
+export type AddonResult<T = void> = { ok: true; value?: T } | { ok: false; error?: string; cancelled?: boolean };
+
 export interface Preferences {
   /** UI language code with a file in config/ui-strings/ ("en", "tr"). */
   language: string;
@@ -334,12 +349,16 @@ export interface StarterCard {
 /** API the preload script exposes to the renderer as window.mcedge. */
 export interface McedgeApi {
   /** Folder picker; an MCEdge project or a Gradle mod (code mode), null for anything else or cancel. */
-  openProjectDialog(): Promise<Opened | null>;
+  /** undefined: the dialog was cancelled; null: the chosen folder is not a project. */
+  openProjectDialog(): Promise<Opened | null | undefined>;
   /** Folder File > New project suggests for new projects (Documents/MCEdge). */
   newProjectFolder(): Promise<string>;
   /** File > Import project from ZIP (KUYRUK 135): extracts a workspace zip into a new folder under `parent` and opens it. */
   importProjectZip(zip: string, parent: string): Promise<Opened>;
   pickZip(): Promise<string | null>;
+  /** File > Import MCreator workspace (Q313): a new project of its items, blocks and recipes, and what was left out. */
+  importMcreator(file: string, parent: string, language: string): Promise<McreatorImport>;
+  pickMcreator(): Promise<string | null>;
   /** Makes a new project (KUYRUK 126) and opens it; fails with the reason (bad id, folder not empty...). */
   createProject(options: NewProject): Promise<Opened>;
   /** The template gallery (Q252): starters that built and passed the server smoke test on every target. */
@@ -350,8 +369,11 @@ export interface McedgeApi {
   openProject(dir: string): Promise<Opened>;
   /** File > Open project folder: shows the folder in the OS file manager; refuses any folder but the open project's. */
   openProjectFolder(dir: string): Promise<void>;
+  /** Build & run > Open client folder / Open worlds folder: the engine's test client run folder, or its saves, in the OS file manager (created when missing). */
+  openRunFolder(dir: string, engineId: string, what: "run" | "saves"): Promise<void>;
   /** Re-reads the project after outside changes. */
-  reloadProject(dir: string): Promise<ProjectSnapshot>;
+  /** The project as it is on disk now; `paths` (project-relative) are the files known to have changed, so only those are read again (Q303). */
+  reloadProject(dir: string, paths?: string[]): Promise<ProjectSnapshot>;
   onFsChange(listener: (change: FsChange) => void): () => void;
   codeTree(dir: string): Promise<CodeFile[]>;
   codeRead(dir: string, path: string): Promise<{ text: string; binary: boolean; size: number }>;
@@ -403,6 +425,10 @@ export interface McedgeApi {
   gitPush(dir: string): Promise<{ output: string; status: GitStatus }>;
   /** Recent agent activity and presence. */
   liveState(dir: string): Promise<LiveState>;
+  /** The engine last selected and run in this project (Q366), undefined when none was saved yet. */
+  getEngine(dir: string): Promise<string | undefined>;
+  /** Remembers the selected engine of the project; `ran` also stamps a run. */
+  setEngine(dir: string, engineId: string, ran?: boolean): Promise<void>;
   /** Tells an agent (collaborators tool) what the user has open. */
   livePresence(dir: string, open: string, shown?: { id: string; error?: string }): Promise<void>;
   /** Agent runs (build, run_client, ...) waiting for the user's answer (Q255). */
@@ -448,27 +474,34 @@ export interface McedgeApi {
   /** Procedures and GUIs nothing uses; nothing is deleted. */
   unusedElements(dir: string): Promise<UnusedReport>;
   readTexture(dir: string, path: string): Promise<string>;
+  /** Q348: UV maps of the models (entity, block, item) that draw a texture; the first is the one shown. */
+  textureUvMaps(dir: string, path: string): Promise<UvMap[]>;
   /** Vanilla ids, game names and tags for the item/block/entity picker, from a client jar Gradle downloaded (KUYRUK 127). */
   vanillaCatalog(kind: PickerKind, minecraft?: string, language?: string): Promise<VanillaCatalog>;
   /** PNG data URLs of vanilla ids; null where there is no picture (or no client jar yet). */
   vanillaIcons(kind: PickerKind, ids: string[], minecraft?: string): Promise<Record<string, string | null>>;
-  saveModInfo(dir: string, mod: ModInfo): Promise<ProjectSnapshot>;
+  /** The game's enchanting table font image (minecraft:alt, Q359) as a PNG data URL; null without a client jar. */
+  vanillaAltFont(minecraft?: string): Promise<string | null>;
+  /** `base`: the copy the edit started from; what changed on disk since is merged in (Q332), as for the saves below. */
+  saveModInfo(dir: string, mod: ModInfo, base?: ModInfo): Promise<ProjectSnapshot>;
   /** Changes the mod id and/or package and rewrites what names them (src/ir/modIdentity.ts); `dryRun` only reports. */
   changeModIdentity(dir: string, change: IdentityChange, dryRun?: boolean): Promise<{ result: IdentityResult; snapshot?: ProjectSnapshot }>;
   /** Replaces the element tags (tags.json). */
-  saveTags(dir: string, tags: ElementTag[]): Promise<ProjectSnapshot>;
-  saveVariables(dir: string, variables: Variable[]): Promise<ProjectSnapshot>;
+  saveTags(dir: string, tags: ElementTag[], base?: ElementTag[]): Promise<ProjectSnapshot>;
+  saveVariables(dir: string, variables: Variable[], base?: Variable[]): Promise<ProjectSnapshot>;
   /** Ignores or stops ignoring a problem or check, or sets a check's severity, in problems.json (KUYRUK 196). */
   updateProblems(dir: string, action: ProblemAction): Promise<ProjectSnapshot>;
   saveFolders(dir: string, folders: ProjectFolders): Promise<ProjectSnapshot>;
   /** Writes texture-folders.json, the folders of Resources > Textures (KUYRUK 177). */
   saveTextureFolders(dir: string, folders: ProjectFolders): Promise<ProjectSnapshot>;
   /** Writes the language files; `removed` codes (removed or renamed languages) lose their file. */
-  saveLocalization(dir: string, localization: Localization, removed?: string[]): Promise<ProjectSnapshot>;
+  saveLocalization(dir: string, localization: Localization, removed?: string[], base?: Localization): Promise<ProjectSnapshot>;
   /** Copies user-picked PNGs into textures/<folder>/ and returns the new snapshot. */
   importTextures(dir: string, folder: string): Promise<ProjectSnapshot>;
   /** Writes a PNG (base64) to a project path under textures/, creating folders; used by the texture editor. */
   writeTexture(dir: string, path: string, base64: string): Promise<ProjectSnapshot>;
+  /** Writes a texture without answering with the project: for a batch that reloads once at its end. */
+  writeTextureFile(dir: string, path: string, base64: string): Promise<void>;
   /** Deletes a project texture; refused while an element or the logo still uses it. */
   deleteTexture(dir: string, path: string): Promise<ProjectSnapshot>;
   /** Unsaved texture editor work, kept in the user data folder: one opaque text per texture path. */
@@ -569,6 +602,10 @@ export interface McedgeApi {
   createPack(dir: string, options: PackOptions): Promise<ProjectSnapshot>;
   /** A project sound as a data URL for playback. */
   readSound(dir: string, path: string): Promise<string>;
+  /** A project resource file's bytes (a structure template for the 3D preview, Q318). */
+  readResourceBytes(dir: string, path: string): Promise<Uint8Array>;
+  /** Writes a font's settings (size, oversample, shift, skip; bitmap height and ascent) into fonts.json (Q359). */
+  saveFontSettings(dir: string, name: string, settings: Partial<import("../../src/resources/fontTypes.ts").FontSettings>): Promise<ProjectSnapshot>;
   /** Gradle console command, project reload, debug client or server of an engine; output arrives as build events. */
   runGradle(dir: string, engineId: string, mode: GradleMode, args?: string[]): Promise<void>;
   /** Stops a run started by runGradle, by its build-event key. */
@@ -599,6 +636,27 @@ export interface McedgeApi {
   onUpdateState(listener: (state: UpdateState) => void): () => void;
   /** Restart now: quits, installs the downloaded update and starts the new version (stops running games). */
   installUpdate(): Promise<void>;
+  /** Settings > Add-ons (Q291): the catalogue, installed add-ons, running processes and the slots they provide now. */
+  addons(): Promise<import("../../src/addons/manager.ts").AddonsState>;
+  /** Free space of the drive holding a folder, in MB. */
+  addonFreeSpace(folder: string): Promise<number>;
+  /** Downloads (resuming a cancelled download) into <parent>/<id>, checks SHA-256 and health; progress arrives as add-on events. */
+  installAddon(id: string, parent: string): Promise<AddonResult>;
+  updateAddon(id: string): Promise<AddonResult>;
+  cancelAddon(id: string): Promise<void>;
+  /** Stops the add-on and deletes its folder; its slots disappear. */
+  uninstallAddon(id: string): Promise<AddonResult>;
+  /** Starts the add-on if needed and asks for health; a pass shows its slots again. */
+  checkAddon(id: string): Promise<AddonResult<import("../../src/addons/protocol.ts").HealthResult>>;
+  /** Calls a core slot on the add-on providing it (started on first use). */
+  callAddonSlot<S extends import("../../src/addons/slots.ts").SlotId>(slot: S, params: import("../../src/addons/slots.ts").SlotCalls[S]["params"]): Promise<AddonResult<import("../../src/addons/slots.ts").SlotCalls[S]["result"]>>;
+  onAddonEvent(listener: (event: AddonEvent) => void): () => void;
   /** Recolors the window-controls overlay drawn over the menu bar. */
   setTitleBarTheme(theme: "dark" | "light"): Promise<void>;
+  /**
+   * The window is closing (Q333): the listener writes what is waiting and asks about unsaved code files, then answers
+   * with answerClose (true closes it, false keeps it open). Without an answer the window closes after a short wait.
+   */
+  onCloseRequest(listener: () => void): () => void;
+  answerClose(close: boolean): void;
 }

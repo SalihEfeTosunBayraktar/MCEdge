@@ -1,4 +1,4 @@
-import type { BlockDef, CodeArgs } from "../blockTypes.ts";
+import type { BlockDef, CodeArgs, FieldDef } from "../blockTypes.ts";
 import { at, body, check, dir, dropdown, ent, idField, list, logic, num, pos, qid, qtag, source, stack, state, stmt, textField, txt, value, W, world, xyz } from "./dsl.ts";
 
 /* Minecraft blocks: world, blocks, entities, players, items, effects, damage, projectiles, particles, sounds,
@@ -552,6 +552,39 @@ const bubbleBlocks: BlockDef[] = [
   }),
 ];
 
+// Holograms (Q288): lines of text, icons and items at a block or above an entity, by name; see <Mod>Holograms.
+const HOLOGRAMS = (c: CodeArgs) => `${c.pkg}.procedures.${c.modClass}Holograms`;
+const hologramId = (c: CodeArgs) => c.s(String(c.f.hologram ?? "").replace(/^.*:/, ""));
+const hologramBlocks: BlockDef[] = [
+  stmt("hologram_place", "holograms", "server", {
+    deps: W, fields: [{ name: "hologram", kind: "id", registry: "hologram_element", default: "" }], inputs: [txt("name", ""), ...xyz(), num("duration", -1)],
+    code: (c) => !c.f.hologram ? "" : `${HOLOGRAMS(c)}.place(${world(c)}, ${c.i.name}, ${hologramId(c)}, ${at(c)}, ${c.i.duration});`,
+  }),
+  stmt("hologram_attach", "holograms", "server", {
+    fields: [{ name: "hologram", kind: "id", registry: "hologram_element", default: "" }], inputs: [txt("name", ""), ent(), num("duration", -1)],
+    code: (c) => !c.f.hologram ? "" : `${HOLOGRAMS(c)}.attach(${E(c)}, ${c.i.name}, ${hologramId(c)}, ${c.i.duration});`,
+  }),
+  stmt("hologram_set_line", "holograms", "server", {
+    inputs: [txt("name", ""), num("line", 1), txt("text", "")], code: (c) => `${HOLOGRAMS(c)}.setLine(${c.i.name}, ${c.i.line}, ${c.i.text});`,
+  }),
+  stmt("hologram_remove", "holograms", "server", { inputs: [txt("name", "")], code: (c) => `${HOLOGRAMS(c)}.remove(${c.i.name});` }),
+];
+
+// Toasts (Q289): a corner notification sent to one player or to every player; see <Mod>Toasts.
+const TOASTS = (c: CodeArgs) => `${c.pkg}.procedures.${c.modClass}Toasts`;
+const toastId = (c: CodeArgs) => c.s(String(c.f.toast ?? "").replace(/^.*:/, ""));
+const toastField: FieldDef = { name: "toast", kind: "id", registry: "toast_element", default: "" };
+const toastBlocks: BlockDef[] = [
+  stmt("toast_show", "toasts", "server", {
+    fields: [toastField], inputs: [ent(), txt("title", ""), txt("text", "")],
+    code: (c) => !c.f.toast ? "" : `${TOASTS(c)}.show(${E(c)}, ${toastId(c)}, ${c.i.title}, ${c.i.text});`,
+  }),
+  stmt("toast_show_all", "toasts", "server", {
+    deps: W, fields: [toastField], inputs: [txt("title", ""), txt("text", "")],
+    code: (c) => !c.f.toast ? "" : `${TOASTS(c)}.showAll(${world(c)}, ${toastId(c)}, ${c.i.title}, ${c.i.text});`,
+  }),
+];
+
 // Radial menus (Q227): one shared runtime, RadialMenus (src/generator/radial.ts), draws and runs every radial_menu element.
 const RADIAL = (c: CodeArgs) => `${c.pkg}.procedures.RadialMenus`;
 const radialBlocks: BlockDef[] = [
@@ -628,7 +661,7 @@ const directionBlocks: BlockDef[] = [
 ];
 
 export const MINECRAFT_BLOCKS: BlockDef[] = [
-  ...worldBlocks, ...blockBlocks, ...entityBlocks, ...playerBlocks, ...bubbleBlocks, ...radialBlocks, ...itemBlocks, ...effectBlocks, ...damageBlocks,
+  ...worldBlocks, ...blockBlocks, ...entityBlocks, ...playerBlocks, ...bubbleBlocks, ...hologramBlocks, ...toastBlocks, ...radialBlocks, ...itemBlocks, ...effectBlocks, ...damageBlocks,
   ...energyBlocks, ...projectileBlocks, ...particleBlocks, ...soundBlocks, ...commandBlocks, ...advancementBlocks, ...scoreBlocks,
   ...guiBlocks, ...directionBlocks,
 ];

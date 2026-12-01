@@ -5,13 +5,14 @@
  */
 
 import EN from "../../config/ui-strings/en.json" with { type: "json" };
+import { isPotionItem, parseItemRef, VANILLA_POTIONS } from "./itemData.ts";
 import { upgradeTimingFields } from "./transitions.ts";
 
 export const FIELD_TYPES = [
   "text", "multiline", "integer", "number", "boolean", "select", "multiselect", "texture", "model", "sound",
   "color", "item", "block", "entity", "biome", "effect", "enchantment", "potion", "particle", "dimension",
   "damage_type", "villager_profession", "structure", "attribute", "tag", "element", "procedure", "range", "vector",
-  "list", "map", "recipe_grid", "gui_layout", "blockly", "tab_order",
+  "list", "map", "recipe_grid", "gui_layout", "blockly", "tab_order", "font",
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -74,6 +75,8 @@ export interface FieldDef {
   /** A block texture drawn on this cube face; the form shows such fields together on a clickable 3D cube (KUYRUK 187). */
   cubeFace?: "down" | "up" | "north" | "south" | "east" | "west";
   allowTags?: boolean;
+  /** An item ingredient may name a potion type: "minecraft:potion{potion:minecraft:water}" (src/elements/itemData.ts). */
+  potionData?: boolean;
   tagKind?: string;
   elementTypes?: string[];
   multiple?: boolean;
@@ -94,12 +97,18 @@ export interface GroupDef {
   fields: FieldDef[];
   /** Set on a group an optional mod integration adds (src/elements/integrations.ts); shown while the project uses it. */
   integration?: string;
+  /** The group is collapsible and starts collapsed (the Extra settings page of a block). */
+  collapsed?: boolean;
+  /** Title of a collapsible heading that holds this group and the neighbouring groups with the same value (collapsed at first). */
+  section?: string;
 }
 
 export interface PageDef {
   id: string;
   title: string;
   groups: GroupDef[];
+  /** Integration groups of the type go on this page, collapsed, instead of an Integrations page of their own. */
+  integrations?: boolean;
 }
 
 export interface ElementType {
@@ -323,15 +332,17 @@ export type CheckCode =
   | "required" | "missingValue" | "number" | "wholeNumber" | "atLeast" | "atMost" | "text" | "maxLength" | "format" | "boolean"
   | "unknownOption" | "list" | "filePath" | "fileNotFound" | "color" | "tag" | "unknownProcedure" | "elementId" | "unknownElement"
   | "range" | "minAboveMax" | "vector" | "slots" | "ingredient" | "minItems" | "maxItems" | "entry" | "map" | "id" | "tagRef"
-  | "noTags" | "unknownRef" | "unusualHigh" | "unusualLow"
+  | "noTags" | "unknownRef" | "unusualHigh" | "unusualLow" | "noPotionData" | "potionItem"
   // Project-level checks (KUYRUK 157): ids, mod settings, variables, languages, registry ids, game rules, tags, sound events.
-  | "schemaVersion" | "snakeCase" | "javaPackage" | "unknownEngine" | "unknownType" | "duplicateId" | "unknownIntegration" | "modId"
-  | "dependencyVersion" | "javaIdentifier" | "duplicateVariable" | "unknownVariableType" | "unknownScope" | "languageCode" | "registryIdClash"
-  | "unknownGameRule" | "translatedStore" | "tagType" | "tagId" | "tagTwice" | "tagEntryId" | "tagNoElement" | "soundEventName" | "soundCategory" | "soundFile"
+  | "schemaVersion" | "snakeCase" | "javaPackage" | "unknownEngine" | "unknownType" | "duplicateId" | "unknownIntegration" | "modId" | "modIdLength" | "modIdReserved" | "elementUnreadable"
+  | "dependencyVersion" | "javaIdentifier" | "duplicateVariable" | "unknownVariableType" | "unknownScope" | "languageCode" | "registryIdClash" | "classNameClash"
+  | "unknownGameRule" | "translatedStore" | "javaCodeLoader" | "tagType" | "tagId" | "tagTwice" | "tagEntryId" | "tagNoElement" | "soundEventName" | "soundCategory" | "soundFile"
   // Translation keys no element, procedure or GUI uses (Q222).
   | "unusedTranslation"
   // GUI images drawn at a size that blurs them, or larger than the GUI (Q275).
-  | "guiImageScale" | "guiImageTooBig";
+  | "guiImageScale" | "guiImageTooBig"
+  // A text's font the project does not have (Q359).
+  | "fontMissing";
 export type CheckValues = Record<string, string | number | undefined>;
 /** A project-level problem: an English message (MCP, CLI) and, for the app, a check code with its values (KUYRUK 157). */
 export interface ProjectIssue { path: string; message: string; code?: CheckCode; values?: CheckValues }
@@ -413,10 +424,16 @@ function validateValue(field: FieldDef, value: unknown, path: string, scope: Sco
       return;
     case "texture":
       if (typeof value !== "string") return fail("filePath");
+      // A texture field whose default is "Default" means "the vanilla look", not a file (an advancement tab background, Q326).
+      if (value === "Default" && field.default === "Default") return;
       if (ctx.fileExists && !ctx.fileExists(value)) fail("fileNotFound", { path: value });
       return;
     case "color":
       if (typeof value !== "string" || !COLOR.test(value)) fail("color");
+      return;
+    case "font":
+      // A font the project lacks is a project-level warning (src/ir/fontIssues.ts, Q359): the text falls back to the default font.
+      if (typeof value !== "string") fail("text");
       return;
     case "tag":
       if (typeof value !== "string" || !NAMESPACED_ID.test(value.replace(/^#/, ""))) fail("tag");
@@ -455,7 +472,7 @@ function validateValue(field: FieldDef, value: unknown, path: string, scope: Sco
     case "recipe_grid": {
       const size = (field.size ?? 3) ** 2;
       if (!Array.isArray(value) || value.length !== size) return fail("slots", { count: size });
-      value.forEach((slot, i) => slot === "" || checkRef("item", true, slot, `${path}[${i}]`, ctx, fail));
+      value.forEach((slot, i) => slot === "" || checkRef("item", true, slot, `${path}[${i}]`, ctx, fail, !!field.potionData));
       if (value.every((slot) => slot === "")) fail("ingredient");
       return;
     }
@@ -478,13 +495,24 @@ function validateValue(field: FieldDef, value: unknown, path: string, scope: Sco
       return;
     }
     default:
-      if ((REGISTRY_FIELD_TYPES as readonly string[]).includes(field.type)) checkRef(field.type as RegistryKind, !!field.allowTags, value, path, ctx, fail);
+      if ((REGISTRY_FIELD_TYPES as readonly string[]).includes(field.type)) checkRef(field.type as RegistryKind, !!field.allowTags, value, path, ctx, fail, !!field.potionData);
   }
 }
 
 /** A registry reference is "#ns:tag" (when tags are allowed), "ns:path" or the id of an element of this mod. */
-function checkRef(kind: RegistryKind, allowTags: boolean, value: unknown, path: string, ctx: ValidationContext, fail: (code: CheckCode, values?: CheckValues, at?: string) => void): void {
+function checkRef(kind: RegistryKind, allowTags: boolean, value: unknown, path: string, ctx: ValidationContext, fail: (code: CheckCode, values?: CheckValues, at?: string) => void, potionData = false): void {
   if (typeof value !== "string") return fail("id", {}, path);
+  if (kind === "item" && value.includes("{")) {
+    const ref = parseItemRef(value);
+    if (ref.potion === undefined) return fail("unknownRef", { kind, value }, path);
+    if (!potionData) return fail("noPotionData", {}, path);
+    if (!isPotionItem(ref.item)) return fail("potionItem", { value: ref.item }, path);
+    const potion = ref.potion;
+    const known = potion.startsWith("minecraft:") ? VANILLA_POTIONS.includes(potion)
+      : NAMESPACED_ID.test(potion) || (LOCAL_ID.test(potion) && providerIds(ctx, "potion").has(potion));
+    if (!known) fail("unknownRef", { kind: "potion", value: potion }, path);
+    return;
+  }
   if (value.startsWith("#")) {
     if (!allowTags || !NAMESPACED_ID.test(value.slice(1))) fail(allowTags ? "tagRef" : "noTags", {}, path);
     return;

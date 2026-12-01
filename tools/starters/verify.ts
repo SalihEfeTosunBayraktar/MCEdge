@@ -11,7 +11,6 @@
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildProject, engineSetup } from "../../src/build/gradle.ts";
 import { runProbe, type ProbeHost } from "../../src/build/scenarioRun.ts";
@@ -25,6 +24,7 @@ import { createProject } from "../../src/ir/createProject.ts";
 import { applyStarter, listStarters, starterScenario, type StarterCheck } from "../../src/ir/starters.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { ROOT } from "../../src/paths.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const GAME_MODE = "C:/BrainOS/.ingame";
 const GALLERY = join(ROOT, "config", "starters", "gallery.json");
@@ -122,7 +122,7 @@ function record(engineId: string, id: string, check: StarterCheck): void {
   writeFileSync(GALLERY, JSON.stringify(gallery, null, 2) + "\n");
 }
 
-const parent = mkdtempSync(join(tmpdir(), "mcedge-starters-"));
+const parent = makeTempDir("mcedge-starters-");
 console.log(`working in ${parent}; engines ${engineIds.join(", ")}; starters ${starterIds.join(", ")}`);
 let failed = 0;
 try {

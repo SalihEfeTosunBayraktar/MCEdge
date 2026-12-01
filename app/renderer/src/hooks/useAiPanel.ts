@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiEvent } from "../../../shared/api.ts";
 import { api } from "../api.ts";
+import { reason } from "../ipcError.ts";
 
 /** One piece of an AI reply, in the order it came. */
 export type AiPart =
@@ -55,7 +56,7 @@ export function useAiPanel(dir: string | undefined) {
     const id = `reply${Date.now().toString(36)}${++count.current}`;
     setTurns((all) => [...all, { id, user: text.trim(), parts: [], running: true }]);
     api.aiSend(dir, id, text.trim()).catch((error) => {
-      const message = String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      const message = reason(error);
       setTurns((all) => all.map((turn) => (turn.id === id ? { ...turn, running: false, error: { message } } : turn)));
     });
   }, [dir]);

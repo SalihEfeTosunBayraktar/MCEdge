@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openBadge, run, type App, evidence, expandFolders } from "./cdp.ts";
 
 const project = exampleProject();
 const OUT = evidence("design/texture-editor");
@@ -43,6 +43,8 @@ const click = async (app: App, x: number, y: number) => {
 
 await run(async (app) => {
   await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell")`);
   await app.click(".abtn", "New texture");
   await app.waitFor(`document.querySelector(".dialog")`);
@@ -103,18 +105,23 @@ await run(async (app) => {
   p = await pixel(app, path, 12, 12);
   assert(p[3] === 128, `translucent pixel alpha 128, got ${p}`);
 
+  // Q352 phase 6: zoom, grid and size are in the badge's popover.
+  await openBadge(app);
   await app.click(".abtn", "Zoom in");
   await app.click(".abtn", "Zoom out");
-  await app.shot(`${OUT}/editor-dark.png`);
-  await app.setTheme("light");
-  await app.shot(`${OUT}/editor-light.png`);
   await app.click(".abtn", "Grid");
   assert(!(await app.eval<boolean>(`[...document.querySelectorAll(".abtn.pressed")].some((b) => b.textContent.includes("Grid"))`)), "grid toggles off");
   await app.click(".abtn", "Grid");
+  await app.key("Escape");
+  await app.shot(`${OUT}/editor-dark.png`);
+  await app.setTheme("light");
+  await app.shot(`${OUT}/editor-light.png`);
   await app.setTheme("dark");
 
   // Resize to 32x32, then Save as a new file in textures/block: the 16x16 original stays as it was.
-  await app.setValue(".paintform select", "32");
+  await openBadge(app);
+  await app.setValue(".dk-badgepop .sizepick", "32");
+  await app.key("Escape");
   await app.click(".abtn", "Save as");
   await app.waitFor(`document.querySelector(".dialog")`);
   await app.setValue(".dialog input", "test_gem_big");
@@ -145,13 +152,15 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".dialog[role=alertdialog]")`);
   await app.shot(`${OUT}/close-unsaved-dark.png`);
   await app.click(".dialog .abtn", "Don't save");
+  await app.sleep(600);
+  await expandFolders(app);
   await app.waitFor(`[...document.querySelectorAll(".texcell")].some((c) => c.title === ${JSON.stringify(big)})`);
   assert(readFileSync(join(project, big)).equals(bigBefore), "Don't save left the PNG unchanged");
 
   // Switching views with unsaved strokes keeps a draft, nothing is written; reopening restores it.
   await app.click(".texcell", "ruby.png", { double: true });
   await app.waitFor(`document.querySelector(".paintcanvas")`);
-  await app.eval(`window.__texWidth = document.querySelector(".fmeta").textContent.match(/(\\d+) ×/)[1] * 1`);
+  await app.eval(`window.__texWidth = document.querySelector(".dk-badgebtn").textContent.match(/(\\d+) ×/)[1] * 1`);
   const rubyBefore = readFileSync(join(project, "textures", "ruby.png"));
   await app.eval(`[...document.querySelectorAll(".sw")].find((b) => b.title === "#80c71f").click()`);
   await app.drag(await cell(app, 0, 0), await cell(app, 0, 15));
@@ -162,6 +171,8 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile img")`);
   const before = await app.eval<string>(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Ruby").querySelector("img").src`);
   await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.click(".texcell", "ruby.png", { double: true });
   await app.waitFor(`document.querySelector(".livechip")?.textContent === "Unsaved changes restored"`);
   await app.shot(`${OUT}/draft-restored-dark.png`);

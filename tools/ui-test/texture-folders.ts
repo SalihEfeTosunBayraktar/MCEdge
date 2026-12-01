@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, expandFolders, run, type App, evidence } from "./cdp.ts";
 
 const OUT = evidence("design/177");
 const placement = (project: string) => existsSync(join(project, "texture-folders.json"))
@@ -32,6 +32,8 @@ for (const language of ["en", "tr"]) {
   await run(async (app) => {
     await app.waitFor(`document.querySelector(".tile")`, 60000);
     await app.click(".rtab", language === "en" ? "Resources" : "Kaynaklar");
+    await app.waitFor(`document.querySelector(".gfold")`);
+    await expandFolders(app);
     await app.waitFor(`document.querySelector(".texcell")`);
     if (process.env.BEFORE) {
       await app.shot(`${OUT}/before-${language}-dark.png`);

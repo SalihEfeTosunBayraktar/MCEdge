@@ -6,8 +6,7 @@
  * The slow check, real builds and a server run per target, is tools/starters/verify.ts, which writes the records.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { scenarioProblems } from "../../src/build/scenario.ts";
 import { listEngines } from "../../src/engines/registry.ts";
@@ -16,8 +15,9 @@ import { applyStarter, listStarters, loadStarter, starterScenario, starterTarget
 import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
 import { ROOT } from "../../src/paths.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const parent = mkdtempSync(join(tmpdir(), "mcedge-starters-check-"));
+const parent = makeTempDir("mcedge-starters-check-");
 const strings = (lang: string) => JSON.parse(readFileSync(join(ROOT, "config", "ui-strings", `${lang}.json`), "utf8")) as Record<string, string>;
 const [en, tr] = [strings("en"), strings("tr")];
 try {

@@ -15,7 +15,7 @@ Every action in MCEdge can be done from the keyboard, and the controls carry nam
 - The element tiles: **Left**, **Right**, **Up**, **Down**, **Home** and **End** move to the next tile and select it; **Enter** opens it, **F2** renames it, **Delete** deletes it.
 - Tables (the Details view, tags, variables, recent projects, translations): Tab goes to the table once, **Up** and **Down** (and **Page Up**, **Page Down**, **Home**, **End**) change the selected row, **Enter** opens it. The translations table moves between cells with all four arrows and **Enter** or **F2** edits the cell.
 - Lists of options (pickers, widget lists): the arrow keys move the focus, **Enter** or **Space** chooses.
-- Tab strips (the pages of an editor, the bottom panels): **Left** and **Right** move to the next tab and show it. In the strip of open editors the arrows only move the focus; **Enter** shows the editor and **Delete** closes the tab.
+- Tab strips (the pages of an editor, the bottom panels): **Left** and **Right** move to the next tab and show it. The open editors are in the left menu, grouped by type under their section: Tab reaches each group and editor, **Enter** on a group folds it in or out, **Enter** on an editor shows it, **Delete** closes it and **Shift+F10** opens its menu (close, save and close, close others, close the group or all, show it in its section).
 
 ## The texture editor
 

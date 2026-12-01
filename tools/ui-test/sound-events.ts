@@ -9,7 +9,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../mcp-test/client.ts";
-import { assert, exampleProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, REPO, run, type App, evidence, openDetails } from "./cdp.ts";
 
 const OUT = evidence("design/132");
 const project = exampleProject();
@@ -30,6 +30,8 @@ await run(async (app) => {
   assert((await rowNames(app)).join() === "ding,ding_2", `two files, two events: ${await rowNames(app)}`);
 
   await app.click(".scrollarea tbody tr", "ding");
+
+  await openDetails(app);
   await app.waitFor(`document.querySelector(".soundform")`);
   await app.setValue(".soundform select[aria-label=Category]", "block");
   await app.setValue(".soundform input[aria-label=Subtitle]", "Ding rings");
@@ -59,6 +61,7 @@ await run(async (app) => {
   const anims = await rowNames(app);
   assert(anims.join() === "WALK,IDLE", `animations ${anims}`);
   await app.click(".scrollarea tbody tr", "WALK");
+  await openDetails(app);
   await app.sleep(300);
   await app.shot(`${OUT}/after-animations-dark.png`);
 

@@ -12,6 +12,13 @@ import { loadProject, saveElement } from "../ir/storage.ts";
 import { asProgram, countBlocks, mainStack, type ProcedureIR } from "../procedures/model.ts";
 import { checkProgram } from "./procedures.ts";
 
+/** The checks of write_ai_goals, shared with update_element / create_element (Q336). */
+export function aiGoalProblems(ir: ProcedureIR): string[] {
+  const problems = checkProgram(ir);
+  for (const g of (mainStack(asProgram(ir))?.blocks ?? []).slice(1)) if (!g.block.startsWith("ai_")) problems.push(`${g.block}: not an AI goal block`);
+  return problems;
+}
+
 /** Generator tools for agents: what each engine generates, project entity models, mob AI goals. */
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -76,9 +83,8 @@ export function registerGeneratorTools(server: McpServer, root: string, guard: (
     ({ entity, program }) =>
       guard(() => {
         const ir = program as unknown as ProcedureIR;
-        const problems = checkProgram(ir);
+        const problems = aiGoalProblems(ir);
         const goals = (mainStack(asProgram(ir))?.blocks ?? []).slice(1);
-        for (const g of goals) if (!g.block.startsWith("ai_")) problems.push(`${g.block}: not an AI goal block`);
         if (problems.length) return { ...json({ saved: false, problems }), isError: true };
         const element = (loadProject(root).elements.living_entity ?? []).find((e) => e.id === entity);
         if (!element) throw new Error(`no living entity "${entity}"`);

@@ -483,12 +483,13 @@ export function variablesSource(env: ProcEnv, vars: (GlobalVar & { initial: stri
   for (const v of vars) {
     const scope = v.scope;
     if (scope === "global_session") {
-      members.push(`private static ${T(v)} ${v.name} = ${initial(v, env.gen)};
+      // The field is prefixed: the name is a user-chosen identifier and may be a Java keyword (class, int, goto).
+members.push(`private static ${T(v)} var_${v.name} = ${initial(v, env.gen)};
 public static ${T(v)} get_${v.name}() {
-return ${v.name};
+return var_${v.name};
 }
 public static void set_${v.name}(${T(v)} value) {
-${v.name} = value;
+var_${v.name} = value;
 }`);
     } else if (v.world) {
       const map = scope === "global_map";

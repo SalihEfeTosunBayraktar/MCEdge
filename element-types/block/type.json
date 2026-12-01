@@ -489,6 +489,185 @@
           "title": "Tooltip",
           "fields": [
             {
+              "key": "hologramSign",
+              "type": "boolean",
+              "label": "Hologram sign",
+              "help": "Floating text over the block that players edit with a right click: lines, color or rainbow, size, height and facing.",
+              "default": false,
+              "showIf": {
+                "key": "blockBase",
+                "equals": ""
+              }
+            },
+            {
+              "key": "hologramLines",
+              "type": "integer",
+              "label": "Lines",
+              "default": 4,
+              "min": 1,
+              "max": 6,
+              "step": 1,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramText",
+              "type": "text",
+              "label": "Starting text",
+              "help": "Lines parted by \\n.",
+              "default": "",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramColor",
+              "type": "color",
+              "label": "Starting color",
+              "default": "#ffffff",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramRainbow",
+              "type": "boolean",
+              "label": "Rainbow at the start",
+              "default": false,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramBackground",
+              "type": "boolean",
+              "label": "Dim background at the start",
+              "default": true,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramScale",
+              "type": "number",
+              "label": "Starting size",
+              "default": 1,
+              "min": 0.25,
+              "max": 8,
+              "step": 0.25,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramHeight",
+              "type": "number",
+              "label": "Starting height (blocks over the block)",
+              "default": 0.5,
+              "min": -2,
+              "max": 8,
+              "step": 0.25,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hologramFacing",
+              "type": "select",
+              "label": "Starting facing",
+              "default": "Billboard",
+              "options": [
+                {
+                  "value": "Billboard",
+                  "label": "Faces the player"
+                },
+                {
+                  "value": "Vertical",
+                  "label": "Upright, faces the player"
+                },
+                {
+                  "value": "Fixed",
+                  "label": "Fixed, as the block faces"
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "hologramSign",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
               "key": "specialInformation",
               "type": "multiline",
               "label": "Tooltip lines",
@@ -519,6 +698,146 @@
         {
           "title": "Built-in states",
           "fields": [
+            {
+              "key": "connectedPattern",
+              "type": "select",
+              "label": "Connected furniture",
+              "help": "Changes its look with the same block beside it. Table: legs only on the outer corners. Sofa: rows, corners and arms on the open ends. A cube model type draws a built-in model with the block's textures; a custom model is drawn for the block facing north.",
+              "default": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "None"
+                },
+                {
+                  "value": "Table",
+                  "label": "Table"
+                },
+                {
+                  "value": "Sofa",
+                  "label": "Sofa"
+                }
+              ],
+              "showIf": {
+                "key": "blockBase",
+                "equals": ""
+              }
+            },
+            {
+              "key": "connectedLegModel",
+              "type": "model",
+              "label": "Leg model",
+              "help": "The leg on the north west corner, turned for the others. Empty: the built-in leg.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Table"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedInnerModel",
+              "type": "model",
+              "label": "Inner corner model",
+              "help": "Facing north with a second back on the west. Empty: the built-in corner.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Sofa"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedOuterModel",
+              "type": "model",
+              "label": "Outer corner model",
+              "help": "Facing north with a second front on the west. Empty: the built-in corner.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Sofa"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedLeftArmModel",
+              "type": "model",
+              "label": "Left arm model",
+              "help": "The arm on the west of a sofa facing north. Empty: the built-in arm.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Sofa"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedRightArmModel",
+              "type": "model",
+              "label": "Right arm model",
+              "help": "The arm on the east of a sofa facing north. Empty: the built-in arm.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Sofa"
+                  }
+                ]
+              }
+            },
             {
               "key": "rotationMode",
               "type": "select",
@@ -853,171 +1172,6 @@
                 }
               ],
               "mcreator": "boundingBoxes"
-            },
-            {
-              "key": "multiBlock",
-              "type": "boolean",
-              "label": "Spans several blocks",
-              "help": "Boxes may reach past the block's own cell (below 0 or above 16): every cell they cover becomes part of the block. Placing it needs those cells free, breaking any part breaks the whole block and drops it once, and it turns with its facing. Only for blocks without a base that face nowhere or the four horizontal directions.",
-              "default": false,
-              "showIf": {
-                "key": "blockBase",
-                "equals": ""
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "seat",
-      "title": "Seat",
-      "groups": [
-        {
-          "title": "Seat",
-          "fields": [
-            {
-              "key": "seatable",
-              "type": "boolean",
-              "label": "Seatable",
-              "help": "Players sit on the block when they right-click it; sneaking stands them up, and breaking the block stands everyone up. No procedure or code is needed.",
-              "default": false
-            },
-            {
-              "key": "seatHeightMode",
-              "type": "select",
-              "label": "Sit height",
-              "help": "Automatic: each seat sits on the top of the block's boxes under it (a slab-high box gives 0.5 blocks). Manual: each seat keeps its own height.",
-              "default": "auto",
-              "options": [
-                {
-                  "value": "auto",
-                  "label": "Automatic, from the boxes"
-                },
-                {
-                  "value": "manual",
-                  "label": "Manual, per seat"
-                }
-              ],
-              "showIf": {
-                "key": "seatable",
-                "equals": true
-              }
-            },
-            {
-              "key": "seats",
-              "type": "list",
-              "label": "Seats",
-              "help": "One row per player who can sit, in pixels from the north-west bottom corner (16 = one block) for the block facing north; a block with a facing turns its seats with it. Facing is in degrees from the block's front (0 looks out of the north face, 90 east). Click the preview to add a seat, drag a seat to move it.",
-              "default": [
-                {
-                  "x": 8,
-                  "y": 16,
-                  "z": 8,
-                  "yaw": 0,
-                  "pose": "sit"
-                }
-              ],
-              "showIf": {
-                "key": "seatable",
-                "equals": true
-              },
-              "fields": [
-                {
-                  "key": "x",
-                  "type": "number",
-                  "label": "X",
-                  "default": 8,
-                  "min": -100,
-                  "max": 100,
-                  "step": 0.5
-                },
-                {
-                  "key": "y",
-                  "type": "number",
-                  "label": "Height (Y)",
-                  "help": "The seat surface; shown when the sit height is manual.",
-                  "default": 16,
-                  "min": -100,
-                  "max": 100,
-                  "step": 0.5,
-                  "showIf": {
-                    "key": "seatHeightMode",
-                    "equals": "manual"
-                  }
-                },
-                {
-                  "key": "z",
-                  "type": "number",
-                  "label": "Z",
-                  "default": 8,
-                  "min": -100,
-                  "max": 100,
-                  "step": 0.5
-                },
-                {
-                  "key": "yaw",
-                  "type": "number",
-                  "label": "Facing",
-                  "default": 0,
-                  "min": -360,
-                  "max": 360,
-                  "step": 15
-                },
-                {
-                  "key": "pose",
-                  "type": "select",
-                  "label": "Pose",
-                  "help": "Sit: the player sits looking along the facing. Lie: the player lies on their back, head along the facing, the middle of the body on the point (a sofa's long side); no bed, no sleeping.",
-                  "default": "sit",
-                  "options": [
-                    {
-                      "value": "sit",
-                      "label": "Sit"
-                    },
-                    {
-                      "value": "lie",
-                      "label": "Lie down"
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "key": "seatEmptyHand",
-              "type": "boolean",
-              "label": "Only with an empty hand",
-              "help": "A player holding something uses it on the block as usual (places a block, eats) instead of sitting.",
-              "default": true,
-              "showIf": {
-                "key": "seatable",
-                "equals": true
-              }
-            },
-            {
-              "key": "seatDismount",
-              "type": "select",
-              "label": "Stand up at",
-              "help": "Where a player stands when they get up. Front falls back to the top when the space in front is blocked.",
-              "default": "top",
-              "options": [
-                {
-                  "value": "top",
-                  "label": "On top of the block"
-                },
-                {
-                  "value": "front",
-                  "label": "In front of the seat"
-                },
-                {
-                  "value": "back",
-                  "label": "Where they stood before"
-                }
-              ],
-              "showIf": {
-                "key": "seatable",
-                "equals": true
-              }
             }
           ]
         }
@@ -1558,7 +1712,7 @@
               "key": "hasPostProcess",
               "type": "boolean",
               "label": "Post-process render",
-              "help": "Marks the block for the post-process render step, used for glowing blocks. Not available on Minecraft 26.x, which removed it.",
+              "help": "Marks the block for the post-process render step, used for glowing blocks.",
               "default": false,
               "mcreator": "hasPostProcess"
             },
@@ -2464,9 +2618,1004 @@
       ]
     },
     {
-      "id": "advanced",
-      "title": "Advanced properties",
+      "id": "tile_entity",
+      "title": "Block entity",
       "groups": [
+        {
+          "title": "Inventory",
+          "fields": [
+            {
+              "key": "hasInventory",
+              "type": "boolean",
+              "label": "Has inventory",
+              "help": "Give the block a block entity with item slots.",
+              "default": false,
+              "mcreator": "hasInventory"
+            },
+            {
+              "key": "guiBoundTo",
+              "type": "element",
+              "elementTypes": [
+                "gui"
+              ],
+              "label": "GUI",
+              "help": "GUI element opened for this block. Empty for none.",
+              "default": "",
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "guiBoundTo"
+            },
+            {
+              "key": "openGUIOnRightClick",
+              "type": "boolean",
+              "label": "Open GUI on right click",
+              "default": false,
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "openGUIOnRightClick"
+            },
+            {
+              "key": "inventorySize",
+              "type": "integer",
+              "label": "Slot count",
+              "default": 9,
+              "min": 0,
+              "max": 256,
+              "step": 1,
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "inventorySize"
+            },
+            {
+              "key": "inventoryStackSize",
+              "type": "integer",
+              "label": "Max stack per slot",
+              "default": 99,
+              "min": 1,
+              "max": 1024,
+              "step": 1,
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "inventoryStackSize"
+            },
+            {
+              "key": "inventoryDropWhenDestroyed",
+              "type": "boolean",
+              "label": "Drop items when broken",
+              "default": true,
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "inventoryDropWhenDestroyed"
+            },
+            {
+              "key": "displaySlots",
+              "type": "list",
+              "label": "Display slots",
+              "help": "Slots whose item is drawn on the block. Right-click a slot to put the held item in, with an empty hand to take one out, sneaking to take all. Positions in pixels for the block facing north.",
+              "default": [],
+              "fields": [
+                {
+                  "key": "slot",
+                  "type": "integer",
+                  "label": "Slot",
+                  "default": 0,
+                  "min": 0,
+                  "max": 1023,
+                  "step": 1
+                },
+                {
+                  "key": "face",
+                  "type": "select",
+                  "label": "Shown on",
+                  "default": "Top",
+                  "options": [
+                    {
+                      "value": "Top",
+                      "label": "Top (lying)"
+                    },
+                    {
+                      "value": "Front",
+                      "label": "Front"
+                    }
+                  ]
+                },
+                {
+                  "key": "x",
+                  "type": "number",
+                  "label": "X",
+                  "default": 8,
+                  "min": -16,
+                  "max": 32,
+                  "step": 0.5
+                },
+                {
+                  "key": "y",
+                  "type": "number",
+                  "label": "Y",
+                  "default": 16.5,
+                  "min": -16,
+                  "max": 32,
+                  "step": 0.5
+                },
+                {
+                  "key": "z",
+                  "type": "number",
+                  "label": "Z",
+                  "default": 8,
+                  "min": -16,
+                  "max": 32,
+                  "step": 0.5
+                },
+                {
+                  "key": "size",
+                  "type": "number",
+                  "label": "Size (blocks)",
+                  "default": 0.5,
+                  "min": 0.05,
+                  "max": 2,
+                  "step": 0.05
+                },
+                {
+                  "key": "showCount",
+                  "type": "boolean",
+                  "label": "Show the count",
+                  "default": false
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "hasInventory",
+                    "equals": true
+                  },
+                  {
+                    "key": "renderType",
+                    "notIn": [
+                      4
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "key": "inventoryComparatorPower",
+              "type": "boolean",
+              "label": "Comparator output",
+              "help": "Comparators read the fill level.",
+              "default": true,
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "inventoryComparatorPower"
+            },
+            {
+              "key": "inventoryInSlotIDs",
+              "type": "list",
+              "label": "Input slots",
+              "help": "Slot ids hoppers and pipes may insert into.",
+              "default": [],
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "fields": [
+                {
+                  "key": "slot",
+                  "type": "integer",
+                  "label": "Slot id",
+                  "default": 0,
+                  "min": 0,
+                  "step": 1
+                }
+              ],
+              "mcreator": "inventoryInSlotIDs"
+            },
+            {
+              "key": "inventoryOutSlotIDs",
+              "type": "list",
+              "label": "Output slots",
+              "help": "Slot ids hoppers and pipes may extract from.",
+              "default": [],
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "fields": [
+                {
+                  "key": "slot",
+                  "type": "integer",
+                  "label": "Slot id",
+                  "default": 0,
+                  "min": 0,
+                  "step": 1
+                }
+              ],
+              "mcreator": "inventoryOutSlotIDs"
+            },
+            {
+              "key": "inventoryAutomationTakeCondition",
+              "type": "procedure",
+              "label": "Can extract",
+              "help": "Optional check for automated extraction.",
+              "default": "",
+              "trigger": "block_inventory_extract",
+              "dependencies": [
+                "slot",
+                "itemstack",
+                "direction"
+              ],
+              "returns": "logic",
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "inventoryAutomationTakeCondition"
+            },
+            {
+              "key": "inventoryAutomationPlaceCondition",
+              "type": "procedure",
+              "label": "Can insert",
+              "help": "Optional check for automated insertion.",
+              "default": "",
+              "trigger": "block_inventory_insert",
+              "dependencies": [
+                "slot",
+                "itemstack",
+                "direction"
+              ],
+              "returns": "logic",
+              "showIf": {
+                "key": "hasInventory",
+                "equals": true
+              },
+              "mcreator": "inventoryAutomationPlaceCondition"
+            }
+          ]
+        },
+        {
+          "title": "Vibrations",
+          "fields": [
+            {
+              "key": "sensitiveToVibration",
+              "type": "boolean",
+              "label": "Listens to vibrations",
+              "help": "Reacts to game events like a sculk sensor.",
+              "default": false,
+              "mcreator": "sensitiveToVibration"
+            },
+            {
+              "key": "vibrationalEvents",
+              "type": "list",
+              "label": "Game events",
+              "help": "Game events it listens to (or one tag).",
+              "default": [],
+              "showIf": {
+                "key": "sensitiveToVibration",
+                "equals": true
+              },
+              "fields": [
+                {
+                  "key": "event",
+                  "type": "text",
+                  "label": "Game event",
+                  "default": ""
+                }
+              ],
+              "mcreator": "vibrationalEvents"
+            },
+            {
+              "key": "vibrationSensitivityRadius",
+              "type": "integer",
+              "label": "Listening radius",
+              "default": 7,
+              "min": 0,
+              "max": 2147483647,
+              "step": 1,
+              "mcreator": "vibrationSensitivityRadius.fixedValue",
+              "showIf": {
+                "key": "sensitiveToVibration",
+                "equals": true
+              }
+            },
+            {
+              "key": "vibrationSensitivityRadiusProcedure",
+              "type": "procedure",
+              "label": "Radius procedure",
+              "help": "Optional procedure returning the radius.",
+              "default": "",
+              "trigger": "block_vibration_radius",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate"
+              ],
+              "returns": "number",
+              "mcreator": "vibrationSensitivityRadius.name",
+              "showIf": {
+                "key": "sensitiveToVibration",
+                "equals": true
+              }
+            },
+            {
+              "key": "canReceiveVibrationCondition",
+              "type": "procedure",
+              "label": "Can receive vibration",
+              "help": "Optional filter for incoming vibrations.",
+              "default": "",
+              "trigger": "block_vibration_check",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate",
+                "entity",
+                "vibrationX",
+                "vibrationY",
+                "vibrationZ"
+              ],
+              "returns": "logic",
+              "showIf": {
+                "key": "sensitiveToVibration",
+                "equals": true
+              },
+              "mcreator": "canReceiveVibrationCondition"
+            },
+            {
+              "key": "onReceivedVibration",
+              "type": "procedure",
+              "label": "On vibration received",
+              "default": "",
+              "trigger": "block_vibration",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate",
+                "entity",
+                "sourceentity",
+                "vibrationX",
+                "vibrationY",
+                "vibrationZ",
+                "distance"
+              ],
+              "showIf": {
+                "key": "sensitiveToVibration",
+                "equals": true
+              },
+              "mcreator": "onReceivedVibration"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "triggers",
+      "title": "Triggers",
+      "groups": [
+        {
+          "title": "Events",
+          "fields": [
+            {
+              "key": "onRightClicked",
+              "type": "procedure",
+              "label": "Right clicked",
+              "help": "Runs when a player uses the block.",
+              "default": "",
+              "trigger": "block_right_clicked",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "direction",
+                "blockstate",
+                "hitX",
+                "hitY",
+                "hitZ"
+              ],
+              "returns": "actionresulttype",
+              "mcreator": "onRightClicked"
+            },
+            {
+              "key": "onBlockAdded",
+              "type": "procedure",
+              "label": "Placed or added",
+              "help": "Runs when the block appears in the world.",
+              "default": "",
+              "trigger": "block_added",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate",
+                "oldState",
+                "moving"
+              ],
+              "mcreator": "onBlockAdded"
+            },
+            {
+              "key": "onNeighbourBlockChanges",
+              "type": "procedure",
+              "label": "Neighbor changed",
+              "default": "",
+              "trigger": "block_neighbour_changed",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate"
+              ],
+              "mcreator": "onNeighbourBlockChanges"
+            },
+            {
+              "key": "onTickUpdate",
+              "type": "procedure",
+              "label": "Update tick",
+              "help": "Scheduled or random tick.",
+              "default": "",
+              "trigger": "block_tick",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate"
+              ],
+              "mcreator": "onTickUpdate"
+            },
+            {
+              "key": "onRandomUpdateEvent",
+              "type": "procedure",
+              "label": "Client display tick",
+              "help": "Runs on the client now and then; for particles and sounds.",
+              "default": "",
+              "trigger": "block_display_tick",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "blockstate"
+              ],
+              "mcreator": "onRandomUpdateEvent"
+            },
+            {
+              "key": "onDestroyedByPlayer",
+              "type": "procedure",
+              "label": "Broken by player",
+              "default": "",
+              "trigger": "block_destroyed_by_player",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "blockstate"
+              ],
+              "mcreator": "onDestroyedByPlayer"
+            },
+            {
+              "key": "onDestroyedByExplosion",
+              "type": "procedure",
+              "label": "Destroyed by explosion",
+              "default": "",
+              "trigger": "block_destroyed_by_explosion",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world"
+              ],
+              "mcreator": "onDestroyedByExplosion"
+            },
+            {
+              "key": "onStartToDestroy",
+              "type": "procedure",
+              "label": "Player starts breaking",
+              "default": "",
+              "trigger": "block_start_destroy",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "blockstate"
+              ],
+              "mcreator": "onStartToDestroy"
+            },
+            {
+              "key": "onEntityCollides",
+              "type": "procedure",
+              "label": "Entity collides",
+              "default": "",
+              "trigger": "block_entity_collides",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "blockstate"
+              ],
+              "mcreator": "onEntityCollides"
+            },
+            {
+              "key": "onEntityWalksOn",
+              "type": "procedure",
+              "label": "Entity walks on",
+              "default": "",
+              "trigger": "block_entity_walks_on",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "blockstate"
+              ],
+              "mcreator": "onEntityWalksOn"
+            },
+            {
+              "key": "onHitByProjectile",
+              "type": "procedure",
+              "label": "Hit by projectile",
+              "default": "",
+              "trigger": "block_hit_by_projectile",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "direction",
+                "blockstate",
+                "hitX",
+                "hitY",
+                "hitZ"
+              ],
+              "mcreator": "onHitByProjectile"
+            },
+            {
+              "key": "onBlockPlayedBy",
+              "type": "procedure",
+              "label": "Placed by entity",
+              "default": "",
+              "trigger": "block_placed_by",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "itemstack",
+                "blockstate"
+              ],
+              "mcreator": "onBlockPlayedBy"
+            },
+            {
+              "key": "onRedstoneOn",
+              "type": "procedure",
+              "label": "Redstone on",
+              "default": "",
+              "trigger": "block_redstone_on",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate"
+              ],
+              "mcreator": "onRedstoneOn"
+            },
+            {
+              "key": "onRedstoneOff",
+              "type": "procedure",
+              "label": "Redstone off",
+              "default": "",
+              "trigger": "block_redstone_off",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "blockstate"
+              ],
+              "mcreator": "onRedstoneOff"
+            },
+            {
+              "key": "onEntityFallsOn",
+              "type": "procedure",
+              "label": "Entity falls on",
+              "default": "",
+              "trigger": "block_entity_falls_on",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "blockstate",
+                "distance"
+              ],
+              "mcreator": "onEntityFallsOn"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "generation",
+      "title": "Generation",
+      "groups": [
+        {
+          "title": "Ore generation",
+          "fields": [
+            {
+              "key": "generateFeature",
+              "type": "boolean",
+              "label": "Generate in the world",
+              "help": "Scatter the block through the terrain like an ore.",
+              "default": false,
+              "mcreator": "generateFeature"
+            },
+            {
+              "key": "blocksToReplace",
+              "type": "list",
+              "label": "Replaces",
+              "help": "Blocks (or tags) it can replace.",
+              "default": [],
+              "required": true,
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "fields": [
+                {
+                  "key": "block",
+                  "type": "block",
+                  "label": "Block",
+                  "default": "",
+                  "allowTags": true
+                }
+              ],
+              "mcreator": "blocksToReplace"
+            },
+            {
+              "key": "restrictionBiomes",
+              "type": "list",
+              "label": "Biomes",
+              "help": "Biomes (or one tag) where it generates. Empty means all.",
+              "default": [],
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "fields": [
+                {
+                  "key": "biome",
+                  "type": "biome",
+                  "label": "Biome",
+                  "default": "",
+                  "allowTags": true
+                }
+              ],
+              "mcreator": "restrictionBiomes"
+            },
+            {
+              "key": "generationShape",
+              "type": "select",
+              "label": "Height distribution",
+              "default": "UNIFORM",
+              "options": [
+                {
+                  "value": "UNIFORM",
+                  "label": "Uniform"
+                },
+                {
+                  "value": "TRIANGLE",
+                  "label": "Triangle"
+                }
+              ],
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "mcreator": "generationShape"
+            },
+            {
+              "key": "frequencyPerChunks",
+              "type": "integer",
+              "label": "Veins per chunk",
+              "default": 10,
+              "min": 1,
+              "max": 64,
+              "step": 1,
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "mcreator": "frequencyPerChunks"
+            },
+            {
+              "key": "frequencyOnChunk",
+              "type": "integer",
+              "label": "Vein size",
+              "default": 16,
+              "min": 1,
+              "max": 64,
+              "step": 1,
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "mcreator": "frequencyOnChunk"
+            },
+            {
+              "key": "minGenerateHeight",
+              "type": "integer",
+              "label": "Lowest Y",
+              "default": 0,
+              "min": -64,
+              "max": 320,
+              "step": 1,
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "mcreator": "minGenerateHeight"
+            },
+            {
+              "key": "maxGenerateHeight",
+              "type": "integer",
+              "label": "Highest Y",
+              "default": 64,
+              "min": -64,
+              "max": 320,
+              "step": 1,
+              "showIf": {
+                "key": "generateFeature",
+                "equals": true
+              },
+              "mcreator": "maxGenerateHeight"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "extra",
+      "title": "Extra settings",
+      "groups": [
+        {
+          "title": "Scale",
+          "fields": [
+            {
+              "key": "scaleX",
+              "type": "number",
+              "label": "Scale X",
+              "help": "Scales the model, the bounding boxes, the seats and the footprint of a block that spans several blocks together, around the middle of the block's bottom (so a smaller block stays on the floor). 1 is the normal size.",
+              "default": 1,
+              "min": 0.0625,
+              "max": 8,
+              "step": 0.0625
+            },
+            {
+              "key": "scaleY",
+              "type": "number",
+              "label": "Scale Y",
+              "help": "Scales the height. See Scale X.",
+              "default": 1,
+              "min": 0.0625,
+              "max": 8,
+              "step": 0.0625
+            },
+            {
+              "key": "scaleZ",
+              "type": "number",
+              "label": "Scale Z",
+              "help": "Scales the depth. See Scale X.",
+              "default": 1,
+              "min": 0.0625,
+              "max": 8,
+              "step": 0.0625
+            },
+            {
+              "key": "scaleLinked",
+              "type": "boolean",
+              "label": "Keep the scale together",
+              "help": "While on, changing one axis sets all three to the same value.",
+              "default": true
+            }
+          ],
+          "collapsed": true
+        },
+        {
+          "title": "Spans several blocks",
+          "fields": [
+            {
+              "key": "multiBlock",
+              "type": "boolean",
+              "label": "Spans several blocks",
+              "help": "Boxes may reach past the block's own cell (below 0 or above 16): every cell they cover becomes part of the block. Placing it needs those cells free, breaking any part breaks the whole block and drops it once, and it turns with its facing. Only for blocks without a base that face nowhere or the four horizontal directions.",
+              "default": false,
+              "showIf": {
+                "key": "blockBase",
+                "equals": ""
+              }
+            }
+          ],
+          "collapsed": true
+        },
+        {
+          "title": "Seat",
+          "fields": [
+            {
+              "key": "seatable",
+              "type": "boolean",
+              "label": "Seatable",
+              "help": "Players sit on the block when they right-click it; sneaking stands them up, and breaking the block stands everyone up. No procedure or code is needed.",
+              "default": false
+            },
+            {
+              "key": "seatHeightMode",
+              "type": "select",
+              "label": "Sit height",
+              "help": "Automatic: each seat sits on the top of the block's boxes under it (a slab-high box gives 0.5 blocks). Manual: each seat keeps its own height.",
+              "default": "auto",
+              "options": [
+                {
+                  "value": "auto",
+                  "label": "Automatic, from the boxes"
+                },
+                {
+                  "value": "manual",
+                  "label": "Manual, per seat"
+                }
+              ],
+              "showIf": {
+                "key": "seatable",
+                "equals": true
+              }
+            },
+            {
+              "key": "seats",
+              "type": "list",
+              "label": "Seats",
+              "help": "One row per player who can sit, in pixels from the north-west bottom corner (16 = one block) for the block facing north; a block with a facing turns its seats with it. Facing is in degrees from the block's front (0 looks out of the north face, 90 east). Click the preview to add a seat, drag a seat to move it.",
+              "default": [
+                {
+                  "x": 8,
+                  "y": 16,
+                  "z": 8,
+                  "yaw": 0,
+                  "pose": "sit"
+                }
+              ],
+              "showIf": {
+                "key": "seatable",
+                "equals": true
+              },
+              "fields": [
+                {
+                  "key": "x",
+                  "type": "number",
+                  "label": "X",
+                  "default": 8,
+                  "min": -100,
+                  "max": 100,
+                  "step": 0.5
+                },
+                {
+                  "key": "y",
+                  "type": "number",
+                  "label": "Height (Y)",
+                  "help": "The seat surface; shown when the sit height is manual.",
+                  "default": 16,
+                  "min": -100,
+                  "max": 100,
+                  "step": 0.5,
+                  "showIf": {
+                    "key": "seatHeightMode",
+                    "equals": "manual"
+                  }
+                },
+                {
+                  "key": "z",
+                  "type": "number",
+                  "label": "Z",
+                  "default": 8,
+                  "min": -100,
+                  "max": 100,
+                  "step": 0.5
+                },
+                {
+                  "key": "yaw",
+                  "type": "number",
+                  "label": "Facing",
+                  "default": 0,
+                  "min": -360,
+                  "max": 360,
+                  "step": 15
+                },
+                {
+                  "key": "pose",
+                  "type": "select",
+                  "label": "Pose",
+                  "help": "Sit: the player sits looking along the facing. Lie: the player lies on their back, head along the facing, the middle of the body on the point (a sofa's long side); no bed, no sleeping.",
+                  "default": "sit",
+                  "options": [
+                    {
+                      "value": "sit",
+                      "label": "Sit"
+                    },
+                    {
+                      "value": "lie",
+                      "label": "Lie down"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "seatEmptyHand",
+              "type": "boolean",
+              "label": "Only with an empty hand",
+              "help": "A player holding something uses it on the block as usual (places a block, eats) instead of sitting.",
+              "default": true,
+              "showIf": {
+                "key": "seatable",
+                "equals": true
+              }
+            },
+            {
+              "key": "seatDismount",
+              "type": "select",
+              "label": "Stand up at",
+              "help": "Where a player stands when they get up. Front falls back to the top when the space in front is blocked.",
+              "default": "top",
+              "options": [
+                {
+                  "value": "top",
+                  "label": "On top of the block"
+                },
+                {
+                  "value": "front",
+                  "label": "In front of the seat"
+                },
+                {
+                  "value": "back",
+                  "label": "Where they stood before"
+                }
+              ],
+              "showIf": {
+                "key": "seatable",
+                "equals": true
+              }
+            }
+          ],
+          "collapsed": true
+        },
         {
           "title": "Advanced",
           "fields": [
@@ -3146,10 +4295,13 @@
               "returns": "logic",
               "mcreator": "placingCondition"
             }
-          ]
+          ],
+          "collapsed": true
         },
         {
           "title": "Ticking",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "tickRate",
@@ -3178,6 +4330,8 @@
         },
         {
           "title": "Redstone",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "canRedstoneConnect",
@@ -3243,6 +4397,8 @@
         },
         {
           "title": "Light",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "luminance",
@@ -3272,6 +4428,8 @@
         },
         {
           "title": "Bonemeal",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "isBonemealable",
@@ -3348,6 +4506,8 @@
         },
         {
           "title": "Flammability",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "ignitedByLava",
@@ -3379,311 +4539,11 @@
               "mcreator": "fireSpreadSpeed"
             }
           ]
-        }
-      ]
-    },
-    {
-      "id": "tile_entity",
-      "title": "Block entity",
-      "groups": [
-        {
-          "title": "Inventory",
-          "fields": [
-            {
-              "key": "hasInventory",
-              "type": "boolean",
-              "label": "Has inventory",
-              "help": "Give the block a block entity with item slots.",
-              "default": false,
-              "mcreator": "hasInventory"
-            },
-            {
-              "key": "guiBoundTo",
-              "type": "element",
-              "elementTypes": [
-                "gui"
-              ],
-              "label": "GUI",
-              "help": "GUI element opened for this block. Empty for none.",
-              "default": "",
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "guiBoundTo"
-            },
-            {
-              "key": "openGUIOnRightClick",
-              "type": "boolean",
-              "label": "Open GUI on right click",
-              "default": false,
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "openGUIOnRightClick"
-            },
-            {
-              "key": "inventorySize",
-              "type": "integer",
-              "label": "Slot count",
-              "default": 9,
-              "min": 0,
-              "max": 256,
-              "step": 1,
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "inventorySize"
-            },
-            {
-              "key": "inventoryStackSize",
-              "type": "integer",
-              "label": "Max stack per slot",
-              "default": 99,
-              "min": 1,
-              "max": 1024,
-              "step": 1,
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "inventoryStackSize"
-            },
-            {
-              "key": "inventoryDropWhenDestroyed",
-              "type": "boolean",
-              "label": "Drop items when broken",
-              "default": true,
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "inventoryDropWhenDestroyed"
-            },
-            {
-              "key": "inventoryComparatorPower",
-              "type": "boolean",
-              "label": "Comparator output",
-              "help": "Comparators read the fill level.",
-              "default": true,
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "inventoryComparatorPower"
-            },
-            {
-              "key": "inventoryInSlotIDs",
-              "type": "list",
-              "label": "Input slots",
-              "help": "Slot ids hoppers and pipes may insert into.",
-              "default": [],
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "fields": [
-                {
-                  "key": "slot",
-                  "type": "integer",
-                  "label": "Slot id",
-                  "default": 0,
-                  "min": 0,
-                  "step": 1
-                }
-              ],
-              "mcreator": "inventoryInSlotIDs"
-            },
-            {
-              "key": "inventoryOutSlotIDs",
-              "type": "list",
-              "label": "Output slots",
-              "help": "Slot ids hoppers and pipes may extract from.",
-              "default": [],
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "fields": [
-                {
-                  "key": "slot",
-                  "type": "integer",
-                  "label": "Slot id",
-                  "default": 0,
-                  "min": 0,
-                  "step": 1
-                }
-              ],
-              "mcreator": "inventoryOutSlotIDs"
-            },
-            {
-              "key": "inventoryAutomationTakeCondition",
-              "type": "procedure",
-              "label": "Can extract",
-              "help": "Optional check for automated extraction.",
-              "default": "",
-              "trigger": "block_inventory_extract",
-              "dependencies": [
-                "index",
-                "itemstack",
-                "direction"
-              ],
-              "returns": "logic",
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "inventoryAutomationTakeCondition"
-            },
-            {
-              "key": "inventoryAutomationPlaceCondition",
-              "type": "procedure",
-              "label": "Can insert",
-              "help": "Optional check for automated insertion.",
-              "default": "",
-              "trigger": "block_inventory_insert",
-              "dependencies": [
-                "index",
-                "itemstack",
-                "direction"
-              ],
-              "returns": "logic",
-              "showIf": {
-                "key": "hasInventory",
-                "equals": true
-              },
-              "mcreator": "inventoryAutomationPlaceCondition"
-            }
-          ]
         },
         {
-          "title": "Vibrations",
-          "fields": [
-            {
-              "key": "sensitiveToVibration",
-              "type": "boolean",
-              "label": "Listens to vibrations",
-              "help": "Reacts to game events like a sculk sensor.",
-              "default": false,
-              "mcreator": "sensitiveToVibration"
-            },
-            {
-              "key": "vibrationalEvents",
-              "type": "list",
-              "label": "Game events",
-              "help": "Game events it listens to (or one tag).",
-              "default": [],
-              "showIf": {
-                "key": "sensitiveToVibration",
-                "equals": true
-              },
-              "fields": [
-                {
-                  "key": "event",
-                  "type": "text",
-                  "label": "Game event",
-                  "default": ""
-                }
-              ],
-              "mcreator": "vibrationalEvents"
-            },
-            {
-              "key": "vibrationSensitivityRadius",
-              "type": "integer",
-              "label": "Listening radius",
-              "default": 7,
-              "min": 0,
-              "max": 2147483647,
-              "step": 1,
-              "mcreator": "vibrationSensitivityRadius.fixedValue",
-              "showIf": {
-                "key": "sensitiveToVibration",
-                "equals": true
-              }
-            },
-            {
-              "key": "vibrationSensitivityRadiusProcedure",
-              "type": "procedure",
-              "label": "Radius procedure",
-              "help": "Optional procedure returning the radius.",
-              "default": "",
-              "trigger": "block_vibration_radius",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate"
-              ],
-              "returns": "number",
-              "mcreator": "vibrationSensitivityRadius.name",
-              "showIf": {
-                "key": "sensitiveToVibration",
-                "equals": true
-              }
-            },
-            {
-              "key": "canReceiveVibrationCondition",
-              "type": "procedure",
-              "label": "Can receive vibration",
-              "help": "Optional filter for incoming vibrations.",
-              "default": "",
-              "trigger": "block_vibration_check",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate",
-                "entity",
-                "vibrationX",
-                "vibrationY",
-                "vibrationZ"
-              ],
-              "returns": "logic",
-              "showIf": {
-                "key": "sensitiveToVibration",
-                "equals": true
-              },
-              "mcreator": "canReceiveVibrationCondition"
-            },
-            {
-              "key": "onReceivedVibration",
-              "type": "procedure",
-              "label": "On vibration received",
-              "default": "",
-              "trigger": "block_vibration",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate",
-                "entity",
-                "sourceentity",
-                "vibrationX",
-                "vibrationY",
-                "vibrationZ",
-                "distance"
-              ],
-              "showIf": {
-                "key": "sensitiveToVibration",
-                "equals": true
-              },
-              "mcreator": "onReceivedVibration"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "energy_fluid",
-      "title": "Energy and fluid storage",
-      "groups": [
-        {
           "title": "Energy storage",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "hasEnergyStorage",
@@ -3757,6 +4617,8 @@
         },
         {
           "title": "Fluid tank",
+          "collapsed": true,
+          "section": "Block features",
           "fields": [
             {
               "key": "isFluidTank",
@@ -3819,407 +4681,8 @@
             }
           ]
         }
-      ]
-    },
-    {
-      "id": "triggers",
-      "title": "Triggers",
-      "groups": [
-        {
-          "title": "Events",
-          "fields": [
-            {
-              "key": "onRightClicked",
-              "type": "procedure",
-              "label": "Right clicked",
-              "help": "Runs when a player uses the block.",
-              "default": "",
-              "trigger": "block_right_clicked",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "direction",
-                "blockstate",
-                "hitX",
-                "hitY",
-                "hitZ"
-              ],
-              "returns": "actionresulttype",
-              "mcreator": "onRightClicked"
-            },
-            {
-              "key": "onBlockAdded",
-              "type": "procedure",
-              "label": "Placed or added",
-              "help": "Runs when the block appears in the world.",
-              "default": "",
-              "trigger": "block_added",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate",
-                "oldState",
-                "moving"
-              ],
-              "mcreator": "onBlockAdded"
-            },
-            {
-              "key": "onNeighbourBlockChanges",
-              "type": "procedure",
-              "label": "Neighbor changed",
-              "default": "",
-              "trigger": "block_neighbour_changed",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate"
-              ],
-              "mcreator": "onNeighbourBlockChanges"
-            },
-            {
-              "key": "onTickUpdate",
-              "type": "procedure",
-              "label": "Update tick",
-              "help": "Scheduled or random tick.",
-              "default": "",
-              "trigger": "block_tick",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate"
-              ],
-              "mcreator": "onTickUpdate"
-            },
-            {
-              "key": "onRandomUpdateEvent",
-              "type": "procedure",
-              "label": "Client display tick",
-              "help": "Runs on the client now and then; for particles and sounds.",
-              "default": "",
-              "trigger": "block_display_tick",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "blockstate"
-              ],
-              "mcreator": "onRandomUpdateEvent"
-            },
-            {
-              "key": "onDestroyedByPlayer",
-              "type": "procedure",
-              "label": "Broken by player",
-              "default": "",
-              "trigger": "block_destroyed_by_player",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "blockstate"
-              ],
-              "mcreator": "onDestroyedByPlayer"
-            },
-            {
-              "key": "onDestroyedByExplosion",
-              "type": "procedure",
-              "label": "Destroyed by explosion",
-              "default": "",
-              "trigger": "block_destroyed_by_explosion",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world"
-              ],
-              "mcreator": "onDestroyedByExplosion"
-            },
-            {
-              "key": "onStartToDestroy",
-              "type": "procedure",
-              "label": "Player starts breaking",
-              "default": "",
-              "trigger": "block_start_destroy",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "blockstate"
-              ],
-              "mcreator": "onStartToDestroy"
-            },
-            {
-              "key": "onEntityCollides",
-              "type": "procedure",
-              "label": "Entity collides",
-              "default": "",
-              "trigger": "block_entity_collides",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "blockstate"
-              ],
-              "mcreator": "onEntityCollides"
-            },
-            {
-              "key": "onEntityWalksOn",
-              "type": "procedure",
-              "label": "Entity walks on",
-              "default": "",
-              "trigger": "block_entity_walks_on",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "blockstate"
-              ],
-              "mcreator": "onEntityWalksOn"
-            },
-            {
-              "key": "onHitByProjectile",
-              "type": "procedure",
-              "label": "Hit by projectile",
-              "default": "",
-              "trigger": "block_hit_by_projectile",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "direction",
-                "blockstate",
-                "hitX",
-                "hitY",
-                "hitZ"
-              ],
-              "mcreator": "onHitByProjectile"
-            },
-            {
-              "key": "onBlockPlayedBy",
-              "type": "procedure",
-              "label": "Placed by entity",
-              "default": "",
-              "trigger": "block_placed_by",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "itemstack",
-                "blockstate"
-              ],
-              "mcreator": "onBlockPlayedBy"
-            },
-            {
-              "key": "onRedstoneOn",
-              "type": "procedure",
-              "label": "Redstone on",
-              "default": "",
-              "trigger": "block_redstone_on",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate"
-              ],
-              "mcreator": "onRedstoneOn"
-            },
-            {
-              "key": "onRedstoneOff",
-              "type": "procedure",
-              "label": "Redstone off",
-              "default": "",
-              "trigger": "block_redstone_off",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "blockstate"
-              ],
-              "mcreator": "onRedstoneOff"
-            },
-            {
-              "key": "onEntityFallsOn",
-              "type": "procedure",
-              "label": "Entity falls on",
-              "default": "",
-              "trigger": "block_entity_falls_on",
-              "dependencies": [
-                "x",
-                "y",
-                "z",
-                "world",
-                "entity",
-                "blockstate",
-                "distance"
-              ],
-              "mcreator": "onEntityFallsOn"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "generation",
-      "title": "Generation",
-      "groups": [
-        {
-          "title": "Ore generation",
-          "fields": [
-            {
-              "key": "generateFeature",
-              "type": "boolean",
-              "label": "Generate in the world",
-              "help": "Scatter the block through the terrain like an ore.",
-              "default": false,
-              "mcreator": "generateFeature"
-            },
-            {
-              "key": "blocksToReplace",
-              "type": "list",
-              "label": "Replaces",
-              "help": "Blocks (or tags) it can replace.",
-              "default": [],
-              "required": true,
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "fields": [
-                {
-                  "key": "block",
-                  "type": "block",
-                  "label": "Block",
-                  "default": "",
-                  "allowTags": true
-                }
-              ],
-              "mcreator": "blocksToReplace"
-            },
-            {
-              "key": "restrictionBiomes",
-              "type": "list",
-              "label": "Biomes",
-              "help": "Biomes (or one tag) where it generates. Empty means all.",
-              "default": [],
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "fields": [
-                {
-                  "key": "biome",
-                  "type": "biome",
-                  "label": "Biome",
-                  "default": "",
-                  "allowTags": true
-                }
-              ],
-              "mcreator": "restrictionBiomes"
-            },
-            {
-              "key": "generationShape",
-              "type": "select",
-              "label": "Height distribution",
-              "default": "UNIFORM",
-              "options": [
-                {
-                  "value": "UNIFORM",
-                  "label": "Uniform"
-                },
-                {
-                  "value": "TRIANGLE",
-                  "label": "Triangle"
-                }
-              ],
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "mcreator": "generationShape"
-            },
-            {
-              "key": "frequencyPerChunks",
-              "type": "integer",
-              "label": "Veins per chunk",
-              "default": 10,
-              "min": 1,
-              "max": 64,
-              "step": 1,
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "mcreator": "frequencyPerChunks"
-            },
-            {
-              "key": "frequencyOnChunk",
-              "type": "integer",
-              "label": "Vein size",
-              "default": 16,
-              "min": 1,
-              "max": 64,
-              "step": 1,
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "mcreator": "frequencyOnChunk"
-            },
-            {
-              "key": "minGenerateHeight",
-              "type": "integer",
-              "label": "Lowest Y",
-              "default": 0,
-              "min": -64,
-              "max": 320,
-              "step": 1,
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "mcreator": "minGenerateHeight"
-            },
-            {
-              "key": "maxGenerateHeight",
-              "type": "integer",
-              "label": "Highest Y",
-              "default": 64,
-              "min": -64,
-              "max": 320,
-              "step": 1,
-              "showIf": {
-                "key": "generateFeature",
-                "equals": true
-              },
-              "mcreator": "maxGenerateHeight"
-            }
-          ]
-        }
-      ]
+      ],
+      "integrations": true
     }
   ]
 }

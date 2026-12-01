@@ -5,6 +5,7 @@ import { buildProject, runProjectClient, type GradleRun } from "../../src/build/
 import { ensureToolchain } from "../../src/engines/toolchains.ts";
 import { gradleModSetup, loadGradleModProject } from "../../src/projects/gradleMod.ts";
 import { codeRunKey, type BuildEvent, type CodeFile, type CodeProjectInfo } from "../shared/api.ts";
+import { insidePath } from "../../src/fsSafe.ts";
 import { insideProject } from "./ipc.ts";
 import { ownWrite, projectRelative } from "./watch.ts";
 
@@ -46,8 +47,8 @@ export function registerCodeProject(): void {
     return tree(dir);
   });
   ipcMain.handle("code:delete", (_e, dir: string, path: string) => {
-    const file = insideProject(dir, path);
-    if (file === dir) throw new Error("refusing to delete the project");
+    // Never the project folder itself (Q323: compared resolved and case-folded, not against the raw `dir`).
+    const file = insidePath(dir, path, "refusing to delete the project or a path outside it", false);
     ownWrite(file, () => rmSync(file, { recursive: true }));
     return tree(dir);
   });

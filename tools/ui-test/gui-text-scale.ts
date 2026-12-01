@@ -54,10 +54,10 @@ await run(async (app) => {
   assert(saved("guis", "textgui")[1].textScale === undefined, "Ctrl+Z undoes the button text size");
 
   // The toolbar's A- / size / A+ (reopened #93): shown for a label or button, steps the whole selection.
-  const toolbarSize = () => app.eval<string>(`document.querySelector(".procpanel .textctl .textctlval")?.textContent ?? ""`);
-  const textButton = (title: string) => `.procpanel .textctl button[title=${JSON.stringify(title)}]`;
+  const toolbarSize = () => app.eval<string>(`document.querySelector(".gcard .textctl .textctlval")?.textContent ?? ""`);
+  const textButton = (title: string) => `.gcard .textctl button[title=${JSON.stringify(title)}]`;
   await app.click(".guilist .lrow", "Title");
-  await app.waitFor(`document.querySelector(".procpanel .textctl:not(.off)")`);
+  await app.waitFor(`document.querySelector(".gcard .textctl")`);
   assert((await toolbarSize()) === "2x", `toolbar shows the label's size: ${await toolbarSize()}`);
   await app.click(textButton("Bigger text"));
   await app.click(textButton("Bigger text"));
@@ -77,7 +77,7 @@ await run(async (app) => {
   assert(saved("guis", "textgui")[1].textScale === undefined && saved("guis", "textgui")[0].textScale === 2.5, "Ctrl+Z undoes the toolbar step in one go");
 
   // Overlay labels have it too.
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "texthud", { double: true });
   await app.waitFor(`document.querySelector(".guistage .gwidget")`);

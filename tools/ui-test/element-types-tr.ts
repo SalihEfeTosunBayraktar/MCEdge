@@ -16,7 +16,7 @@ for (const language of ["tr", "en"] as const) {
     await app.click(".rtab", tr ? "Mod öğeleri" : "Mod elements");
     await app.waitFor(`[...document.querySelectorAll(".tile")].some((t) => t.textContent.includes("demo"))`, 20000);
     // The New element popup lists the type names.
-    await app.click(".view .actions .abtn.primary");
+    await app.click(".ctxlead .abtn.primary");
     await app.waitFor(`document.querySelector(".ptype")`);
     const names = await app.eval<string[]>(`[...document.querySelectorAll(".pname")].map((n) => n.textContent)`);
     console.log(language, "types", names.join(" | "));
@@ -39,14 +39,14 @@ for (const language of ["tr", "en"] as const) {
     }
     await app.shot(`${OUT}/procedure-form-${language}.png`);
     // A block form: page tabs, groups, labels, help and a select with many options.
-    await app.click(".abtn", tr ? "Öğelere dön" : "Back");
+    await app.click(".ctxbar [data-crumb=section]");
     await app.eval(`document.getElementById("target")?.removeAttribute("id"); [...document.querySelectorAll(".tile")].find((t) => t.textContent.includes("Block of Ruby")).setAttribute("id", "target")`);
     await app.click("#target", undefined, { double: true });
-    await app.waitFor(`document.querySelector(".ltab")`);
-    const tabs = await app.eval<string[]>(`[...document.querySelectorAll(".ltab")].map((n) => n.textContent)`);
+    await app.waitFor(`document.querySelector(".pageindex .pgi")`);
+    const tabs = await app.eval<string[]>(`[...document.querySelectorAll(".pageindex .pgi")].map((n) => n.textContent)`);
     console.log(language, "tabs", tabs.join(" | "));
     assert(tr ? tabs.includes("Sınır kutuları") && tabs.includes("Görünüm") : tabs.includes("Bounding boxes"), "page tabs");
-    await app.click(".ltab", tr ? "Görünüm" : "Visual");
+    await app.click(".pageindex .pgi", tr ? "Görünüm" : "Visual");
     await app.sleep(400);
     const block = await app.eval<string>(`document.body.innerText`);
     assert(tr ? block.includes("Doku") && !block.includes("Texture") : block.includes("Texture"), "block labels by language");

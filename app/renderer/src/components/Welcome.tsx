@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { RecentProject } from "../../../shared/api.ts";
 import { api } from "../api.ts";
+import { prefetchThumbnailRenderer } from "../models/modelThumbnail.ts";
+import { usePerformance } from "../preferences.ts";
 import { language, t } from "../strings.ts";
 import { LogoMark, Wordmark } from "./Brand.tsx";
 import { Icon } from "./Icon.tsx";
@@ -27,6 +29,8 @@ export function Welcome({ error, onPreferences, onOpen, onNew, onStarters, onOpe
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [selected, setSelected] = useState<string>();
   useEffect(() => void api.recentProjects().then(setRecent), []);
+  const render3d = usePerformance().render3d;
+  useEffect(() => void (render3d && prefetchThumbnailRenderer()), [render3d]);
 
   const current = recent.find((r) => r.dir === selected);
   const open = (dir: string) => {

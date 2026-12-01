@@ -89,7 +89,7 @@ await run(async (app) => {
   assert(added.kind === "state_image" && !!added.states?.[0]?.image, `new state image: ${JSON.stringify(added)}`);
 
   // Overlay: the state image is offered and drawn with its preview state.
-  await app.click(".abtn", S["editor.back"]);
+  await app.click(".ctxbar [data-crumb=section]");
   await app.sleep(300);
   await app.click(".tile", "meterhud", { double: true });
   await app.waitFor(`document.querySelector(".guistage .gstate")`);

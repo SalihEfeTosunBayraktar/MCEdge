@@ -23,7 +23,7 @@ KI-Coding-Agenten können es über einen eingebauten MCP-Server live lesen und b
 
 **Mod-Elemente**
 
-- 37 Elementtypen: Item, Block, Werkzeug, Rüstung, Rezept, Kreativ-Tab, Loot-Tabelle, GUI, Overlay, Prozedur,
+- 41 Elementtypen: Item, Block, Werkzeug, Rüstung, Rezept, Kreativ-Tab, Loot-Tabelle, GUI, Overlay, Prozedur,
   Befehl, lebende Entity, Projektil, Flüssigkeit, Pflanze, Verzauberung, Trankeffekt, Partikel, Gemälde, Biom,
   Struktur, Dimension, Dorfbewohner-Beruf und -Handel, Spielregel, Tastenbelegung, Fortschritt und mehr.
 - Formulare mit Hilfetexten, Live-Vorschau und Prüfung pro Feld; ein Problems-Panel mit Schweregraden und
@@ -69,7 +69,7 @@ KI-Coding-Agenten können es über einen eingebauten MCP-Server live lesen und b
 
 **KI-Agenten (MCP)**
 
-- Ein Model-Context-Protocol-Server mit 144 Tools deckt ab, was die App kann: Elemente, Prozeduren, Texturen,
+- Ein Model-Context-Protocol-Server mit 172 Tools deckt ab, was die App kann: Elemente, Prozeduren, Texturen,
   GUI-Layouts, Lokalisierung, Tags, Builds, Client- und Serverläufe, Logs, Screenshots des Spielfensters, Git.
 - Live-Co-Editing: du und der Agent arbeitet gleichzeitig am selben Projekt; offene Editoren übernehmen die
   Änderungen des Agenten Feld für Feld.

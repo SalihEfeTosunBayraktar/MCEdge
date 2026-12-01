@@ -7,7 +7,8 @@ import { assert, copyProject, REPO, run, evidence } from "./cdp.ts";
 
 const project = copyProject(resolve(REPO, "..", "ETREconomy-MCEdge"), "etr");
 const filterSelect = `document.querySelector(".fsel select")`;
-const tiles = `document.querySelectorAll(".tile").length`;
+// A long list draws only the tiles in view (Q285); every element tile says how many there are.
+const tiles = `Number(document.querySelector(".tile[aria-setsize]")?.getAttribute("aria-setsize") ?? 0)`;
 
 await run(async (app) => {
   await app.click(".rtab", "Mod elements");

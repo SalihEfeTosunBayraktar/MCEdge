@@ -1,5 +1,5 @@
 /**
- * KUYRUK #69: icon-only Build and Run buttons beside the engine picker in the title bar. The main process handlers are
+ * KUYRUK #69, Q352: one labelled Run split button beside the engine picker in the title bar (its arrow menu holds Build). The main process handlers are
  * replaced by recorders, so no Gradle build or game starts: the test checks that the buttons exist with tooltips, that
  * they call the same commands as the Build & run menu, and that Run turns into Stop while the client runs.
  * Screenshots go to design/title-run-build/.
@@ -20,14 +20,19 @@ await run(async (app) => {
     }
     return true;
   })()`);
-  const info = await app.eval<{ text: string; run: string; build: string; engine: boolean }>(`({
-    text: ${btn("top-run")}.textContent + ${btn("top-build")}.textContent,
-    run: ${btn("top-run")}.title, build: ${btn("top-build")}.title,
-    engine: !!document.querySelector(".enginebtn") && ${btn("top-run")}.compareDocumentPosition(document.querySelector(".enginebtn")) !== 0,
+  const info = await app.eval<{ text: string; run: string; more: string; engine: boolean; old: number }>(`({
+    text: ${btn("top-run")}.textContent, run: ${btn("top-run")}.title, more: ${btn("top-run-more")}.title,
+    engine: !!document.querySelector(".enginebtn") && !!(${btn("top-run")}.compareDocumentPosition(document.querySelector(".enginebtn")) & Node.DOCUMENT_POSITION_FOLLOWING),
+    old: document.querySelectorAll(".tbtn, .themebtn, .prefsbtn").length,
   })`);
-  assert(info.text === "" && info.engine, `icon only, beside the engine picker: ${JSON.stringify(info)}`);
-  assert(/Run client/.test(info.run) && /Build/.test(info.build), `tooltips: ${info.run} / ${info.build}`);
+  assert(info.text === "Run" && info.engine && info.old === 0, `labelled Run, before the engine picker, no icon buttons left: ${JSON.stringify(info)}`);
+  assert(/Run client/.test(info.run) && info.more, `tooltips: ${info.run} / ${info.more}`);
   await app.shot(`${OUT}/idle.png`);
+  await app.click('[data-testid="top-run-more"]');
+  const entries = await app.eval<string[]>(`[...document.querySelectorAll(".runsplit .menulist [role=menuitem]")].map((b) => b.textContent)`);
+  assert(["Build", "Build all engines", "Run another client", "Run server", "Export"].every((l) => entries.some((e) => e.startsWith(l))), `arrow menu: ${entries.join(" | ")}`);
+  await app.shot(`${OUT}/menu.png`);
+  await app.key("Escape");
 
   const calls = () => app.mainEval<string>(`JSON.stringify(globalThis.__calls)`);
   await app.click('[data-testid="top-run"]');
@@ -36,7 +41,9 @@ await run(async (app) => {
   await app.shot(`${OUT}/running.png`);
   await app.click('[data-testid="top-run"]'); // Stop; the stubbed run never reports the end, so the build state stays.
 
+  await app.click('[data-testid="top-run-more"]');
   await app.click('[data-testid="top-build"]');
+  await app.click('[data-testid="top-run-more"]');
   await app.waitFor(`${btn("top-build")}.disabled`);
   assert((await calls()).includes("build:run"), `Build calls the build: ${await calls()}`);
 }, { project: exampleProject() });

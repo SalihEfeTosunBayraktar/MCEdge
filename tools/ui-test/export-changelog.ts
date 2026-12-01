@@ -7,11 +7,11 @@
  * design/168/ (en and tr, dark and light).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LAST_EXPORT, recordExport } from "../../src/vcs/changelog.ts";
 import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/168");
 const project = exampleProject();
@@ -78,7 +78,7 @@ for (const language of ["en", "tr"]) {
 
     if (!process.env.EXPORT || language !== "tr") return;
     // A real export of one engine (in the last run, as it moves the start of the changelog): when it builds, the export is remembered and the next changelog is empty.
-    const folder = join(mkdtempSync(join(tmpdir(), "mcedge-export-")), "dist");
+    const folder = join(makeTempDir("mcedge-export-"), "dist");
     await app.setValue(".exportdlg .fpair > input", folder);
     await app.click(".exportdlg button[type=submit]");
     await app.waitFor(`document.querySelector(".exportdlg .eres")`, 15 * 60_000);

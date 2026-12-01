@@ -9,7 +9,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openDetails, run, type App, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/211");
@@ -96,10 +96,13 @@ for (const language of ["en", "tr"]) {
       await app.click(row(a));
       await modClick(app, row(b));
       await modClick(app, row(c));
-      assert((await app.eval<string>(`document.querySelector(".split aside, .panel, .side")?.textContent ?? document.body.textContent`)).includes(`3 ${tab.kind} selected`), `${tab.kind}: details show the count`);
+      await openDetails(app);
+      assert((await app.eval<string>(`document.querySelector(".griddrawer")?.textContent ?? document.body.textContent`)).includes(`3 ${tab.kind} selected`), `${tab.kind}: details show the count`);
       await app.shot(`${OUT}/${tab.kind}-selected-en-dark.png`);
       await app.click(".texmove .abtn");
-      await app.click(".menulist button", "Pack/Inner");
+      // The Move menu is a tree (Q363): Pack opens to show Inner.
+      await app.click(".menulist .mchev:not(.none)");
+      await app.click(".menulist button", "Inner");
       await until(app, () => [a, b, c].every((k) => stored(project, tab.kind).placement[k] === "Pack/Inner"), `${tab.kind} moved: ${JSON.stringify(stored(project, tab.kind))}`);
       for (const k of [a, b, c]) assert(existsSync(join(project, tab.file(k))), `${k} did not move on disk`);
       assert(whole().folders !== undefined && !whole().folders.includes("Pack"), "the Textures part of the file is untouched");

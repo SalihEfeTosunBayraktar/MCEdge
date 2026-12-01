@@ -2,11 +2,10 @@
  * MCP side of KUYRUK #8: a plain Gradle mod (copy of ETREconomy-Legacy) offers the file, build/run, export_jar
  * and git tools but no MCEdge element tools. `--build` exports the jar with the mod's own wrapper (heavy).
  */
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { copyProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const project = copyProject("C:/MyProjects/AI-Assisted/ETREconomy-Legacy", "ETREconomy-Legacy");
 const mcp = await connect(project);
@@ -16,7 +15,7 @@ try {
   const info = await mcp.call("project_info");
   assert(info.kind === "gradle" && info.jdk === 8, "project_info: Gradle mod on JDK 8");
   if (process.argv.includes("--build")) {
-    const folder = mkdtempSync(join(tmpdir(), "mcedge-etr-jar-"));
+    const folder = makeTempDir("mcedge-etr-jar-");
     const result = await mcp.call("export_jar", { folder });
     assert(result.ok && existsSync(result.jar), `export_jar ${result.jar}`);
   }

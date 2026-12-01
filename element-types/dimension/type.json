@@ -763,6 +763,32 @@
               "mcreator": "igniterRarity"
             },
             {
+              "key": "igniterUses",
+              "type": "integer",
+              "label": "Igniter uses",
+              "help": "How many times the igniter can be used before it breaks.",
+              "default": 64,
+              "min": 1,
+              "step": 1,
+              "showIf": {
+                "key": "enableIgniter",
+                "equals": true
+              },
+              "mcreator": "igniterUses"
+            },
+            {
+              "key": "igniterSound",
+              "type": "sound",
+              "label": "Igniter use sound",
+              "help": "Played when the igniter lights a portal.",
+              "default": "minecraft:item.flintandsteel.use",
+              "showIf": {
+                "key": "enableIgniter",
+                "equals": true
+              },
+              "mcreator": "igniterSound"
+            },
+            {
               "key": "creativeTabs",
               "type": "multiselect",
               "elementTypes": [

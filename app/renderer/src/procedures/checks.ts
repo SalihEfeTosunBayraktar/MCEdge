@@ -61,6 +61,7 @@ export function procedureWarnings(snapshot: ProjectSnapshot, element: Element, i
     path: w.path,
     message: w.kind === "missing_dependency" ? t("proc.warn.missingDeps", { deps: (w.deps ?? []).join(", ") })
       : w.kind === "not_generated" ? t("proc.warn.notGenerated", { engine: engine?.name ?? "" })
+        : w.kind === "java_loader" ? t("proc.warn.javaLoader", { loader: w.loader ?? "", engine: engine?.name ?? "" })
         : w.kind === "unknown_variable" ? t("proc.warn.variable")
           : w.kind === "unknown_procedure" ? t("proc.warn.procedure")
             : w.kind === "unknown_block" ? t("proc.warn.unknownBlock", { block: w.block })

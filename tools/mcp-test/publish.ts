@@ -12,11 +12,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const MR_TOKEN = "mr-test-token";
 const CF_TOKEN = "cf-test-token";
@@ -80,7 +80,7 @@ const server = createServer((req, res) => {
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
-const userData = mkdtempSync(join(tmpdir(), "mcedge-publish-prefs-"));
+const userData = makeTempDir("mcedge-publish-prefs-");
 writeFileSync(join(userData, "app-state.json"), JSON.stringify({ preferences: { modrinthToken: MR_TOKEN, curseforgeToken: CF_TOKEN } }));
 const env = { MCEDGE_MODRINTH_API: `${base}/mr/v2`, MCEDGE_CURSEFORGE_UPLOAD_API: `${base}/cf/api`, MCEDGE_USER_DATA: userData };
 delete process.env.MCEDGE_MODRINTH_TOKEN;

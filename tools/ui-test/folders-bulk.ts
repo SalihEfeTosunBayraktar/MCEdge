@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { connect } from "../mcp-test/client.ts";
-import { assert, copyProject, REPO, run, type App, evidence } from "./cdp.ts";
+import { assert, copyProject, newGridFolder, REPO, run, type App, evidence } from "./cdp.ts";
 
 const project = copyProject(resolve(REPO, "..", "ETREconomy-MCEdge"), "etr");
 const OUT = evidence("design/folders");
@@ -20,7 +20,7 @@ const click = (app: App, index: number, modifier: "ctrlKey" | "shiftKey" | "") =
   tile.focus();
   tile.dispatchEvent(new MouseEvent("click", { bubbles: true, ...mods }));
 })()`);
-const disabled = (app: App, label: string) => app.eval<boolean>(`[...document.querySelectorAll(".view .actions .abtn")].find((b) => b.textContent.includes(${JSON.stringify(label)})).disabled`);
+const disabled = (app: App, label: string) => app.eval<boolean>(`[...document.querySelectorAll(".selbar .abtn")].find((b) => b.textContent.includes(${JSON.stringify(label)})).disabled`);
 
 await run(async (app) => {
   await app.click(".rtab", "Mod elements");
@@ -28,7 +28,7 @@ await run(async (app) => {
   await app.setValue(".findbar .search input", "money_");
   await app.waitFor(`document.querySelectorAll(".tile:not(.foldertile)").length >= 6`);
 
-  await app.click(".view .actions .abtn", "New folder");
+  await newGridFolder(app);
   await app.eval(`(() => { const input = document.querySelector(".foldername"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Bulk"); input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await app.key("Enter");
   await app.waitFor(`document.querySelectorAll(".tile:not(.foldertile)").length >= 6`);

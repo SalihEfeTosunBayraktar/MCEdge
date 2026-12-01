@@ -4,12 +4,12 @@
 // dev, all and javadoc jars never count.
 // usage: node tools/codegen-test/find-jar-check.ts
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { findJar } from "../../src/build/gradle.ts";
+import { makeTempDir } from "../test-temp.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "mcedge-findjar-"));
+const dir = makeTempDir("mcedge-findjar-");
 try {
   const libs = join(dir, "build", "libs");
   mkdirSync(libs, { recursive: true });

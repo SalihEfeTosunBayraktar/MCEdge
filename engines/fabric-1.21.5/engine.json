@@ -20,7 +20,8 @@
   "versions": {
     "loom": "1.19.3",
     "loader": "0.20.1",
-    "fabricApi": "0.128.2+1.21.5"
+    "fabricApi": "0.128.2+1.21.5",
+    "teamRebornEnergy": "4.2.0"
   },
   "creativeTabs": {
     "BUILDING_BLOCKS": "BUILDING_BLOCKS",

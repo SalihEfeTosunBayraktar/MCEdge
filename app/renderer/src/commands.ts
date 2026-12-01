@@ -21,6 +21,8 @@ export interface Commands {
   closeProject: () => void;
   /** File > Open project folder: the open project in the OS file manager (Q210). */
   openProjectFolder: () => void;
+  /** Build & run > Open client folder / Open worlds folder: the selected engine's test client run folder or its saves (Q360). */
+  openRunFolder: (what: "run" | "saves") => void;
   build: (all: boolean) => void;
   /** Build > Regenerate code: generates the selected engine's project again without building (KUYRUK 131). */
   regenerate: () => void;
@@ -29,6 +31,10 @@ export interface Commands {
   run: () => void;
   stop: () => void;
   toggleTheme: () => void;
+  /** True while a section rail is on screen (an open project or code project). */
+  hasRail: boolean;
+  /** Ctrl+\: collapse the left menu to icons or expand it to labels (remembered). */
+  toggleRail: () => void;
   /** Window > Simple mode (Q244). */
   toggleSimpleMode: () => void;
   go: (section: Section) => void;
@@ -39,6 +45,7 @@ export interface Commands {
   createPack: () => void;
   /** KUYRUK 135: File > Import project from ZIP, Tools > Minecraft data lists, Build & run > Cancel task, Clear Gradle caches, Run Gradle task. */
   importProjectZip: () => void;
+  importMcreator: () => void;
   showDataLists: () => void;
   cancelTask: () => void;
   clearGradleCaches: () => void;

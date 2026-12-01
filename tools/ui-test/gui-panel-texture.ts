@@ -1,13 +1,14 @@
 /**
- * KUYRUK #83, #84: in the GUI editor's narrow side panel the texture grid opens over the window (a portal on
- * document.body, fully inside the window, wide enough to see the textures) and a cell click picks the texture; the
- * side panel grip resizes the panel and the width is remembered after a restart. Screenshots go to design/gui-editor/.
+ * KUYRUK #83, #84: in the GUI editor's narrow properties card the texture grid opens over the window (a portal on
+ * document.body, fully inside the window, wide enough to see the textures) and a cell click picks the texture. (The side
+ * panel's resize grip and its remembered width are gone since the card of Q352 phase 5 has a fixed width.)
+ * Screenshots go to design/gui-editor/.
  */
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, exampleProject, launchApp, type App, evidence } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const OUT = evidence("design/gui-editor");
 const project = exampleProject();
@@ -16,7 +17,7 @@ addElement(project, "gui", "panelgui", {
   components: [{ kind: "image", x: 20, y: 20, width: 16, height: 16, image: "textures/ruby.png" }],
 });
 const saved = () => (JSON.parse(readFileSync(join(project, "elements", "guis", "panelgui.json"), "utf8")) as { components: { image?: string }[] }).components;
-const panelWidth = (app: App) => app.eval<number>(`Math.round(document.querySelector(".procpanel").getBoundingClientRect().width)`);
+const panelWidth = (app: App) => app.eval<number>(`Math.round(document.querySelector(".gcard").getBoundingClientRect().width)`);
 const open = async (app: App) => {
   // After a restart the editor tab comes back by itself (KUYRUK 130).
   await app.waitFor(`document.querySelector(".tile, .guistage .gwidget")`);
@@ -26,11 +27,10 @@ const open = async (app: App) => {
 
 let failed = false;
 // Own user data folder, kept between the two runs (localStorage holds the width).
-const userData = mkdtempSync(join(tmpdir(), "mcedge-ui-data-"));
+const userData = makeTempDir("mcedge-ui-data-");
 let app = await launchApp({ project, userData, width: 1280, height: 800 });
 try {
   await open(app);
-  assert(await panelWidth(app) === 300, `default panel width: ${await panelWidth(app)}`);
   await app.click(".lrow", "Image");
   await app.waitFor(`document.querySelector(".guiform .texpicked")`);
   await app.click(".guiform .texpicked");
@@ -57,38 +57,10 @@ try {
   assert(!(await app.eval<boolean>(`!!document.querySelector(".texpop")`)), "picking closes the grid");
   assert(saved()[0].image === "textures/ruby_apple.png", `picked texture saved: ${saved()[0].image}`);
 
-  // Panel grip: drag 200 px to the left, the panel grows.
-  const grip = await app.rect(".procpanel .panelgrip");
-  const from: [number, number] = [grip.x + grip.width / 2, 300];
-  await app.drag(from, [from[0] - 200, 300], 10);
-  await app.sleep(200);
-  const wide = await panelWidth(app);
-  console.log("panel after drag", wide);
-  assert(wide >= 490 && wide <= 510, `panel resized by the grip: ${wide}`);
-  await app.shot(`${OUT}/panel-resized-dark.png`);
-  // Narrower than the minimum is clamped to 260.
-  const grip2 = await app.rect(".procpanel .panelgrip");
-  await app.drag([grip2.x + grip2.width / 2, 300], [grip2.x + 600, 300], 10);
-  assert(await panelWidth(app) === 260, `minimum width 260: ${await panelWidth(app)}`);
-  const grip3 = await app.rect(".procpanel .panelgrip");
-  await app.drag([grip3.x + grip3.width / 2, 300], [grip3.x - 170, 300], 10);
-  const kept = await panelWidth(app);
-  assert(kept >= 420 && kept <= 440, `resized again: ${kept}`);
-  // Quit the way the user does (close() kills the process, before Chromium writes localStorage to disk).
-  await app.mainEval(`(process.mainModule ? process.mainModule.require : require)("electron").app.quit()`).catch(() => {});
-  await app.sleep(3000);
-  await app.close();
-
-  app = await launchApp({ userData, width: 1280, height: 800 });
-  await app.waitFor(`document.querySelector(".grid tbody tr")`);
-  await app.click(".grid tbody tr", undefined, { double: true });
-  await app.waitFor(`document.querySelector(".rail")`);
-  await open(app);
-  const restored = await panelWidth(app);
-  console.log("panel after restart", restored);
-  assert(restored === kept, `width remembered after restart: ${restored} (was ${kept})`);
+  // The properties card has a fixed width (the resizable side panel and its grip went with Q352 phase 5).
+  assert(await panelWidth(app) === 330, `card width: ${await panelWidth(app)}`);
   await app.setTheme("light");
-  await app.shot(`${OUT}/panel-restored-light.png`);
+  await app.shot(`${OUT}/panel-card-light.png`);
   console.log("PASS");
 } catch (error) {
   console.error("FAIL", error);

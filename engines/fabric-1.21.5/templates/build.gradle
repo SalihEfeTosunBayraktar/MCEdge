@@ -15,7 +15,8 @@ base { archivesName = '{{mod.id}}' }
     mappings loom.officialMojangMappings()
     modImplementation 'net.fabricmc:fabric-loader:{{versions.loader}}'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:{{versions.fabricApi}}'
-{{#each integrationGradle}}    {{line}}
+{{#if fabricEnergy}}    include modImplementation('teamreborn:energy:{{versions.teamRebornEnergy}}')
+{{/if}}{{#each integrationGradle}}    {{line}}
 {{/each}}}
 
 java.toolchain.languageVersion = JavaLanguageVersion.of({{java}})

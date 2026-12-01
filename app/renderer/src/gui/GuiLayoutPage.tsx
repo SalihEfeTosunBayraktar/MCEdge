@@ -1,13 +1,16 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { visibility, type FieldDef, type GroupDef } from "../../../../src/elements/model.ts";
 import type { Element, ProjectSnapshot } from "../../../shared/api.ts";
 import { FieldList, type FormContext } from "../components/ElementFields.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { Texture } from "../components/Texture.tsx";
 import { ActionButton, ContextMenu, Dialog, FormGroup, FormRow, MenuList, type MenuItem, Separator, ShortcutsButton } from "../components/ui.tsx";
-import { EditorShell, RailButton, RailSeparator, setDockSection, StatusItems, ZoomGroup, type DockSection } from "../dock/Dock.tsx";
+import { EditorShell, ZoomBadge, ZoomGroup } from "../dock/Dock.tsx";
 import { useTexture } from "../hooks/useTexture.ts";
 import { useCtrlWheel } from "../hooks/useCtrlWheel.ts";
+import { useStoredFlag } from "../hooks/useStoredFlag.ts";
+import { useStoredSet } from "../hooks/useStoredSet.ts";
 import { api } from "../api.ts";
 import { VanillaHud } from "./VanillaHud.tsx";
 import { WidgetTexture } from "./WidgetTexture.tsx";
@@ -15,9 +18,10 @@ import { loadPreviewTexture } from "../textures/animatedTexture.ts";
 import { playbackModeOf, type PlaybackMode } from "../../../../src/resources/textureAnimation.ts";
 import { imageFilterOf } from "../../../../src/resources/imageFilter.ts";
 import { PixelText } from "./PixelText.tsx";
+import { FontSourceContext, useFontSource, useTextFont } from "../fonts/textFont.ts";
 import { freeLayerName, hiddenIn, layerOf, layersOf, pinned, sortByLayer, type Layer } from "./layers.ts";
 import { t, type StringKey } from "../strings.ts";
-import { anchorOffset, guiScaleFor, overlayScreen, RESOLUTIONS, widgetAnchor } from "../../../../src/elements/overlayLayout.ts";
+import { anchorOffset, guiScaleFor, overheadHead, overlayScreen, RESOLUTIONS, widgetAnchor } from "../../../../src/elements/overlayLayout.ts";
 import {
   asWidgets, imageStates, previewStateOf, CLIPBOARD_TAG, sharedFields, sharedValue, labelBackgroundCss, cloneWidgets, drawOrder, fieldChange, hoverFile, toggleTextures, freeGroupName, gridCells, withGroups, gridOf, inventoryFrames, newWidget, num, OVERLAY_KINDS, OVERLAY_SIZE, SIZED, snapX, snapY, textScaleOf, widgetBox, widgetFields,
   WIDGET_KINDS, type Grid, type Widget, type WidgetKind,
@@ -38,6 +42,8 @@ interface Props {
   elementActions: React.ReactNode;
   /** Icon, name, type and badges of the element, shown in the top bar. */
   identity: React.ReactNode;
+  /** The last outside change merged into the draft (an agent's write_gui_layout): the paths it took. */
+  outside?: { taken: string[]; at: number };
 }
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -50,6 +56,8 @@ const stepZoom = (z: number, d: number) => (d > 0 ? ZOOMS.find((v) => v > z + 1e
 const fitZoom = (box: { w: number; h: number }, w: number, h: number) =>
   Math.min(ZOOMS.at(-1)!, Math.max(ZOOMS[0], Math.floor(Math.min((box.w - 44) / w, (box.h - 44) / h) * 4) / 4));
 const MAX_UNDO = 100;
+/** Fields the properties card lists before "All properties" (the rest are look, conditions and procedures). */
+const ESSENTIAL = ["name", "text", "image", "id", "x", "y", "width", "height", "procedure", "checked"];
 const HUD_KEY = "overlayHud";
 
 /** Widgets copied with Ctrl+C, kept while the app runs so they paste into another GUI too (the system clipboard has them as JSON). */
@@ -71,10 +79,11 @@ async function readClipboard(): Promise<Widget[]> {
  * player inventory), widgets placed, moved and resized on it with optional grid snapping, and a side panel with
  * the selected widget's properties and the rest of the element's settings.
  */
-export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, all, onChange, elementActions, identity }: Props) {
+export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, all, onChange, elementActions, identity, outside }: Props) {
   const overlay = typeId === "overlay";
   const widgets = asWidgets(draft[layout.key]);
   const layers = layersOf(draft.layers, t("gui.layer.default"));
+  const fontSource = useFontSource(snapshot, ctx.engine?.minecraft);
   /** Layer new widgets go on. */
   const [activeLayer, setActiveLayer] = useState(0);
   const active = Math.min(activeLayer, layers.length - 1);
@@ -85,6 +94,18 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
   /** Preview: the screen without selection frames, handles, slot numbers and grid; nothing is edited. */
   const [preview, setPreview] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** The layers and widgets tree at the top left of the canvas (Q352 phase 5): open by default except in narrow windows. */
+  const [drawer, setDrawer] = useStoredFlag("gui.drawer", !window.matchMedia("(max-width: 1099.5px)").matches);
+  /** The context bar's two pages: the canvas, or the screen's own settings and triggers. */
+  const [page, setPage] = useState<"editor" | "settings">("editor");
+  /** The properties card lists the main fields; "All properties" lists every one (remembered). */
+  const [allProps, setAllProps] = useStoredFlag("gui.allProps", false);
+  /** The align edges beside the floating selection bar. */
+  const [alignOpen, setAlignOpen] = useState(false);
+  /** The context bar's tail slot, where the editor's undo, pages and preview sit. */
+  const [tail, setTail] = useState<HTMLElement>();
+  useLayoutEffect(() => setTail(document.querySelector<HTMLElement>(".ctxbar [data-slot=tail]") ?? undefined), []);
+  const selbar = useRef<HTMLDivElement>(null);
   /** Widget whose name is being edited in the list (double click or F2). */
   const [renaming, setRenaming] = useState<number>();
   /** Right-click menu: where, and which page (the main list, the layers, the align edges). */
@@ -124,7 +145,22 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
   const pick = (index: number, single?: boolean) => selectAll(single ? [index] : withGroups(widgets, [index]));
   /** Group names in list order. */
   const groupNames = [...new Set(widgets.map((w) => w.group).filter((g): g is string => !!g))];
-  const [expanded, setExpanded] = useState<string[]>([]);
+  /** The tree's open nodes, per project and GUI (Q372, like the texture folders of Q364): `l:<layer>` and `g:<group>`; all start closed. */
+  const [openNodes, setOpenNodes] = useStoredSet(`gui.tree.open:${snapshot.dir}:${typeId}/${draft.id}`);
+  const expanded = [...openNodes].filter((n) => n.startsWith("g:")).map((n) => n.slice(2));
+  const toggleNode = (id: string) => setOpenNodes((was) => {
+    const next = new Set(was);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  /** Moves a node's state to its new name (a renamed layer or group keeps what the user opened). */
+  const renameNode = (from: string, to: string) => setOpenNodes((was) => {
+    if (!was.has(from)) return new Set(was);
+    const next = new Set(was);
+    next.delete(from);
+    next.add(to);
+    return next;
+  });
   const inventory = !overlay && num(draft.type) === 1
     ? inventoryFrames(width, height, num(draft.inventoryOffsetX), num(draft.inventoryOffsetY)) : [];
   const inventoryBox: Box[] = inventory.length ? [{ x: inventory[0].x, y: inventory[0].y, w: 9 * 18, h: 76 }] : [];
@@ -157,6 +193,18 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     }
   };
   const setFields = (fields: Record<string, unknown>, coalesce?: string) => commit(latest.current, coalesce, fields);
+  // An outside change of the widgets or tracked fields starts the history over (Q332): an undo step from before it would
+  // put back the old list and silently delete what the agent added.
+  useEffect(() => {
+    // "." is the whole element (the draft had no edits of its own).
+    const roots = outside?.taken.map((path) => (path === "." ? path : path.split(/[.[]/)[0])) ?? [];
+    if (!roots.some((root) => root === "." || root === layout.key || tracked.includes(root))) return;
+    undo.current = [];
+    redo.current = [];
+    lastEdit.current = undefined;
+    // Runs when a new outside change was merged.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outside?.at]);
   const step = (from: React.RefObject<Snap[]>, to: React.RefObject<Snap[]>) => {
     const prev = from.current.pop();
     if (!prev) return;
@@ -195,6 +243,7 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     // Widgets without a layer are on the first one, so they follow it too.
     commit(widgets.map((w) => (layerOf(layers, w).name === old ? { ...w, layer: name } : w)), `layer.${index}`,
       { layers: layers.map((l, i) => (i === index ? { ...l, name } : l)) });
+    renameNode(`l:${old}`, `l:${name}`);
   };
   const toggleLayer = (index: number, key: "hidden" | "locked") => setLayers(layers.map((l, i) => (i === index ? { ...l, [key]: !l[key] } : l)));
   const moveLayer = (index: number, by: number) => {
@@ -229,7 +278,6 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     const { x, y } = freeSpot(widgetBox(base), [...widgets.map((w) => widgetBox(w)), ...inventoryBox], width, height, grid);
     const added = { ...base, x, y, layer: layers[active].name };
     commitSorted([...widgets, added], layers, added);
-    setDockSection("gui.props", true);
   };
   const remove = () => {
     if (current === undefined) return;
@@ -284,13 +332,19 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
       return !d || pinned(layers, w) ? w : { ...w, x: num(w.x) + d.dx, y: num(w.y) + d.dy };
     }));
   };
+  // A widget picked on the canvas (or moved to another layer) opens its layer and group in the tree, so its row is in sight.
+  const reveal = JSON.stringify(selection.filter((i) => widgets[i]).flatMap((i) => [`l:${layerOf(layers, widgets[i]).name}`, ...(widgets[i].group ? [`g:${widgets[i].group}`] : [])]));
+  useEffect(() => {
+    const ids = JSON.parse(reveal) as string[];
+    if (ids.length) setOpenNodes((was) => (new Set([...was, ...ids])));
+  }, [reveal]);
   // ---- groups ----
   /** Puts the selection in one new group (members of other groups move over). */
   const group = () => {
     if (selection.length < 2) return;
     const name = freeGroupName(widgets, t("gui.group.name"));
     commit(widgets.map((w, i) => (selection.includes(i) ? { ...w, group: name } : w)));
-    setExpanded([...expanded, name]);
+    setOpenNodes((was) => new Set(was).add(`g:${name}`));
   };
   const ungroup = () => {
     if (!selection.some((i) => widgets[i].group)) return;
@@ -300,7 +354,7 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     const next = name.trim();
     if (!next || next === old || groupNames.includes(next)) return;
     commit(widgets.map((w) => (w.group === old ? { ...w, group: next } : w)));
-    setExpanded(expanded.map((g) => (g === old ? next : g)));
+    renameNode(`g:${old}`, `g:${next}`);
   };
   /** Locks or hides every member of a group (on when any member is off). */
   const toggleGroup = (name: string, key: "editLocked" | "editHidden") => {
@@ -331,7 +385,6 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     const placed = source.map((w) => ({ ...w, layer: w.layer && names.has(w.layer) ? w.layer : layers[active].name }));
     const copies = cloneWidgets(placed, list, k * grid.sx, k * grid.sy);
     commitSelecting([...list, ...copies], copies);
-    setDockSection("gui.props", true);
   };
   /** Replaces widget `index` by an N x M grid of it, all in one new group, selected. */
   const makeGrid = (index: number, rows: number, cols: number, stepX: number, stepY: number) => {
@@ -389,7 +442,7 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
       { label: t("gui.menu.duplicate"), shortcut: "Ctrl+D", onClick: on(duplicate) },
       { label: t("gui.menu.copy"), shortcut: "Ctrl+C", onClick: on(copy) },
       { label: t("gui.menu.paste"), shortcut: "Ctrl+V", onClick: () => void paste() },
-      { label: t("gui.menu.rename"), shortcut: "F2", onClick: current !== undefined ? () => (setDockSection("gui.props", true), setRenaming(current)) : undefined },
+      { label: t("gui.menu.rename"), shortcut: "F2", onClick: current !== undefined ? () => (setDrawer(true), setRenaming(current)) : undefined },
       { label: "", separator: true },
       { label: t("gui.group"), shortcut: "Ctrl+G", onClick: selection.length > 1 ? group : undefined },
       { label: t("gui.ungroup"), shortcut: "Ctrl+Shift+G", onClick: grouped ? ungroup : undefined },
@@ -426,7 +479,6 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     const together = mode === "move" && selection.length > 1 && selection.includes(index) && !e.altKey;
     if (!together) pick(index, e.altKey);
     const moving = together ? selection : e.altKey ? [index] : withGroups(widgets, [index]);
-    setDockSection("gui.props", true);
     // A locked widget is picked like any other but never dragged.
     if (pinned(layers, widgets[index])) return;
     stage.current?.setPointerCapture(e.pointerId);
@@ -465,9 +517,12 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
 
   // ---- keyboard: delete, nudge, undo ----
   const keys = useRef<(e: KeyboardEvent) => void>(undefined);
+  // The settings page has fields of its own: Delete and the arrows there must not reach the widgets behind it.
+  const pageRef = useRef(page);
+  pageRef.current = page;
   keys.current = (e) => {
     const target = e.target as HTMLElement;
-    if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) || target.isContentEditable) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) || target.isContentEditable || pageRef.current !== "editor") return;
     const by = e.shiftKey ? (grid.snap ? grid.sx : 10) : 1;
     const byY = e.shiftKey ? (grid.snap ? grid.sy : 10) : 1;
     const k = e.key;
@@ -476,7 +531,7 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
       ? (lower === "z" && !e.shiftKey ? () => step(undo, redo) : lower === "y" || (lower === "z" && e.shiftKey) ? () => step(redo, undo)
         : lower === "g" ? (e.shiftKey ? ungroup : group) : lower === "d" ? duplicate : lower === "c" && selection.length ? copy : lower === "v" ? () => void paste() : undefined)
       : k === "Delete" || k === "Backspace" ? (current !== undefined && pinned(layers, widgets[current]) ? undefined : remove)
-      : k === "F2" ? (current !== undefined ? () => (setDockSection("gui.props", true), setRenaming(current)) : undefined)
+      : k === "F2" ? (current !== undefined ? () => (setDrawer(true), setRenaming(current)) : undefined)
       : k === "Escape" ? () => (preview ? setPreview(false) : setSelected(undefined))
       // Page Up / Page Down select the previous / next widget, so a widget can be chosen without the mouse (Q248).
       : (k === "PageDown" || k === "PageUp") && widgets.length ? () => pick(((current ?? (k === "PageDown" ? -1 : widgets.length)) + (k === "PageDown" ? 1 : -1) + widgets.length) % widgets.length, true)
@@ -518,7 +573,9 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
     // The canvas size is left out on purpose: dragging its corner must not rescale the stage under the pointer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitted, areaSize]);
-  const previewed = overlay && screenIndex >= 0 ? RESOLUTIONS[screenIndex] : undefined;
+  /** An overlay above entities (Q355) is drawn in the world: no screen to preview, the head it stands over instead. */
+  const overhead = overlay && draft.overlayTarget === "AboveEntity" ? overheadHead(draft) : undefined;
+  const previewed = overlay && !overhead && screenIndex >= 0 ? RESOLUTIONS[screenIndex] : undefined;
   const shown = previewed ? overlayScreen(draft, previewed.width, previewed.height, guiSetting) : undefined;
   shownRef.current = !!shown;
   const stageW = shown ? shown.screenWidth : width, stageH = shown ? shown.screenHeight : height;
@@ -561,184 +618,215 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
   const setGrid = (key: "gridSx" | "gridSy" | "gridOx" | "gridOy", value: number) => setFields({ [key]: value }, `grid.${key}`);
   const panelBg = !overlay && draft.renderBgLayer !== false;
 
-  const sections: DockSection[] = [
-    // Layers and Widgets come before the properties: selecting a widget grows the properties, and the list the user is
-    // clicking in (a double click renames) must not move under the pointer.
-    {
-      id: "gui.layers", icon: "tiles", title: t("gui.layers"), badge: String(layers.length), defaultOpen: true,
-      body: (
-        <>
-          <LayerList layers={layers} active={active} onActive={setActiveLayer} onAdd={addLayer} onRename={renameLayer}
-                    onToggle={toggleLayer} onMove={moveLayer} onRemove={removeLayer} />
-        </>
-      ),
-    },
-    {
-      id: "gui.widgets", icon: "box", title: t("gui.widgets"), badge: String(widgets.length), defaultOpen: true,
-      body: (
-        <>
-          <WidgetList widgets={widgets} layers={layers} selection={selection}
-                    onSelect={(i, add) => (add ? toggleSelected(i, true) : setSelected(i))}
-                    onSelectGroup={(name, add) => {
-                      const members = widgets.flatMap((w, i) => (w.group === name ? [i] : []));
-                      if (!add) return selectAll(members);
-                      selectAll(members.every((i) => selection.includes(i)) ? selection.filter((i) => !members.includes(i)) : [...selection, ...members.filter((i) => !selection.includes(i))]);
-                    }}
-                    expanded={expanded} onExpand={(name) => setExpanded(expanded.includes(name) ? expanded.filter((g) => g !== name) : [...expanded, name])}
-                    onGroupToggle={toggleGroup} onGroupRename={renameGroup}
-                    renaming={renaming} onRenameStart={setRenaming} onRename={rename} />
-                  {selection.length > 1 && <p className="hint nomargin">{t("gui.multiHint", { count: selection.length })}</p>}
-        </>
-      ),
-    },
-    {
-      id: "gui.props", icon: "edit", title: t("dock.properties"), defaultOpen: true,
-      badge: selection.length > 1 ? t("gui.multi.title", { count: selection.length }) : current !== undefined ? t(`gui.kind.${widgets[current].kind}` as StringKey) : undefined,
-      body: (
-        <>
-          <div className="dk-aligns">
-            {EDGES.map(([edge, icon]) => (
-          <span key={edge} data-align={edge} className="alignbtn">
-            <ActionButton icon={icon} compact label={t(selection.length > 1 ? `gui.align.${edge}` : `gui.align.screen.${edge}`)} disabled={!selection.length}
-              onClick={() => align(edge)} />
-          </span>
+  // Where the floating selection bar sits: centred over the selected widgets (above them, below when there is no room), kept
+  // inside the stage's width. Measured from the drawn widgets after every render; the bar sits in the stage, so scrolling follows.
+  useLayoutEffect(() => {
+    const bar = selbar.current, st = stage.current;
+    if (!bar || !st) return;
+    const s = st.getBoundingClientRect();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    st.querySelectorAll(".gwidget.sel").forEach((e) => {
+      const r = e.getBoundingClientRect();
+      x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
+    });
+    bar.style.visibility = Number.isFinite(x0) ? "" : "hidden";
+    if (!Number.isFinite(x0)) return;
+    const bw = bar.offsetWidth, bh = bar.offsetHeight, pad = 12;
+    const centre = (x0 + x1) / 2 - s.left;
+    bar.style.left = `${bw >= s.width + 2 * pad ? s.width / 2 : Math.max(bw / 2 - pad, Math.min(s.width - bw / 2 + pad, centre))}px`;
+    const above = y0 - s.top - bh - 8;
+    bar.style.top = `${above >= -pad ? above : y1 - s.top + 8}px`;
+  });
+  useEffect(() => void (selection.length || setAlignOpen(false)), [selection.length]);
+
+  const stopPress = (e: React.SyntheticEvent) => e.stopPropagation();
+  const hasText = texted.length > 0;
+  const onePicked = selection.length === 1 && current !== undefined ? widgets[current] : undefined;
+  const hasMore = onePicked ? widgetFields(onePicked.kind, overlay).some((f) => !ESSENTIAL.includes(f.key)) : false;
+  const groupedSelection = selection.some((i) => widgets[i].group);
+  const cardTitle = selection.length > 1 ? t("gui.multi.title", { count: selection.length }) : onePicked ? t(`gui.kind.${onePicked.kind}` as StringKey) : "";
+  const showCard = !preview && selection.length > 0 && page === "editor";
+
+  const tools = (
+    <div className="ctxtools actions" role="toolbar" aria-label={t("dock.editor")}>
+      <span className="dk-id edhead">{identity}</span>
+      <ActionButton hideLabel icon="undo" label={t("gui.undo")} title="Ctrl+Z" disabled={!undo.current.length} onClick={() => step(undo, redo)} />
+      <ActionButton hideLabel icon="redo" label={t("gui.redo")} title="Ctrl+Y" disabled={!redo.current.length} onClick={() => step(redo, undo)} />
+      <Separator />
+      <div className="ctxpages" role="group" aria-label={t("gui.pages")}>
+        {(["editor", "settings"] as const).map((id) => (
+          <button key={id} type="button" className={`abtn ctxpage ${page === id ? "pressed" : ""}`} data-page={id} aria-pressed={page === id}
+            onClick={() => setPage(id)}>{t(id === "editor" ? "gui.page.editor" : overlay ? "gui.page.overlay" : "gui.page.settings")}</button>
         ))}
-          </div>
-          {selection.length > 1 ? (
-            <div className="form">
-              <MultiWidgetForm list={selection.map((i) => widgets[i])} layers={layers} overlay={overlay} ctx={ctx} layoutKey={layout.key}
-                      onLayer={moveSelectedToLayer}
-                      onLock={(on) => updateSelected(() => ({ editLocked: on || undefined }))}
-                      onChange={(key, value) => updateSelected((w) => fieldChange(w, key, value, snapshot.textures), `multi.${key}`)} />
-            </div>
-          ) : current !== undefined ? (
-            <>
-              <div className="form">
-                      <label className="frow">
-                        <span className="flabel">{t("gui.layer.of")}</span>
-                        <select value={layerOf(layers, widgets[current]).name} onChange={(e) => moveToLayer(current, e.target.value)}>
-                          {layers.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
-                        </select>
-                      </label>
-                      <label className="frow">
-                        <span className="flabel">{t("gui.layer.lockWidget")}</span>
-                        <span className="check"><input type="checkbox" checked={widgets[current].editLocked === true}
-                          onChange={(e) => update(current, { editLocked: e.target.checked || undefined })} /></span>
-                      </label>
-                    </div>
-                    <WidgetForm key={current} index={current} layoutKey={layout.key} widget={widgets[current]} overlay={overlay} ctx={ctx}
-                      onChange={(key, value) => update(current, fieldChange(widgets[current], key, value, snapshot.textures), `${current}.${key}`)} />
-            </>
-          ) : <p className="hint nomargin">{t("gui.selectHint")}</p>}
-        </>
-      ),
-    },
-    {
-      id: "gui.canvas", icon: "grid", title: t("gui.canvasGroup"), badge: `${width}×${height}`, defaultOpen: true,
-      body: (
-        <>
-          <div className="guictls">
-                    <p className="hint nomargin guimeta">{t("gui.meta", { width, height, zoom })}</p>
-              {overlay && (
-                <label className="check hudctl" title={t("gui.hud.hint")}>
-                  <input type="checkbox" checked={hud} onChange={(e) => setHud(e.target.checked)} />
-                  <span>{t("gui.hud")}</span>
-                </label>
-              )}
-              {!overlay && (
-                <span className="sizectl" title={t("gui.canvas.hint")}>
-                  <span className="ctlcap">{t("gui.canvas")}</span>
-                  <ScrubNumber label={t("gui.grid.w")} title={t("gui.canvas.width")} value={width} min={1} onChange={(v) => setSize("width", v)} onScrub={sizeStart} />
-                  <ScrubNumber label={t("gui.grid.h")} title={t("gui.canvas.height")} value={height} min={1} onChange={(v) => setSize("height", v)} onScrub={sizeStart} />
-                </span>
-              )}
-              {grid.snapKey && (
-                <span className="gridctl" onFocus={() => setGridEditing(true)} onBlur={() => setGridEditing(false)}>
-                  <span className="ctlcap">{t("gui.grid")}</span>
-                  <ScrubNumber label={t("gui.grid.w")} title={t("gui.grid.sizeX")} value={grid.sx} min={1} onChange={(v) => setGrid("gridSx", v)} onScrub={scrubbing} />
-                  <ScrubNumber label={t("gui.grid.h")} title={t("gui.grid.sizeY")} value={grid.sy} min={1} onChange={(v) => setGrid("gridSy", v)} onScrub={scrubbing} />
-                  <ScrubNumber label={t("gui.grid.x")} title={t("gui.grid.offsetX")} value={grid.ox} onChange={(v) => setGrid("gridOx", v)} onScrub={scrubbing} />
-                  <ScrubNumber label={t("gui.grid.y")} title={t("gui.grid.offsetY")} value={grid.oy} onChange={(v) => setGrid("gridOy", v)} onScrub={scrubbing} />
-                </span>
-              )}
-              {/* Always shown (disabled without a text widget), so selecting a widget does not move the panel under the pointer. */}
-              <span className={`textctl ${texted.length ? "" : "off"}`} title={t("gui.textSize.hint")}>
-                <span className="ctlcap">{t("gui.field.textScale")}</span>
-                <button type="button" className="btn small" title={t("gui.textSize.smaller")} disabled={!texted.length || textScale <= 0.25} onClick={() => scaleText(-0.25)}>A-</button>
-                <span className="textctlval">{texted.length ? `${textScale}x` : "-"}</span>
-                <button type="button" className="btn small" title={t("gui.textSize.bigger")} disabled={!texted.length || textScale >= 8} onClick={() => scaleText(0.25)}>A+</button>
+      </div>
+      {/* In a narrow window the two pages are a list, so the bar fits (Q352 phase 5). */}
+      <select className="ctxpagesel" aria-label={t("gui.pages")} value={page} onChange={(e) => setPage(e.target.value as "editor" | "settings")}>
+        <option value="editor">{t("gui.page.editor")}</option>
+        <option value="settings">{t(overlay ? "gui.page.overlay" : "gui.page.settings")}</option>
+      </select>
+      <ActionButton icon="eye" label={t("gui.preview")} title="P" pressed={preview} onClick={() => setPreview(!preview)} />
+      <Separator />
+      {elementActions}
+      <span className="ctxkeys"><ShortcutsButton shortcuts={[
+        [t("keys.k.shiftClick"), t("keys.gui.add")], ["PageUp / PageDown", t("keys.gui.cycle")], [t("keys.k.arrows"), t("keys.gui.nudge")], [t("keys.k.shiftArrows"), t("keys.gui.nudgeFar")],
+        ["Delete / Backspace", t("keys.gui.remove")], [t("keys.k.f2"), t("keys.gui.rename")], ["Esc", t("keys.gui.deselect")], ["P", t("keys.gui.preview")], [t("keys.k.ctrlWheel"), t("keys.gui.zoom")],
+        [t("keys.k.rightClick"), t("keys.gui.menu")], [t("keys.k.altClick"), t("keys.gui.pickOne")], ["Ctrl+G", t("keys.gui.group")], ["Ctrl+Shift+G", t("keys.gui.ungroup")],
+        ["Ctrl+D", t("keys.gui.duplicate")], ["Ctrl+C", t("keys.gui.copy")], ["Ctrl+V", t("keys.gui.paste")],
+        ["Ctrl+Z", t("keys.undo")], ["Ctrl+Y / Ctrl+Shift+Z", t("keys.redo")], ["?", t("keys.list")],
+      ]} /></span>
+    </div>
+  );
+
+  const floating = (
+    <>
+      {page === "editor" && (
+      <div className="gdrawerwrap" onPointerDown={stopPress} onContextMenu={stopPress}>
+        <button type="button" className={`abtn gdrawerbtn ${drawer ? "pressed" : ""}`} aria-expanded={drawer} aria-controls="gui-drawer" onClick={() => setDrawer(!drawer)}>
+          <Icon name="tiles" /><span>{t("gui.drawer")}</span><Icon name="chev" size={10} />
+        </button>
+        {drawer && (
+          <aside id="gui-drawer" className="gdrawer" aria-label={t("gui.drawer")}>
+            <LayerList layers={layers} active={active} onActive={setActiveLayer} onAdd={addLayer} onRename={renameLayer}
+              onToggle={toggleLayer} onMove={moveLayer} onRemove={removeLayer}
+              counts={layers.map((l) => widgets.filter((w) => layerOf(layers, w).name === l.name).length)}
+              open={(i) => openNodes.has(`l:${layers[i].name}`)} onFold={(i) => toggleNode(`l:${layers[i].name}`)}
+              widgetsOf={(layer) => (
+                <WidgetList widgets={widgets} layers={layers} selection={selection} only={(w) => layerOf(layers, w).name === layer.name}
+                  onSelect={(i, add) => (add ? toggleSelected(i, true) : setSelected(i))}
+                  onSelectGroup={(name, add) => {
+                    const members = widgets.flatMap((w, i) => (w.group === name ? [i] : []));
+                    if (!add) return selectAll(members);
+                    selectAll(members.every((i) => selection.includes(i)) ? selection.filter((i) => !members.includes(i)) : [...selection, ...members.filter((i) => !selection.includes(i))]);
+                  }}
+                  expanded={expanded} onExpand={(name) => toggleNode(`g:${name}`)}
+                  onGroupToggle={toggleGroup} onGroupRename={renameGroup}
+                  renaming={renaming} onRenameStart={setRenaming} onRename={rename} />
+              )} />
+            {!widgets.length && <p className="listempty">{t("gui.noWidgets")}</p>}
+          </aside>
+        )}
+      </div>
+      )}
+      {showCard && (
+        <aside className="gcard" aria-label={t("dock.properties")} onPointerDown={stopPress} onContextMenu={stopPress}>
+          <header className="gcardh">
+            <h3>{cardTitle}</h3>
+            {hasText && (
+              <span className="textctl" title={t("gui.textSize.hint")}>
+                <button type="button" className="btn small" title={t("gui.textSize.smaller")} disabled={textScale <= 0.25} onClick={() => scaleText(-0.25)}>A-</button>
+                <span className="textctlval">{`${textScale}x`}</span>
+                <button type="button" className="btn small" title={t("gui.textSize.bigger")} disabled={textScale >= 8} onClick={() => scaleText(0.25)}>A+</button>
               </span>
-                  </div>
-          {overlay && (
-            <FormGroup title={t("gui.screen")}>
-              <ScreenPreview index={screenIndex} onIndex={setScreenIndex} guiSetting={guiSetting} onGuiSetting={setGuiSetting} shown={shown} />
-            </FormGroup>
+            )}
+            <button type="button" className="iconbtn gcardx" title={t("gui.card.close")} aria-label={t("gui.card.close")} onClick={() => setSelected(undefined)}><Icon name="close" size={12} /></button>
+          </header>
+          <div className="gcardbody form procform guiform">
+            {selection.length > 1 ? (
+              <div className="form">
+                <MultiWidgetForm list={selection.map((i) => widgets[i])} layers={layers} overlay={overlay} ctx={ctx} layoutKey={layout.key}
+                  onLayer={moveSelectedToLayer}
+                  onLock={(on) => updateSelected(() => ({ editLocked: on || undefined }))}
+                  onChange={(key, value) => updateSelected((w) => fieldChange(w, key, value, snapshot.textures), `multi.${key}`)} />
+                <p className="hint nomargin">{t("gui.multiHint", { count: selection.length })}</p>
+              </div>
+            ) : current !== undefined && (
+              <>
+                <div className="form">
+                  <label className="frow">
+                    <span className="flabel">{t("gui.layer.of")}</span>
+                    <select value={layerOf(layers, widgets[current]).name} onChange={(e) => moveToLayer(current, e.target.value)}>
+                      {layers.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="frow">
+                    <span className="flabel">{t("gui.layer.lockWidget")}</span>
+                    <span className="check"><input type="checkbox" checked={widgets[current].editLocked === true}
+                      onChange={(e) => update(current, { editLocked: e.target.checked || undefined })} /></span>
+                  </label>
+                </div>
+                <WidgetForm key={current} index={current} layoutKey={layout.key} widget={widgets[current]} overlay={overlay} ctx={ctx} essentialOnly={hasMore && !allProps}
+                  onChange={(key, value) => update(current, fieldChange(widgets[current], key, value, snapshot.textures), `${current}.${key}`)} />
+              </>
+            )}
+          </div>
+          {hasMore && (
+            <button type="button" className="gcardall" aria-expanded={allProps} onClick={() => setAllProps(!allProps)}>
+              {t(allProps ? "gui.card.fewer" : "gui.card.all")}
+            </button>
           )}
+        </aside>
+      )}
+      {page === "settings" && (
+        <div className="gpage" role="region" aria-label={t(overlay ? "gui.page.overlay" : "gui.page.settings")}>
+          <div className="gpagebody form procform guiform guisettings">
+            <ScreenSettings groups={groups} layoutKey={layout.key} all={all} draft={draft} ctx={ctx} onChange={onChange} />
+          </div>
+        </div>
+      )}
+      {page === "editor" && (
+        <>
+          <div className="gadd menuwrap" onPointerDown={stopPress} onContextMenu={stopPress}>
+            <ActionButton icon="plus" popup pressed={adding} label={t("gui.add")} tone="primary" onClick={() => setAdding(!adding)} />
+            {adding && (
+              <MenuList className="up" onClose={() => setAdding(false)} items={[
+                ...kinds.map((kind) => ({ label: t(`gui.kind.${kind}` as StringKey), onClick: () => add(kind) })),
+                ...(kinds.includes("button") ? [{ label: t("gui.kind.invisible_button"), onClick: () => add("button", true) }] : []),
+              ]} />
+            )}
+          </div>
+          <div onPointerDown={stopPress} onContextMenu={stopPress}>
+            <ZoomBadge text={`${width} × ${height} · ${Math.round(view * 100)}%`} label={t("gui.badge")} title={t("gui.canvasGroup")} onToggle={(open) => open || setGridEditing(false)}>
+              <div className="guictls">
+                <ZoomGroup zoom={view} canOut={!shown && view > ZOOMS[0]} canIn={!shown && view < ZOOMS.at(-1)!} onOut={() => zoomBy(-1)} onIn={() => zoomBy(1)}
+                  onFit={() => setFitted(true)} fitted={fitted && !shown} disabled={!!shown} />
+                {overlay && (
+                  <label className="check hudctl" title={t("gui.hud.hint")}>
+                    <input type="checkbox" checked={hud} onChange={(e) => setHud(e.target.checked)} />
+                    <span>{t("gui.hud")}</span>
+                  </label>
+                )}
+                {!overlay && (
+                  <span className="sizectl" title={t("gui.canvas.hint")}>
+                    <span className="ctlcap">{t("gui.canvas")}</span>
+                    <ScrubNumber label={t("gui.grid.w")} title={t("gui.canvas.width")} value={width} min={1} onChange={(v) => setSize("width", v)} onScrub={sizeStart} />
+                    <ScrubNumber label={t("gui.grid.h")} title={t("gui.canvas.height")} value={height} min={1} onChange={(v) => setSize("height", v)} onScrub={sizeStart} />
+                  </span>
+                )}
+                {grid.snapKey && (
+                  <>
+                    <span><ActionButton icon="grid" label={t("gui.snap")} pressed={grid.snap} onClick={toggleSnap} /></span>
+                    <span className="gridctl" onFocus={() => setGridEditing(true)} onBlur={() => setGridEditing(false)}>
+                      <span className="ctlcap">{t("gui.grid")}</span>
+                      <ScrubNumber label={t("gui.grid.w")} title={t("gui.grid.sizeX")} value={grid.sx} min={1} onChange={(v) => setGrid("gridSx", v)} onScrub={scrubbing} />
+                      <ScrubNumber label={t("gui.grid.h")} title={t("gui.grid.sizeY")} value={grid.sy} min={1} onChange={(v) => setGrid("gridSy", v)} onScrub={scrubbing} />
+                      <ScrubNumber label={t("gui.grid.x")} title={t("gui.grid.offsetX")} value={grid.ox} onChange={(v) => setGrid("gridOx", v)} onScrub={scrubbing} />
+                      <ScrubNumber label={t("gui.grid.y")} title={t("gui.grid.offsetY")} value={grid.oy} onChange={(v) => setGrid("gridOy", v)} onScrub={scrubbing} />
+                    </span>
+                  </>
+                )}
+                {overlay && !overhead && (
+                  <FormGroup title={t("gui.screen")}>
+                    <ScreenPreview index={screenIndex} onIndex={setScreenIndex} guiSetting={guiSetting} onGuiSetting={setGuiSetting} shown={shown} />
+                  </FormGroup>
+                )}
+              </div>
+            </ZoomBadge>
+          </div>
         </>
-      ),
-    },
-    {
-      id: "gui.screen", icon: "gear", title: t(overlay ? "gui.tab.overlay" : "gui.tab.screen"), defaultOpen: false,
-      body: <ScreenSettings groups={groups} layoutKey={layout.key} all={all} draft={draft} ctx={ctx} onChange={onChange} />,
-    },
-  ];
-  const status = (
-    <StatusItems items={[
-      t("gui.meta", { width, height, zoom: Math.round(view * 100) / 100 }),
-      selection.length ? t("dock.selected", { count: selection.length }) : null,
-      grid.snapKey ? `${t("gui.grid")} ${grid.sx}×${grid.sy}${grid.snap ? ` · ${t("gui.snap")}` : ""}` : null,
-      preview ? t("gui.preview") : null,
-    ]} />
+      )}
+    </>
   );
 
   return (
     <>
+      {tail && createPortal(tools, tail)}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.page, selection.length > 0)} onClose={() => setMenu(undefined)} />}
       {gridding !== undefined && widgets[gridding] && (
         <MakeGridDialog widget={widgets[gridding]} onCancel={() => setGridding(undefined)}
           onOk={(rows, cols, sx, sy) => makeGrid(gridding, rows, cols, sx, sy)} />
       )}
-      <EditorShell label={t("dock.editor")} bar={
-        <>
-        {elementActions}
-        <span className="dk-id edhead">{identity}</span>
-        <Separator />
-        <div className="menuwrap">
-          <ActionButton icon="plus" popup pressed={adding} label={t("gui.add")} tone="primary" onClick={() => setAdding(!adding)} />
-          {adding && (
-            <MenuList onClose={() => setAdding(false)} items={[
-              ...kinds.map((kind) => ({ label: t(`gui.kind.${kind}` as StringKey), onClick: () => add(kind) })),
-              ...(kinds.includes("button") ? [{ label: t("gui.kind.invisible_button"), onClick: () => add("button", true) }] : []),
-            ]} />
-          )}
-        </div>
-        <ActionButton hideLabel icon="undo" label={t("gui.undo")} title="Ctrl+Z" disabled={!undo.current.length} onClick={() => step(undo, redo)} />
-        <ActionButton hideLabel icon="redo" label={t("gui.redo")} title="Ctrl+Y" disabled={!redo.current.length} onClick={() => step(redo, undo)} />
-        <span className="dk-grow" />
-        {grid.snapKey && <ActionButton icon="grid" label={t("gui.snap")} pressed={grid.snap} onClick={toggleSnap} />}
-        <ActionButton icon="eye" label={t("gui.preview")} title="P" pressed={preview} onClick={() => setPreview(!preview)} />
-        <Separator />
-        <ZoomGroup zoom={view} canOut={!shown && view > ZOOMS[0]} canIn={!shown && view < ZOOMS.at(-1)!} onOut={() => zoomBy(-1)} onIn={() => zoomBy(1)}
-          onFit={() => setFitted(true)} fitted={fitted && !shown} disabled={!!shown} />
-        <ShortcutsButton shortcuts={[
-          [t("keys.k.shiftClick"), t("keys.gui.add")], ["PageUp / PageDown", t("keys.gui.cycle")], [t("keys.k.arrows"), t("keys.gui.nudge")], [t("keys.k.shiftArrows"), t("keys.gui.nudgeFar")],
-          ["Delete / Backspace", t("keys.gui.remove")], [t("keys.k.f2"), t("keys.gui.rename")], ["Esc", t("keys.gui.deselect")], ["P", t("keys.gui.preview")], [t("keys.k.ctrlWheel"), t("keys.gui.zoom")],
-          [t("keys.k.rightClick"), t("keys.gui.menu")], [t("keys.k.altClick"), t("keys.gui.pickOne")], ["Ctrl+G", t("keys.gui.group")], ["Ctrl+Shift+G", t("keys.gui.ungroup")],
-          ["Ctrl+D", t("keys.gui.duplicate")], ["Ctrl+C", t("keys.gui.copy")], ["Ctrl+V", t("keys.gui.paste")],
-          ["Ctrl+Z", t("keys.undo")], ["Ctrl+Y / Ctrl+Shift+Z", t("keys.redo")], ["?", t("keys.list")],
-        ]} />
-        </>
-      } railLabel={t("dock.tools")} rail={
-        <>
-        <RailButton icon="dup" label={t("gui.duplicate")} shortcut="Ctrl+D" disabled={!selection.length} onClick={duplicate} />
-        <RailButton icon="group" label={t("gui.group")} shortcut="Ctrl+G" disabled={selection.length < 2} onClick={group} />
-        <RailButton icon="ungroup" label={t("gui.ungroup")} shortcut="Ctrl+Shift+G" disabled={!selection.some((i) => widgets[i].group)} onClick={ungroup} />
-        <RailButton icon="tiles" label={t("gui.makeGrid")} disabled={current === undefined} onClick={() => setGridding(current)} />
-        <RailSeparator />
-        <RailButton icon="trash" label={t("gui.remove")} tone="danger" disabled={current === undefined} onClick={remove} />
-        </>
-      } sections={sections} inspectorLabel={t("dock.inspector")} inspectorClass="procpanel" bodyClass="form procform guiform" status={status}>
-        <div ref={area} className="guiarea" onPointerDown={() => setSelected(undefined)} onContextMenu={openMenu(undefined)}>
+      <EditorShell label={t("dock.editor")} floating={floating}>
+        <div ref={area} className={`guiarea ${page === "editor" ? "" : "behind"}`} onPointerDown={() => setSelected(undefined)} onContextMenu={openMenu(undefined)}>
           <div ref={stage} className={`guistage ${overlay ? "overlay" : ""} ${panelBg ? "panelbg" : ""} ${preview ? "preview" : ""} ${shown ? "onscreen" : ""}`}
             style={{
               width: stageW * view, height: stageH * view, ["--z" as string]: view,
@@ -746,21 +834,43 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
             onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
             {overlay && typeof draft.baseTexture === "string" && draft.baseTexture && <BaseTexture dir={snapshot.dir} path={draft.baseTexture} />}
             {designAt && <span className="gdesign" title={t("gui.screen.design")} style={pos(designAt.dx, designAt.dy, width, height, view)} />}
-            {overlay && hud && <VanillaHud width={shown ? shown.guiWidth : width} height={shown ? shown.guiHeight : height} />}
+            {overhead && <span className="gdesign" title={t("gui.screen.head")} style={pos(overhead.x, overhead.y, overhead.size, overhead.size, view)} />}
+            {overlay && !overhead && hud && <VanillaHud width={shown ? shown.guiWidth : width} height={shown ? shown.guiHeight : height} />}
             {inventory.map((f, i) => <span key={i} className="gslot inv" style={pos(f.x, f.y, 18, 18, zoom)} />)}
             {!overlay && !preview && <span className="gcanvashandle" title={t("gui.canvas.drag")} onPointerDown={pressCorner} />}
+            <FontSourceContext.Provider value={fontSource}>
             {drawOrder(widgets).map((i) => [widgets[i], i] as const).map(([w, i]) => hiddenIn(layers, w) || w.editHidden ? null : (
               <WidgetView key={i} index={i} widget={w} zoom={view} shift={shiftOf(w)} dir={snapshot.dir} overlay={overlay} selected={!preview && selection.includes(i)}
                 primary={!preview && i === current} pinned={pinned(layers, w)}
                 procedureName={w.procedure ? snapshot.project.elements.procedure?.find((p) => p.id === w.procedure)?.id : undefined}
                 onPress={pressWidget} onMenu={menuWidget} />
             ))}
+            </FontSourceContext.Provider>
             {/* Over the widgets, so its lines show on opaque images too; it takes no pointer events (KUYRUK 181). */}
             {(grid.snap || gridEditing) && !preview && !shown && (
               <span className="ggrid" style={{
                 backgroundSize: `${grid.sx * zoom}px ${grid.sy * zoom}px`,
                 backgroundPosition: `${(grid.ox % grid.sx) * zoom}px ${(grid.oy % grid.sy) * zoom}px`,
               }} />
+            )}
+            {/* The actions of the selection float above it (Q352 phase 5); a press on the bar must not deselect or start a drag. */}
+            {!preview && selection.length > 0 && page === "editor" && (
+              <div ref={selbar} className="gselbar" role="toolbar" aria-label={t("gui.selbar")} onPointerDown={stopPress} onContextMenu={stopPress}>
+                <ActionButton hideLabel icon="dup" label={t("gui.duplicate")} title="Ctrl+D" onClick={duplicate} />
+                {selection.length > 1 && <ActionButton hideLabel icon="group" label={t("gui.group")} title="Ctrl+G" onClick={group} />}
+                {groupedSelection && <ActionButton hideLabel icon="ungroup" label={t("gui.ungroup")} title="Ctrl+Shift+G" onClick={ungroup} />}
+                <ActionButton hideLabel icon="alignleft" popup pressed={alignOpen} label={t("gui.alignBtn")} onClick={() => setAlignOpen(!alignOpen)} />
+                {alignOpen && (
+                  <span className="gselaligns" role="group" aria-label={t("gui.alignBtn")}>
+                    {EDGES.map(([edge, icon]) => (
+                      <span key={edge} data-align={edge} className="alignbtn">
+                        <ActionButton icon={icon} compact label={t(selection.length > 1 ? `gui.align.${edge}` : `gui.align.screen.${edge}`)} onClick={() => align(edge)} />
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <ActionButton hideLabel icon="trash" tone="danger" label={t("gui.remove")} title="Delete" disabled={current === undefined} onClick={remove} />
+              </div>
             )}
           </div>
           {widgets.length === 0 && (
@@ -932,6 +1042,8 @@ const WidgetView = memo(function WidgetView({ index, widget: w, zoom, shift, dir
   const box = widgetBox(w, natural);
   const text = w.text ?? "";
   const color = /^#[0-9a-f]{6}$/i.test(w.color ?? "") ? w.color : overlay ? "#ffffff" : "#404040";
+  // Q359: a label's or button's text in its font.
+  const font = useTextFont(useContext(FontSourceContext), w.kind === "label" || w.kind === "button" ? w.font : undefined);
   let body: React.ReactNode;
   switch (w.kind) {
     case "label": {
@@ -941,14 +1053,14 @@ const WidgetView = memo(function WidgetView({ index, widget: w, zoom, shift, dir
         <>
           {bg && <span className="glabelbg" style={{ background: bg.color, left: -bg.padding * ts * zoom, right: -bg.padding * ts * zoom,
             top: -bg.padding * ts * zoom, bottom: (1 - bg.padding) * ts * zoom }} />}
-          <span className={`gtext ${!text && w.textProcedure ? "gfromproc" : ""}`}>
-            <PixelText text={text || (w.textProcedure ? t("gui.procText") : t("gui.kind.label"))} color={color ?? "#404040"} zoom={zoom} scale={ts} /></span>
+          <span className={`gtext ${!text && w.textProcedure ? "gfromproc" : ""} ${font ? "gfont" : ""}`}>
+            <PixelText text={text || (w.textProcedure ? t("gui.procText") : t("gui.kind.label"))} color={color ?? "#404040"} zoom={zoom} scale={ts} font={font} /></span>
         </>
       );
       break;
     }
     case "button":
-      body = w.invisible ? <span className="ginvisible" /> : <span className="gbutton"><span className="gtext"><PixelText text={text} color="#ffffff" zoom={zoom} scale={textScaleOf(w)} shadow /></span></span>;
+      body = w.invisible ? <span className="ginvisible" /> : <span className="gbutton"><span className="gtext"><PixelText text={text} color="#ffffff" zoom={zoom} scale={textScaleOf(w)} shadow font={font} /></span></span>;
       break;
     case "image_button":
       // Two files: the normal state, the hover state under the mouse; each a GUI sprite, which a .mcmeta animates.
@@ -1010,7 +1122,9 @@ const WidgetView = memo(function WidgetView({ index, widget: w, zoom, shift, dir
   && a.primary === b.primary && a.pinned === b.pinned && a.procedureName === b.procedureName && a.onPress === b.onPress && a.onMenu === b.onMenu
   && a.shift?.dx === b.shift?.dx && a.shift?.dy === b.shift?.dy);
 
-function WidgetList({ widgets, layers, selection, onSelect, onSelectGroup, expanded, onExpand, onGroupToggle, onGroupRename, renaming, onRenameStart, onRename }: {
+function WidgetList({ only, widgets, layers, selection, onSelect, onSelectGroup, expanded, onExpand, onGroupToggle, onGroupRename, renaming, onRenameStart, onRename }: {
+  /** Lists only the widgets this accepts (the widgets of one layer in the tree). */
+  only?: (w: Widget) => boolean;
   widgets: Widget[];
   layers: Layer[];
   selection: number[];
@@ -1025,7 +1139,8 @@ function WidgetList({ widgets, layers, selection, onSelect, onSelectGroup, expan
   onRename: (i: number, name: string) => void;
 }) {
   const [renamingGroup, setRenamingGroup] = useState<string>();
-  if (!widgets.length) return <p className="listempty">{t("gui.noWidgets")}</p>;
+  const mine = (w: Widget) => !only || only(w);
+  if (!widgets.some(mine)) return null;
   const row = (w: Widget, i: number, inGroup: boolean) => {
     const detail = w.kind === "slot" ? `#${num(w.id)}` : w.kind === "image" || w.kind === "image_button" || w.kind === "toggle_button" ? w.image
       : w.kind === "state_image" ? t("gui.field.states") + ` ${imageStates(w).length}` : w.text;
@@ -1055,6 +1170,7 @@ function WidgetList({ widgets, layers, selection, onSelect, onSelectGroup, expan
   const out: React.ReactNode[] = [];
   const shown = new Set<string>();
   widgets.forEach((w, i) => {
+    if (!mine(w)) return;
     if (!w.group) return void out.push(row(w, i, false));
     if (shown.has(w.group)) return;
     const name = w.group;
@@ -1067,7 +1183,14 @@ function WidgetList({ widgets, layers, selection, onSelect, onSelectGroup, expan
     out.push(
       <div key={`g:${name}`} role="option" aria-selected={all} tabIndex={0} className={`lrow ggroup ${all ? "sel" : ""}`} data-group={name}
         title={t("gui.group.hint")} onClick={(e) => onSelectGroup(name, e.shiftKey || e.ctrlKey)}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), onSelectGroup(name, e.shiftKey || e.ctrlKey))}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) (e.preventDefault(), onSelectGroup(name, e.shiftKey || e.ctrlKey));
+          // Right opens and Left closes, on the row or its chevron (Q372, as the texture folders).
+          else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("gcaret"))) {
+            e.preventDefault();
+            if (open !== (e.key === "ArrowRight")) onExpand(name);
+          }
+        }}
         onDoubleClick={(e) => (e.target as HTMLElement).closest("button") === null && setRenamingGroup(name)}>
         <button type="button" className={`iconbtn gcaret ${open ? "open" : ""}`} aria-expanded={open} title={t(open ? "gui.group.collapse" : "gui.group.expand")}
           onClick={(e) => (e.stopPropagation(), onExpand(name))}><Icon name="chev" size={12} /></button>
@@ -1081,7 +1204,7 @@ function WidgetList({ widgets, layers, selection, onSelect, onSelectGroup, expan
           onClick={(e) => (e.stopPropagation(), onGroupToggle(name, "editLocked"))}><Icon name="lock" size={12} /></button>
       </div>,
     );
-    if (open) for (const j of members) out.push(row(widgets[j], j, true));
+    if (open) for (const j of members) if (mine(widgets[j])) out.push(row(widgets[j], j, true));
   });
   return <div className="listrows guilist" role="listbox" aria-label={t("gui.widgets")} data-own-arrows>{out}</div>;
 }
@@ -1106,7 +1229,13 @@ function RenameInput({ value, placeholder, onDone }: { value: string; placeholde
 }
 
 /** Layers, top of the list drawn last (on top); the active one takes new widgets. */
-function LayerList({ layers, active, onActive, onAdd, onRename, onToggle, onMove, onRemove }: {
+function LayerList({ layers, active, onActive, onAdd, onRename, onToggle, onMove, onRemove, widgetsOf, counts, open, onFold }: {
+  /** What hangs under a layer's row: its widgets (the layers and widgets are one tree, Q352 phase 5). */
+  widgetsOf: (layer: Layer, index: number) => React.ReactNode;
+  /** Widgets on each layer; a layer's widgets show only while it is open (all start closed, Q372). */
+  counts: number[];
+  open: (index: number) => boolean;
+  onFold: (index: number) => void;
   layers: Layer[];
   active: number;
   onActive: (index: number) => void;
@@ -1120,14 +1249,21 @@ function LayerList({ layers, active, onActive, onAdd, onRename, onToggle, onMove
   return (
     <div className="layerlist" role="group" aria-label={t("gui.layers")}>
       {order.map(({ l, i }) => (
-        // The row's name field takes the focus, and that makes its layer the active one (keyboard and click alike); a click on the blank part of the row does too.
-        <div key={i} role="group" aria-label={l.name} aria-current={i === active ? "true" : undefined} className={`layerrow ${i === active ? "sel" : ""}`}
+        <div key={i} className="layernode">
+        {/* The row's name field takes the focus, and that makes its layer the active one (keyboard and click alike); a click on the blank part of the row does too. */}
+        <div role="group" aria-label={l.name} aria-current={i === active ? "true" : undefined} className={`layerrow ${i === active ? "sel" : ""}`}
           onMouseDown={(e) => e.target === e.currentTarget && onActive(i)}>
+          <button type="button" className={`iconbtn gcaret lcaret ${open(i) ? "open" : ""}`} aria-expanded={open(i)} disabled={!counts[i]} data-layer={l.name}
+            title={t(open(i) ? "gui.layer.collapse" : "gui.layer.expand")} onClick={(e) => (e.stopPropagation(), onFold(i))}
+            onKeyDown={(e) => {
+              if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && open(i) !== (e.key === "ArrowRight")) (e.preventDefault(), onFold(i));
+            }}><Icon name="chev" size={12} /></button>
           <button type="button" className={`iconbtn ${l.hidden ? "" : "on"}`} title={t(l.hidden ? "gui.layer.show" : "gui.layer.hide")}
             onClick={(e) => (e.stopPropagation(), onToggle(i, "hidden"))}><Icon name="eye" size={12} /></button>
           <button type="button" className={`iconbtn ${l.locked ? "on" : ""}`} title={t(l.locked ? "gui.layer.unlock" : "gui.layer.lock")}
             onClick={(e) => (e.stopPropagation(), onToggle(i, "locked"))}><Icon name="lock" size={12} /></button>
           <input value={l.name} aria-label={t("gui.layer.name")} spellCheck={false} onFocus={() => onActive(i)} onChange={(e) => onRename(i, e.target.value)} />
+          <span className="dim lcount" title={t("gui.group.count", { count: counts[i] })}>{counts[i]}</span>
           <button type="button" className="iconbtn" title={t("gui.layer.up")} disabled={i === layers.length - 1}
             onClick={(e) => (e.stopPropagation(), onMove(i, 1))}><Icon name="up" size={12} /></button>
           <button type="button" className="iconbtn" title={t("gui.layer.down")} disabled={i === 0}
@@ -1135,13 +1271,17 @@ function LayerList({ layers, active, onActive, onAdd, onRename, onToggle, onMove
           <button type="button" className="iconbtn" title={t("gui.layer.remove")} disabled={layers.length < 2}
             onClick={(e) => (e.stopPropagation(), onRemove(i))}><Icon name="trash" size={12} /></button>
         </div>
+        {open(i) && widgetsOf(l, i)}
+        </div>
       ))}
       <button type="button" className="mbtn" onClick={onAdd}><Icon name="plus" size={12} /><span>{t("gui.layer.add")}</span></button>
     </div>
   );
 }
 
-function WidgetForm({ index, layoutKey, widget, overlay, ctx, onChange }: {
+function WidgetForm({ index, layoutKey, widget, overlay, ctx, essentialOnly, onChange }: {
+  /** Lists only the main fields (the card's "All properties" is off). */
+  essentialOnly?: boolean;
   index: number;
   layoutKey: string;
   widget: Widget;
@@ -1150,7 +1290,8 @@ function WidgetForm({ index, layoutKey, widget, overlay, ctx, onChange }: {
   onChange: (key: string, value: unknown) => void;
 }) {
   const fields = widgetFields(widget.kind, overlay);
-  const list = <FieldList fields={fields} scope={{ fields, values: widget as never }} ctx={ctx} prefix={`${layoutKey}[${index}].`} coveragePrefix={`${layoutKey}.`} onChange={onChange} />;
+  const listed = essentialOnly ? fields.filter((f) => ESSENTIAL.includes(f.key)) : fields;
+  const list = <FieldList fields={listed} scope={{ fields, values: widget as never }} ctx={ctx} prefix={`${layoutKey}[${index}].`} coveragePrefix={`${layoutKey}.`} onChange={onChange} />;
   if (widget.kind === "state_image") return <><StateStrip widget={widget} dir={ctx.snapshot.dir} onChange={onChange} />{list}</>;
   if (widget.kind === "image" && typeof widget.image === "string" && widget.image) return <><PlaybackNote dir={ctx.snapshot.dir} image={widget.image} />{list}</>;
   if (widget.kind !== "toggle_button") return list;

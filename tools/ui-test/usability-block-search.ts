@@ -66,7 +66,7 @@ await run(async (app) => {
   assert(end.join() === "start,call_procedure,player_add_xp,player_add_xp,player_add_xp", `a second block was added: ${end}`);
 
   // Nothing selected: it goes to the end of the start stack.
-  await app.click(".abtn", "Back to elements");
+  await app.click(".ctxbar [data-crumb=section]");
   await app.click(".tile", "blank", { double: true });
   await app.waitFor(`document.querySelector(".blocklyhost")?.dataset.blocks`);
   await search(app, "give experience");

@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { t, type StringKey } from "../strings.ts";
 import { Icon } from "./Icon.tsx";
 import { FormGroup, FormRow, useDialogFocus } from "./ui.tsx";
+import { reason } from "../ipcError.ts";
 
 const KINDS: PackKind[] = ["ore", "tool", "armor", "wood", "material"];
 const idFor = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "p$1");
@@ -30,7 +31,7 @@ export function CreatePackDialog({ snapshot, onCreated, onClose }: { snapshot: P
     if (!packId) return setPreview(undefined);
     let alive = true;
     api.planPack(snapshot.dir, JSON.parse(optionsKey) as PackOptions).then((p) => alive && (setPreview(p), setError(undefined)),
-      (e) => alive && (setPreview(undefined), setError(message(e))));
+      (e) => alive && (setPreview(undefined), setError(reason(e))));
     return () => void (alive = false);
   }, [snapshot.dir, optionsKey, packId]);
   const fresh = preview?.elements.filter((e) => !e.exists).length ?? 0;
@@ -39,7 +40,7 @@ export function CreatePackDialog({ snapshot, onCreated, onClose }: { snapshot: P
     try {
       onCreated(await api.createPack(snapshot.dir, options));
     } catch (e) {
-      setError(message(e));
+      setError(reason(e));
       setBusy(false);
     }
   };
@@ -102,4 +103,3 @@ export function CreatePackDialog({ snapshot, onCreated, onClose }: { snapshot: P
   );
 }
 
-const message = (e: unknown) => String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");

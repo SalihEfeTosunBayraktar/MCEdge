@@ -1,6 +1,7 @@
 import type { CodeKey, Loader } from "./blockTypes.ts";
 import type { Gen } from "./javaNames.ts";
 import type { Dependency } from "./model.ts";
+import { hookListeners } from "./fabricHooks.ts";
 
 /**
  * What runs procedures: global triggers (game events, the procedure element's "Global trigger") and element
@@ -45,6 +46,16 @@ const nf = (event: string, body: string) => `net.neoforged.neoforge.common.NeoFo
 /** Forge 1.16.5 game-bus listener. */
 const fg = (event: string, body: string) => `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, ${event}.class, event -> {\n${body}\n});`;
 
+/** Forge 1.16.5 game-bus listener at the given priority (Q300: a few own implementations need to run last). */
+const fgAt = (priority: string, event: string, body: string) => `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.${priority}, false, ${event}.class, event -> {\n${body}\n});`;
+const FG_DENY = "event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);";
+/**
+ * A listener of one of MCEdge's own Fabric events (fabricHooks.ts, Q300): `args` names the listener's parameters,
+ * `guard` returns early (with `return false;`); the procedure's cancel makes the listener return true.
+ */
+const hook = (id: string, args: string, t: TriggerCtx, deps: Deps, guard = "") =>
+  `${hookListeners(id)}.add((${args}) -> {\n${guard}boolean[] cancelled = {false};\n${t.run(deps, "cancelled[0] = true;")}\nreturn cancelled[0];\n});`;
+
 /** Dependencies of an entity: its position, world and itself. */
 const at = (e: string, level: string): Deps => ({ x: `${e}.getX()`, y: `${e}.getY()`, z: `${e}.getZ()`, world: level, entity: e });
 const atPos = (pos: string, level: string): Deps => ({ x: `${pos}.getX()`, y: `${pos}.getY()`, z: `${pos}.getZ()`, world: level });
@@ -53,12 +64,40 @@ const LEGACY_LEVEL = (e: string) => `${e}.level`;
 
 const PLAYER_DEPS: Dependency[] = ["x", "y", "z", "world", "entity"];
 
+/** Position dependencies of a vector expression (Vec3 / Vector3d) and a world. */
+const atVec = (v: string, level: string): Deps => ({ x: `${v}.x`, y: `${v}.y`, z: `${v}.z`, world: level });
+/** Dependencies of a living entity taking damage from `source`. */
+const damageDeps = (e: string, level: string, source: string, amount: string): Deps => ({ ...at(e, level), sourceentity: `${source}.getEntity()`, immediatesourceentity: `${source}.getDirectEntity()`, damagesource: source, amount });
+/** Returns (with `ret`) unless `player` looks at a fluid source within reach in `level`, as an empty bucket's ray cast. */
+const fluidSourceInSight = (ret: string) => `net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+net.minecraft.world.phys.BlockHitResult hit = level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(player.getViewVector(1.0F).scale(player.blockInteractionRange())), net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.SOURCE_ONLY, player));
+if (hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK || !level.getFluidState(hit.getBlockPos()).isSource()) ${ret}`;
+
+/** player_useitem_start / _stop / _finish: a player starts, releases early or finishes using an item (food, bow, shield, ...). */
+function useItemTriggers(): GlobalTrigger[] {
+  const kinds = [["start", "Start", "UseStart"], ["stop", "Stop", "UseStop"], ["finish", "Finish", "UseFinish"]] as const;
+  return kinds.map(([kind, event, hookId]) => {
+    const cancel = kind === "finish" ? undefined : "event.setCanceled(true);";
+    const time = kind === "finish" ? {} : { time: "event.getDuration()" };
+    return {
+      id: `player_useitem_${kind}`, side: "server", deps: [...PLAYER_DEPS, "itemstack", ...(kind === "finish" ? [] : ["time" as const])],
+      code: {
+        neoforge: (t) => nf(`${NF}.entity.living.LivingEntityUseItemEvent.${event}`, `if (!(event.getEntity() instanceof net.minecraft.world.entity.player.Player player) || player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getItem()", ...time }, cancel)}`),
+        forge: (t) => fg(`${FG}.entity.living.LivingEntityUseItemEvent.${event}`, `if (!(event.getEntityLiving() instanceof net.minecraft.entity.player.PlayerEntity) || event.getEntityLiving().level.isClientSide()) return;\nnet.minecraft.entity.player.PlayerEntity player = (net.minecraft.entity.player.PlayerEntity) event.getEntityLiving();\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getItem()", ...time }, cancel)}`),
+        fabric: (t) => hook(hookId, kind === "finish" ? "player, stack" : "player, stack, time", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "stack", ...(kind === "finish" ? {} : { time: "time" }) }),
+      },
+    };
+  });
+}
+
 /*
  * Sides and hands (KUYRUK 46, P2). MCreator 1.16.5 posts every global trigger on both logical sides and, for the click
  * triggers, only when `event.getHand() == player.getUsedItemHand()`: the hand of the item in use, which is the main hand
  * unless the player is using an offhand item. The click triggers here use the same test. Procedures run on the server
  * only; what the MCreator procedure did on the client (it can only change client copies, which the server's next sync
  * overwrites) is done by the segments a procedure sends to the client, so no trigger is dispatched on the client.
+ * The exceptions are events only the client sees (side "client": client setup, joining or leaving a world, clicks at
+ * nothing): they are registered by the client initialisation and their procedures run on the client (Q300).
  */
 export const GLOBAL_TRIGGERS: GlobalTrigger[] = [
   {
@@ -245,7 +284,7 @@ return cancelled[0];
     code: {
       neoforge: (t) => nf(`${NF}.entity.player.PlayerXpEvent.LevelChange`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), amount: "event.getLevels()" }, "event.setCanceled(true);")}`),
       forge: (t) => fg(`${FG}.entity.player.PlayerXpEvent.LevelChange`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), amount: "event.getLevels()" }, "event.setCanceled(true);")}`),
-      fabric: null,
+      fabric: (t) => hook("XpLevel", "player, amount", t, { ...at("player", MODERN_LEVEL("player")), amount: "amount" }),
     },
   },
   {
@@ -253,7 +292,7 @@ return cancelled[0];
     code: {
       neoforge: (t) => nf(`${NF}.entity.player.PlayerEvent.ItemCraftedEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getCrafting()" })}`),
       forge: (t) => fg(`${FG}.entity.player.PlayerEvent.ItemCraftedEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getCrafting()" })}`),
-      fabric: null,
+      fabric: (t) => hook("Crafted", "player, stack", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "stack" }),
     },
   },
   {
@@ -261,7 +300,7 @@ return cancelled[0];
     code: {
       neoforge: (t) => nf(`${NF}.entity.player.PlayerEvent.ItemSmeltedEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getSmelting()" })}`),
       forge: (t) => fg(`${FG}.entity.player.PlayerEvent.ItemSmeltedEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getSmelting()" })}`),
-      fabric: null,
+      fabric: (t) => hook("Smelted", "player, stack", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "stack" }),
     },
   },
   {
@@ -269,7 +308,7 @@ return cancelled[0];
     code: {
       neoforge: (t) => nf(`${NF}.entity.living.LivingFallEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), distance: "event.getDistance()" }, "event.setCanceled(true);")}`),
       forge: (t) => fg(`${FG}.entity.living.LivingFallEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), distance: "event.getDistance()" }, "event.setCanceled(true);")}`),
-      fabric: null,
+      fabric: (t) => hook("Fall", "living, distance", t, { ...at("living", MODERN_LEVEL("living")), distance: "distance" }),
     },
   },
   {
@@ -277,7 +316,7 @@ return cancelled[0];
     code: {
       neoforge: (t) => nf(`${NF}.entity.living.LivingEvent.LivingJumpEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run(at("living", MODERN_LEVEL("living")))}`),
       forge: (t) => fg(`${FG}.entity.living.LivingEvent.LivingJumpEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run(at("living", LEGACY_LEVEL("living")))}`),
-      fabric: null,
+      fabric: (t) => hook("Jump", "living", t, at("living", MODERN_LEVEL("living"))),
     },
   },
   {
@@ -285,7 +324,367 @@ return cancelled[0];
     code: {
       neoforge: (t) => nf(`${NF}.entity.living.LivingHealEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), amount: "event.getAmount()" }, "event.setCanceled(true);")}`),
       forge: (t) => fg(`${FG}.entity.living.LivingHealEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), amount: "event.getAmount()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Heal", "living, amount", t, { ...at("living", MODERN_LEVEL("living")), amount: "amount" }),
+    },
+  },
+  // ---- Q300: the rest of the editor's global triggers. Fabric uses Fabric API where it has the event, else MCEdge's own
+  // events (fabricHooks.ts); Forge 1.16.5 uses its own implementation where Forge 36 has no event (shield block, hand swap,
+  // totem use). "Cancel" does what the loader's event allows; where it cannot be cancelled the cancel block does nothing.
+  {
+    id: "block_multiplace", side: "server", deps: ["x", "y", "z", "world", "entity", "blockstate"],
+    code: {
+      neoforge: (t) => nf(`${NF}.level.BlockEvent.EntityMultiPlaceEvent`, t.run({ ...atPos("event.getPos()", "event.getLevel()"), entity: "event.getEntity()", blockstate: "event.getPlacedBlock()" }, "event.setCanceled(true);")),
+      forge: (t) => fg(`${FG}.world.BlockEvent.EntityMultiPlaceEvent`, t.run({ ...atPos("event.getPos()", "event.getWorld()"), entity: "event.getEntity()", blockstate: "event.getPlacedBlock()" }, "event.setCanceled(true);")),
+      fabric: (t) => hook("MultiPlace", "world, pos, state, entity", t, { ...atPos("pos", "world"), entity: "entity", blockstate: "state" }),
+    },
+  },
+  {
+    id: "bonemeal_used", side: "server", deps: ["x", "y", "z", "world", "entity", "itemstack", "blockstate"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.BonemealEvent`, `if (event.getLevel().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), entity: "event.getPlayer()", itemstack: "event.getStack()", blockstate: "event.getState()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.player.BonemealEvent`, `if (event.getWorld().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getWorld()"), entity: "event.getPlayer()", itemstack: "event.getStack()", blockstate: "event.getBlock()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Bonemeal", "player, world, pos, state, stack", t, { ...atPos("pos", "world"), entity: "player", itemstack: "stack", blockstate: "state" }),
+    },
+  },
+  {
+    // An empty bucket used on a fluid source. NeoForge and Fabric have no bucket event: the item use is checked with the
+    // same ray cast the bucket makes (source fluids only).
+    id: "bucket_filled", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerInteractEvent.RightClickItem`, `if (event.getLevel().isClientSide() || !event.getItemStack().is(net.minecraft.world.item.Items.BUCKET)) return;\nnet.minecraft.world.entity.player.Player player = event.getEntity();\nnet.minecraft.world.level.Level level = event.getLevel();\n${fluidSourceInSight("return;")}\n${t.run({ ...at("player", "level"), itemstack: "event.getItemStack()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.player.FillBucketEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (event.getWorld().isClientSide() || event.getEmptyBucket().getItem() != net.minecraft.item.Items.BUCKET || !(event.getTarget() instanceof net.minecraft.util.math.BlockRayTraceResult) || event.getTarget().getType() != net.minecraft.util.math.RayTraceResult.Type.BLOCK) return;\nif (!event.getWorld().getFluidState(((net.minecraft.util.math.BlockRayTraceResult) event.getTarget()).getBlockPos()).isSource()) return;\n${t.run({ ...at("player", "event.getWorld()"), itemstack: "event.getEmptyBucket()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => `${FAB}.event.player.UseItemCallback.EVENT.register((player, level, hand) -> {\nif (level.isClientSide() || !player.getItemInHand(hand).is(net.minecraft.world.item.Items.BUCKET)) return net.minecraft.world.InteractionResult.PASS;\n${fluidSourceInSight("return net.minecraft.world.InteractionResult.PASS;")}\n${t.run({ ...at("player", "level"), itemstack: "player.getItemInHand(hand)" }, "return net.minecraft.world.InteractionResult.FAIL;")}\nreturn net.minecraft.world.InteractionResult.PASS;\n});`,
+    },
+  },
+  {
+    id: "command_executed", side: "server", deps: [...PLAYER_DEPS, "command"],
+    code: {
+      neoforge: (t) => nf(`${NF}.CommandEvent`, `net.minecraft.commands.CommandSourceStack source = event.getParseResults().getContext().getSource();\n${t.run({ ...atVec("source.getPosition()", "source.getLevel()"), entity: "source.getEntity()", command: "event.getParseResults().getReader().getString()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.CommandEvent`, `net.minecraft.command.CommandSource source = event.getParseResults().getContext().getSource();\n${t.run({ ...atVec("source.getPosition()", "source.getLevel()"), entity: "source.getEntity()", command: "event.getParseResults().getReader().getString()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Command", "source, command", t, { ...atVec("source.getPosition()", "source.getLevel()"), entity: "source.getEntity()", command: "command" }),
+    },
+  },
+  {
+    id: "crop_attempts_growth", side: "server", deps: ["x", "y", "z", "world", "blockstate"],
+    code: {
+      neoforge: (t) => nf(`${NF}.level.block.CropGrowEvent.Pre`, `if (event.getLevel().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), blockstate: "event.getState()" }, `event.setResult(${NF}.level.block.CropGrowEvent.Pre.Result.DO_NOT_GROW);`)}`),
+      forge: (t) => fg(`${FG}.world.BlockEvent.CropGrowEvent.Pre`, `if (event.getWorld().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getWorld()"), blockstate: "event.getState()" }, FG_DENY)}`),
+      fabric: (t) => hook("CropGrow", "world, pos, state", t, { ...atPos("pos", "world"), blockstate: "state" }),
+    },
+  },
+  {
+    // Forge 1.16.5 has no shield event: the attack is checked with the shield test of LivingEntity.isDamageSourceBlocked
+    // (private there); the event is posted twice for players, so one damage source runs the procedure once.
+    id: "entity_blocks", side: "server", deps: ["x", "y", "z", "world", "entity", "sourceentity", "immediatesourceentity", "damagesource", "amount"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingShieldBlockEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide() || !event.getBlocked()) return;\n${t.run(damageDeps("living", MODERN_LEVEL("living"), "event.getDamageSource()", "event.getBlockedDamage()"), "event.setBlocked(false);")}`),
+      forge: (t) => `{\nfinal java.util.Map<net.minecraft.entity.LivingEntity, net.minecraft.util.DamageSource> seen = new java.util.WeakHashMap<>();\n${fg(`${FG}.entity.living.LivingAttackEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();
+net.minecraft.util.DamageSource source = event.getSource();
+if (living.level.isClientSide() || event.getAmount() <= 0.0F || seen.get(living) == source || source.isBypassArmor() || !living.isBlocking()) return;
+if (source.getDirectEntity() instanceof net.minecraft.entity.projectile.AbstractArrowEntity && ((net.minecraft.entity.projectile.AbstractArrowEntity) source.getDirectEntity()).getPierceLevel() > 0) return;
+net.minecraft.util.math.vector.Vector3d from = source.getSourcePosition();
+if (from == null) return;
+net.minecraft.util.math.vector.Vector3d toward = from.vectorTo(living.position()).normalize();
+if (new net.minecraft.util.math.vector.Vector3d(toward.x, 0.0D, toward.z).dot(living.getViewVector(1.0F)) >= 0.0D) return;
+seen.put(living, source);
+${t.run(damageDeps("living", LEGACY_LEVEL("living"), "source", "event.getAmount()"))}`)}\n}`,
+      fabric: (t) => hook("ShieldBlock", "living, source, amount", t, damageDeps("living", MODERN_LEVEL("living"), "source", "amount")),
+    },
+  },
+  {
+    id: "entity_change_equipment", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingEquipmentChangeEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), itemstack: "event.getTo()" })}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingEquipmentChangeEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), itemstack: "event.getTo()" })}`),
+      fabric: (t) => hook("EquipmentChange", "living, stack", t, { ...at("living", MODERN_LEVEL("living")), itemstack: "stack" }),
+    },
+  },
+  {
+    id: "entity_dropxp", side: "server", deps: [...PLAYER_DEPS, "sourceentity", "amount"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingExperienceDropEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), sourceentity: "event.getAttackingPlayer()", amount: "event.getDroppedExperience()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingExperienceDropEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), sourceentity: "event.getAttackingPlayer()", amount: "event.getDroppedExperience()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("DropXp", "living, amount", t, { ...at("living", MODERN_LEVEL("living")), sourceentity: "living.getLastHurtByPlayer()", amount: "amount" }),
+    },
+  },
+  {
+    // Fabric: the mobGriefing rule is read in a few dozen places of the game with no common hook, so this is not generated there.
+    id: "entity_grief", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.EntityMobGriefingEvent`, `net.minecraft.world.entity.Entity entity = event.getEntity();\nif (entity == null || entity.level().isClientSide()) return;\n${t.run(at("entity", MODERN_LEVEL("entity")), "event.setCanGrief(false);")}`),
+      forge: (t) => fg(`${FG}.entity.EntityMobGriefingEvent`, `net.minecraft.entity.Entity entity = event.getEntity();\nif (entity == null || entity.level.isClientSide()) return;\n${t.run(at("entity", LEGACY_LEVEL("entity")), FG_DENY)}`),
       fabric: null,
+    },
+  },
+  {
+    id: "entity_item_pickup", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.ItemEntityPickupEvent.Pre`, `net.minecraft.world.entity.player.Player player = event.getPlayer();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getItemEntity().getItem()" }, "event.setCanPickup(net.minecraft.util.TriState.FALSE);")}`),
+      forge: (t) => fg(`${FG}.entity.player.EntityItemPickupEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getItem().getItem()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("ItemPickup", "player, item", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "item.getItem()" }),
+    },
+  },
+  {
+    id: "entity_pickupxp", side: "server", deps: [...PLAYER_DEPS, "amount"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerXpEvent.PickupXp`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), amount: "event.getOrb().getValue()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerXpEvent.PickupXp`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), amount: "event.getOrb().getValue()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("XpPickup", "player, orb", t, { ...at("player", MODERN_LEVEL("player")), amount: "orb.getValue()" }),
+    },
+  },
+  {
+    // Before armor and absorption reduce the damage (entity_attacked runs before invulnerability and shields).
+    id: "entity_pre_hurt", side: "server", deps: ["x", "y", "z", "world", "entity", "sourceentity", "immediatesourceentity", "damagesource", "amount"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingDamageEvent.Pre`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run(damageDeps("living", MODERN_LEVEL("living"), "event.getSource()", "event.getNewDamage()"), "event.setNewDamage(0.0F);")}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingHurtEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run(damageDeps("living", LEGACY_LEVEL("living"), "event.getSource()", "event.getAmount()"), "event.setCanceled(true);")}`),
+      fabric: (t) => hook("PreHurt", "living, source, amount", t, damageDeps("living", MODERN_LEVEL("living"), "source", "amount")),
+    },
+  },
+  {
+    // entity: the mob, sourceentity: its new target. Forge 1.16.5 cannot cancel the event; a cancel clears the target.
+    id: "entity_sets_attack_target", side: "server", deps: [...PLAYER_DEPS, "sourceentity"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingChangeTargetEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nnet.minecraft.world.entity.LivingEntity target = event.getNewAboutToBeSetTarget();\nif (target == null || living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), sourceentity: "target" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingSetAttackTargetEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nnet.minecraft.entity.LivingEntity target = event.getTarget();\nif (target == null || living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), sourceentity: "target" }, "if (living instanceof net.minecraft.entity.MobEntity) ((net.minecraft.entity.MobEntity) living).setTarget(null);")}`),
+      fabric: (t) => hook("SetTarget", "mob, target", t, { ...at("mob", MODERN_LEVEL("mob")), sourceentity: "target" }),
+    },
+  },
+  {
+    // A mob spawns (NeoForge and Fabric: natural, spawner, egg, command; Forge 1.16.5: natural and spawner, its CheckSpawn).
+    id: "entity_spawns", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.FinalizeSpawnEvent`, t.run({ x: "event.getX()", y: "event.getY()", z: "event.getZ()", world: "event.getLevel()", entity: "event.getEntity()" }, "event.setSpawnCancelled(true);")),
+      forge: (t) => fg(`${FG}.entity.living.LivingSpawnEvent.CheckSpawn`, t.run({ x: "event.getX()", y: "event.getY()", z: "event.getZ()", world: "event.getWorld()", entity: "event.getEntityLiving()" }, FG_DENY)),
+      fabric: (t) => hook("Spawn", "mob", t, at("mob", MODERN_LEVEL("mob"))),
+    },
+  },
+  {
+    id: "entity_struck_by_lightning", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.EntityStruckByLightningEvent`, `net.minecraft.world.entity.Entity entity = event.getEntity();\nif (entity.level().isClientSide()) return;\n${t.run(at("entity", MODERN_LEVEL("entity")), "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.EntityStruckByLightningEvent`, `net.minecraft.entity.Entity entity = event.getEntity();\nif (entity.level.isClientSide()) return;\n${t.run(at("entity", LEGACY_LEVEL("entity")), "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Lightning", "entity", t, at("entity", MODERN_LEVEL("entity"))),
+    },
+  },
+  {
+    // Forge 1.16.5 has no swap event: each player's hand items are compared every tick, a swap is main and off hand
+    // trading places. It runs after the swap, so it cannot be cancelled there.
+    id: "entity_switch_hand", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingSwapItemsEvent.Hands`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run(at("living", MODERN_LEVEL("living")), "event.setCanceled(true);")}`),
+      forge: (t) => `{\nfinal java.util.Map<net.minecraft.entity.player.PlayerEntity, net.minecraft.item.ItemStack[]> hands = new java.util.WeakHashMap<>();\n${fg(`${FG}.TickEvent.PlayerTickEvent`, `if (event.phase != ${FG}.TickEvent.Phase.END || event.player.level.isClientSide()) return;
+net.minecraft.entity.player.PlayerEntity player = event.player;
+net.minecraft.item.ItemStack main = player.getMainHandItem();
+net.minecraft.item.ItemStack off = player.getOffhandItem();
+net.minecraft.item.ItemStack[] last = hands.put(player, new net.minecraft.item.ItemStack[] { main.copy(), off.copy() });
+if (last == null || (last[0].isEmpty() && last[1].isEmpty()) || net.minecraft.item.ItemStack.matches(last[0], main) || !net.minecraft.item.ItemStack.matches(last[0], off) || !net.minecraft.item.ItemStack.matches(last[1], main)) return;
+${t.run(at("player", LEGACY_LEVEL("player")))}`)}\n}`,
+      fabric: (t) => hook("SwapHands", "player", t, at("player", MODERN_LEVEL("player"))),
+    },
+  },
+  {
+    // entity: the animal, sourceentity: the player taming it.
+    id: "entity_tamed", side: "server", deps: [...PLAYER_DEPS, "sourceentity"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.AnimalTameEvent`, `net.minecraft.world.entity.animal.Animal animal = event.getAnimal();\nif (animal.level().isClientSide()) return;\n${t.run({ ...at("animal", MODERN_LEVEL("animal")), sourceentity: "event.getTamer()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.living.AnimalTameEvent`, `net.minecraft.entity.passive.AnimalEntity animal = event.getAnimal();\nif (animal.level.isClientSide()) return;\n${t.run({ ...at("animal", LEGACY_LEVEL("animal")), sourceentity: "event.getTamer()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Tame", "animal, player", t, { ...at("animal", MODERN_LEVEL("animal")), sourceentity: "player" }),
+    },
+  },
+  {
+    // Every living entity, every server tick.
+    id: "entity_ticks", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.tick.EntityTickEvent.Post`, `if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity living) || living.level().isClientSide()) return;\n${t.run(at("living", MODERN_LEVEL("living")))}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingEvent.LivingUpdateEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run(at("living", LEGACY_LEVEL("living")))}`),
+      fabric: (t) => hook("LivingTick", "living", t, at("living", MODERN_LEVEL("living"))),
+    },
+  },
+  {
+    // Forge and NeoForge: before the entity leaves (world: the one it leaves, cancellable). Fabric API tells after it
+    // arrived (world: the new one), so there it cannot be cancelled.
+    id: "entity_travels_to_dimension", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.EntityTravelToDimensionEvent`, `net.minecraft.world.entity.Entity entity = event.getEntity();\nif (entity.level().isClientSide()) return;\n${t.run(at("entity", MODERN_LEVEL("entity")), "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.EntityTravelToDimensionEvent`, `net.minecraft.entity.Entity entity = event.getEntity();\nif (entity.level.isClientSide()) return;\n${t.run(at("entity", LEGACY_LEVEL("entity")), "event.setCanceled(true);")}`),
+      "fabric-1.21.5": (t) => `${FAB}.entity.event.v1.ServerEntityWorldChangeEvents.AFTER_ENTITY_CHANGE_WORLD.register((original, entity, origin, destination) -> {\n${t.run(at("entity", "destination"))}\n});\n${FAB}.entity.event.v1.ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {\n${t.run(at("player", "destination"))}\n});`,
+      "fabric-26.3": (t) => `${FAB}.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_ENTITY_CHANGE_LEVEL.register((original, entity, origin, destination) -> {\n${t.run(at("entity", "destination"))}\n});\n${FAB}.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> {\n${t.run(at("player", "destination"))}\n});`,
+    },
+  },
+  {
+    // Forge 1.16.5 has no totem event: the last damage listener checks that the damage kills and a totem is in hand (the
+    // test of LivingEntity.checkTotemDeathProtection, which runs right after); the totem is used anyway there.
+    id: "entity_uses_totem", side: "server", deps: [...PLAYER_DEPS, "itemstack", "damagesource"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.living.LivingUseTotemEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), itemstack: "event.getTotem()", damagesource: "event.getSource()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fgAt("LOWEST", `${FG}.entity.living.LivingDamageEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();
+if (living.level.isClientSide() || event.getSource().isBypassInvul() || event.getAmount() < living.getHealth()) return;
+net.minecraft.item.ItemStack totem = living.getMainHandItem().getItem() == net.minecraft.item.Items.TOTEM_OF_UNDYING ? living.getMainHandItem() : living.getOffhandItem().getItem() == net.minecraft.item.Items.TOTEM_OF_UNDYING ? living.getOffhandItem() : null;
+if (totem == null) return;
+${t.run({ ...at("living", LEGACY_LEVEL("living")), itemstack: "totem.copy()", damagesource: "event.getSource()" })}`),
+      fabric: (t) => hook("Totem", "living, stack, source", t, { ...at("living", MODERN_LEVEL("living")), itemstack: "stack", damagesource: "source" }),
+    },
+  },
+  {
+    // entity: what caused the explosion (a creeper, primed TNT, ...), may be empty.
+    id: "explosion_occurs", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.level.ExplosionEvent.Start`, `if (event.getLevel().isClientSide()) return;\n${t.run({ ...atVec("event.getExplosion().center()", "event.getLevel()"), entity: "event.getExplosion().getDirectSourceEntity()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.world.ExplosionEvent.Start`, `if (event.getWorld().isClientSide()) return;\n${t.run({ ...atVec("event.getExplosion().getPosition()", "event.getWorld()"), entity: "event.getExplosion().getExploder()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Explosion", "world, center, source", t, { ...atVec("center", "world"), entity: "source" }),
+    },
+  },
+  {
+    id: "farmland_trampled", side: "server", deps: ["x", "y", "z", "world", "entity", "blockstate", "distance"],
+    code: {
+      neoforge: (t) => nf(`${NF}.level.BlockEvent.FarmlandTrampleEvent`, `if (event.getLevel().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), entity: "event.getEntity()", blockstate: "event.getState()", distance: "event.getFallDistance()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.world.BlockEvent.FarmlandTrampleEvent`, `if (event.getWorld().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getWorld()"), entity: "event.getEntity()", blockstate: "event.getState()", distance: "event.getFallDistance()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Farmland", "world, pos, state, entity", t, { ...atPos("pos", "world"), entity: "entity", blockstate: "state", distance: "entity.fallDistance" }),
+    },
+  },
+  {
+    // MCreator's name for a player dropping (tossing) an item; Fabric: the drop key.
+    id: "gem_dropped", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.item.ItemTossEvent`, `net.minecraft.world.entity.player.Player player = event.getPlayer();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getEntity().getItem()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.item.ItemTossEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getEntityItem().getItem()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Toss", "player, stack", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "stack" }),
+    },
+  },
+  {
+    // MCreator's name for an item entity despawning of age; entity: the item entity. Cancel gives it another life.
+    id: "gem_expired", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.item.ItemExpireEvent`, `net.minecraft.world.entity.item.ItemEntity item = event.getEntity();\n${t.run({ ...at("item", MODERN_LEVEL("item")), itemstack: "item.getItem()" }, "event.addExtraLife(6000);")}`),
+      forge: (t) => fg(`${FG}.entity.item.ItemExpireEvent`, `net.minecraft.entity.item.ItemEntity item = event.getEntityItem();\n${t.run({ ...at("item", LEGACY_LEVEL("item")), itemstack: "item.getItem()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Expire", "item", t, { ...at("item", MODERN_LEVEL("item")), itemstack: "item.getItem()" }),
+    },
+  },
+  {
+    // A player's tool or armor broke.
+    id: "item_destroyed", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerDestroyItemEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getOriginal()" })}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerDestroyItemEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getOriginal()" })}`),
+      fabric: (t) => hook("ItemBroken", "player, stack", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "stack" }),
+    },
+  },
+  {
+    // Client: the player joined a world (single player or a server). Runs on the client; server blocks reach the server.
+    id: "minecraft_world_loaded", side: "client", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf("net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn", `net.minecraft.world.entity.player.Player player = event.getPlayer();\n${t.run(at("player", MODERN_LEVEL("player")))}`),
+      forge: (t) => fg("net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggedInEvent", `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player == null) return;\n${t.run(at("player", LEGACY_LEVEL("player")))}`),
+      fabric: (t) => `${FAB}.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {\nnet.minecraft.world.entity.player.Player player = client.player;\nif (player == null) return;\n${t.run(at("player", MODERN_LEVEL("player")))}\n});`,
+    },
+  },
+  {
+    // Client: the player is leaving the world.
+    id: "minecraft_world_unloaded", side: "client", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf("net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut", `net.minecraft.world.entity.player.Player player = event.getPlayer();\nif (player == null) return;\n${t.run(at("player", MODERN_LEVEL("player")))}`),
+      forge: (t) => fg("net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggedOutEvent", `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player == null) return;\n${t.run(at("player", LEGACY_LEVEL("player")))}`),
+      fabric: (t) => `${FAB}.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {\nnet.minecraft.world.entity.player.Player player = client.player;\nif (player == null) return;\n${t.run(at("player", MODERN_LEVEL("player")))}\n});`,
+    },
+  },
+  {
+    // Client: once, when the mod's client setup runs.
+    id: "mod_clientload", side: "client", deps: [],
+    code: {
+      neoforge: (t) => `modBus.addListener(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent.class, event -> {\n${t.run({})}\n});`,
+      forge: (t) => `modBus.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent.class, event -> {\n${t.run({})}\n});`,
+      fabric: (t) => t.run({}),
+    },
+  },
+  {
+    // Advancements with a display only (not the hidden recipe unlocks).
+    id: "player_completes_advancement", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.AdvancementEvent.AdvancementEarnEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide() || event.getAdvancement().value().display().isEmpty()) return;\n${t.run(at("player", MODERN_LEVEL("player")))}`),
+      forge: (t) => fg(`${FG}.entity.player.AdvancementEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide() || event.getAdvancement().getDisplay() == null) return;\n${t.run(at("player", LEGACY_LEVEL("player")))}`),
+      fabric: (t) => hook("Advancement", "player", t, at("player", MODERN_LEVEL("player"))),
+    },
+  },
+  {
+    // entity: the target, sourceentity: the player. Fabric tells after the hit landed, so there it cannot be cancelled.
+    id: "player_critical_hit", side: "server", deps: [...PLAYER_DEPS, "sourceentity"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.CriticalHitEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide() || !event.isCriticalHit()) return;\n${t.run({ ...at("event.getTarget()", MODERN_LEVEL("player")), sourceentity: "player" }, "event.setCriticalHit(false);")}`),
+      forge: (t) => fg(`${FG}.entity.player.CriticalHitEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide() || !(event.getResult() == net.minecraftforge.eventbus.api.Event.Result.ALLOW || (event.getResult() == net.minecraftforge.eventbus.api.Event.Result.DEFAULT && event.isVanillaCritical()))) return;\n${t.run({ ...at("event.getTarget()", LEGACY_LEVEL("player")), sourceentity: "player" }, FG_DENY)}`),
+      fabric: (t) => hook("Crit", "player, target", t, { ...at("target", MODERN_LEVEL("player")), sourceentity: "player" }),
+    },
+  },
+  {
+    // itemstack: the first item caught.
+    id: "player_fishes_item", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.ItemFishedEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getDrops().isEmpty() ? net.minecraft.world.item.ItemStack.EMPTY : event.getDrops().get(0)" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.player.ItemFishedEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getDrops().isEmpty() ? net.minecraft.item.ItemStack.EMPTY : event.getDrops().get(0)" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("Fish", "player, stack", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "stack" }),
+    },
+  },
+  {
+    // A player tries to sleep; x, y, z: the bed. Cancel keeps the player awake.
+    id: "player_in_bed", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.CanPlayerSleepEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), entity: "player" }, "event.setProblem(net.minecraft.world.entity.player.Player.BedSleepingProblem.OTHER_PROBLEM);")}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerSleepInBedEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", LEGACY_LEVEL("player")), entity: "player" }, "event.setResult(net.minecraft.entity.player.PlayerEntity.SleepResult.OTHER_PROBLEM);")}`),
+      fabric: (t) => `${FAB}.entity.event.v1.EntitySleepEvents.ALLOW_SLEEPING.register((player, pos) -> {\nif (player.level().isClientSide()) return null;\n${t.run({ ...atPos("pos", MODERN_LEVEL("player")), entity: "player" }, "return net.minecraft.world.entity.player.Player.BedSleepingProblem.OTHER_PROBLEM;")}\nreturn null;\n});`,
+    },
+  },
+  {
+    // Client: attack clicked at nothing (no block or entity in reach).
+    id: "player_left_click_air", side: "client", deps: [...PLAYER_DEPS, "itemstack"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerInteractEvent.LeftClickEmpty`, `net.minecraft.world.entity.player.Player player = event.getEntity();\n${t.run({ ...at("player", "event.getLevel()"), itemstack: "event.getItemStack()" })}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerInteractEvent.LeftClickEmpty`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\n${t.run({ ...at("player", "event.getWorld()"), itemstack: "event.getItemStack()" })}`),
+      fabric: (t) => hook("LeftClickAir", "player", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "player.getMainHandItem()" }),
+    },
+  },
+  {
+    // Client: use clicked at nothing with an empty main hand.
+    id: "player_right_click_empty_hand", side: "client", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerInteractEvent.RightClickEmpty`, `if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;\nnet.minecraft.world.entity.player.Player player = event.getEntity();\n${t.run(at("player", "event.getLevel()"))}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerInteractEvent.RightClickEmpty`, `if (event.getHand() != net.minecraft.util.Hand.MAIN_HAND) return;\nnet.minecraft.entity.player.PlayerEntity player = event.getPlayer();\n${t.run(at("player", "event.getWorld()"))}`),
+      fabric: (t) => hook("RightClickEmpty", "player", t, at("player", MODERN_LEVEL("player"))),
+    },
+  },
+  ...useItemTriggers(),
+  {
+    id: "player_wakes_up", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerWakeUpEvent`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run(at("player", MODERN_LEVEL("player")))}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerWakeUpEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run(at("player", LEGACY_LEVEL("player")))}`),
+      fabric: (t) => `${FAB}.entity.event.v1.EntitySleepEvents.STOP_SLEEPING.register((entity, pos) -> {\nif (!(entity instanceof net.minecraft.world.entity.player.Player player) || player.level().isClientSide()) return;\n${t.run(at("player", MODERN_LEVEL("player")))}\n});`,
+    },
+  },
+  {
+    // amount: the experience points added (negative when taken).
+    id: "player_xp_change", side: "server", deps: [...PLAYER_DEPS, "amount"],
+    code: {
+      neoforge: (t) => nf(`${NF}.entity.player.PlayerXpEvent.XpChange`, `net.minecraft.world.entity.player.Player player = event.getEntity();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), amount: "event.getAmount()" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.entity.player.PlayerXpEvent.XpChange`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), amount: "event.getAmount()" }, "event.setCanceled(true);")}`),
+      fabric: (t) => hook("XpPoints", "player, amount", t, { ...at("player", MODERN_LEVEL("player")), amount: "amount" }),
+    },
+  },
+  {
+    // MCreator's name for a sapling growing into a tree (saplings only; NeoForge's event also covers mushrooms and fungi).
+    id: "sapling_glow", side: "server", deps: ["x", "y", "z", "world", "blockstate"],
+    code: {
+      neoforge: (t) => nf(`${NF}.level.BlockGrowFeatureEvent`, `if (event.getLevel().isClientSide() || !(event.getLevel().getBlockState(event.getPos()).getBlock() instanceof net.minecraft.world.level.block.SaplingBlock)) return;\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), blockstate: "event.getLevel().getBlockState(event.getPos())" }, "event.setCanceled(true);")}`),
+      forge: (t) => fg(`${FG}.world.SaplingGrowTreeEvent`, `if (event.getWorld().isClientSide()) return;\n${t.run({ ...atPos("event.getPos()", "event.getWorld()"), blockstate: "event.getWorld().getBlockState(event.getPos())" }, FG_DENY)}`),
+      fabric: (t) => hook("TreeGrow", "world, pos, state", t, { ...atPos("pos", "world"), blockstate: "state" }),
+    },
+  },
+  {
+    // x, y, z: where the zombies would spawn; entity: the player the siege is for (Fabric: the nearest player).
+    id: "village_siege", side: "server", deps: PLAYER_DEPS,
+    code: {
+      neoforge: (t) => nf(`${NF}.village.VillageSiegeEvent`, t.run({ ...atVec("event.getAttemptedSpawnPos()", "event.getLevel()"), entity: "event.getPlayer()" }, "event.setCanceled(true);")),
+      forge: (t) => fg("net.minecraftforge.event.village.VillageSiegeEvent", t.run({ ...atVec("event.getAttemptedSpawnPos()", "event.getWorld()"), entity: "event.getPlayer()" }, "event.setCanceled(true);")),
+      fabric: (t) => hook("Siege", "world, player, pos", t, { ...atPos("pos", "world"), entity: "player" }),
     },
   },
   {
@@ -318,9 +717,17 @@ export interface ElementTrigger {
   side: "server" | "client";
   /** One overriding method (Java class member). */
   member: Partial<Record<CodeKey, ((t: ElementTriggerCtx) => string) | null>>;
+  /**
+   * Triggers overriding the same method name it (`shares`): when an element sets several, the first in field order
+   * writes the override and the others' `statement` runs inside it, with the same parameter names, through `extra`.
+   */
+  shares?: string;
+  statement?: Partial<Record<CodeKey, ((t: ElementTriggerCtx) => string) | null>>;
+  /** MCEdge's own Fabric event (fabricHooks.ts) the Fabric member listens to; generated when an element uses it. */
+  fabricHook?: string;
 }
 
-const ov = (signature: string, body: string) => `\n    @Override\n    ${signature} {\n${body.split("\n").map((l) => `        ${l}`).join("\n")}\n    }\n`;
+const ov =(signature: string, body: string) => `\n    @Override\n    ${signature} {\n${body.split("\n").map((l) => `        ${l}`).join("\n")}\n    }\n`;
 const ML = "net.minecraft.world.level.Level";
 const MI = "net.minecraft.world.item";
 const LI = "net.minecraft.item";
@@ -336,10 +743,153 @@ function finishUsing(t: ElementTriggerCtx, back: string): string {
     `${t.extra ? `${stack} remainder = ${t.extra};\n` : ""}${stack} retval = super.finishUsingItem(itemstack, world, entity);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack" })};${t.extra ? `\nif (retval.isEmpty()) return remainder;\nif (entity instanceof net.minecraft.world.entity.player.Player player && !player.getAbilities().instabuild) {\n    player.getInventory().placeItemBackInInventory(remainder${back});\n}` : ""}\nreturn retval;`);
 }
 
+/** Signatures of methods several triggers override together (see `shares`); the bodies use these parameter names. */
+const INVENTORY_TICK = {
+  legacy: `public void inventoryTick(${LI}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.Entity entity, int slot, boolean selected)`,
+  modern: `public void inventoryTick(${MI}.ItemStack itemstack, net.minecraft.server.level.ServerLevel world, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot slot)`,
+};
+const NEIGHBOR_CHANGED = {
+  legacy: "public void neighborChanged(net.minecraft.block.BlockState blockstate, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.block.Block neighbor, net.minecraft.util.math.BlockPos fromPos, boolean moving)",
+  modern: `protected void neighborChanged(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.Block neighbor, net.minecraft.world.level.redstone.Orientation orientation, boolean moving)`,
+};
+const more = (t: ElementTriggerCtx) => (t.extra ? `\n${t.extra}` : "");
+
+/** An instance initializer adding a listener to one of MCEdge's Fabric events; `this` in `body` is the element. */
+const elementHook = (pkg: string, id: string, args: string, body: string) =>
+  `\n    {\n        ${pkg}.procedures.${hookListeners(id)}.add((${args}) -> {\n${body.split("\n").map((l) => `            ${l}`).join("\n")}\n        });\n    }\n`;
+
+/** The redstone procedures run on each neighbour update while the block is powered (on) or not (off), like MCreator's. */
+function redstoneTriggers(): ElementTrigger[] {
+  return (["on", "off"] as const).map((state): ElementTrigger => {
+    const statement = (t: ElementTriggerCtx) => `if (!world.isClientSide() && world.getBestNeighborSignal(pos) ${state === "on" ? "> 0" : "== 0"}) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};`;
+    return {
+      id: `block_redstone_${state}`, side: "server", shares: "neighborChanged",
+      statement: { all: statement },
+      member: {
+        "1.16.5": (t) => ov(NEIGHBOR_CHANGED.legacy, `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\n${statement(t)}${more(t)}`),
+        modern: (t) => ov(NEIGHBOR_CHANGED.modern, `super.neighborChanged(blockstate, world, pos, neighbor, orientation, moving);\n${statement(t)}${more(t)}`),
+      },
+    };
+  });
+}
+
+/** Fabric's block breaking asks no block whether it drops: without the condition the block awards the stat and exhaustion only. */
+function keptDrops(t: ElementTriggerCtx, level: string, player: string): string {
+  return ov(`public void playerDestroy(${level} world, ${player} entity, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState blockstate, net.minecraft.world.level.block.entity.BlockEntity blockEntity, ${MI}.ItemStack tool)`,
+    `if (world.isClientSide() || ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })}) {\n    super.playerDestroy(world, entity, pos, blockstate, blockEntity, tool);\n    return;\n}\nentity.awardStat(net.minecraft.stats.Stats.BLOCK_MINED.get(this));\nentity.causeFoodExhaustion(0.005F);`);
+}
+
+/** 1.16.5 effect listening to a Forge living event of an entity that has it (`this` is the effect). */
+const legacyEffectListener = (event: string, call: string) => `
+    {
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, ${event}.class, event -> {
+            net.minecraft.entity.LivingEntity entity = event.getEntityLiving();
+            if (!entity.level.isClientSide() && entity.getEffect(this) != null) ${call};
+        });
+    }
+`;
+
+/** The held-item tick: the item is in a hand (1.16.5 reports the selected hotbar slot as `selected`). */
+const handTick = {
+  legacy: (t: ElementTriggerCtx) => `if (!world.isClientSide() && (selected || entity instanceof net.minecraft.entity.LivingEntity && ((net.minecraft.entity.LivingEntity) entity).getOffhandItem() == itemstack)) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};`,
+  modern: (t: ElementTriggerCtx) => `if (slot == net.minecraft.world.entity.EquipmentSlot.MAINHAND || slot == net.minecraft.world.entity.EquipmentSlot.OFFHAND) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot.getIndex()" })};`,
+};
+
+/**
+ * Item, tool, armor and block hook fields (Q301). Armor ticks and piglin conditions are written per piece by the armor
+ * module; these entries give their side and Fabric event.
+ */
+function hookFieldTriggers(pkg: string): ElementTrigger[] {
+  const swingCall = (t: ElementTriggerCtx, level: string) => t.call({ ...at("entity", level), itemstack: "itemstack" });
+  return [
+    {
+      id: "item_hand_tick", side: "server", shares: "inventoryTick",
+      statement: { "1.16.5": handTick.legacy, modern: handTick.modern },
+      member: {
+        "1.16.5": (t) => ov(INVENTORY_TICK.legacy, `super.inventoryTick(itemstack, world, entity, slot, selected);\n${handTick.legacy(t)}${more(t)}`),
+        modern: (t) => ov(INVENTORY_TICK.modern, `super.inventoryTick(itemstack, world, entity, slot);\n${handTick.modern(t)}${more(t)}`),
+      },
+    },
+    {
+      // time = the use ticks left. `extra` is the item's own use tick (a ranged item shooting while held).
+      id: "item_using_tick", side: "server",
+      member: {
+        "1.16.5": (t) => ov(`public void onUseTick(net.minecraft.world.World world, net.minecraft.entity.LivingEntity entity, ${LI}.ItemStack itemstack, int time)`,
+          `super.onUseTick(world, entity, itemstack, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};`),
+        modern: (t) => ov(`public void onUseTick(${ML} world, net.minecraft.world.entity.LivingEntity entity, ${MI}.ItemStack itemstack, int time)`,
+          `super.onUseTick(world, entity, itemstack, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};`),
+      },
+    },
+    {
+      // entity = the item entity, destroyed by damage (fire, lava, cactus, an explosion).
+      id: "item_entity_destroyed", side: "server", fabricHook: "ItemDestroyed",
+      member: {
+        // Forge 1.16.5 items have no such method: the item spawns its own item entity, which reports its destruction.
+        "1.16.5": (t) => ov(`public boolean hasCustomEntity(${LI}.ItemStack itemstack)`, "return true;")
+          + ov(`public net.minecraft.entity.Entity createEntity(net.minecraft.world.World world, net.minecraft.entity.Entity location, ${LI}.ItemStack itemstack)`,
+            `net.minecraft.entity.item.ItemEntity item = new net.minecraft.entity.item.ItemEntity(world, location.getX(), location.getY(), location.getZ(), itemstack) {
+    @Override
+    public boolean hurt(net.minecraft.util.DamageSource damagesource, float amount) {
+        boolean result = super.hurt(damagesource, amount);
+        if (!this.level.isClientSide() && !this.isAlive()) ${t.call({ ...at("this", "this.level"), itemstack: "this.getItem()", damagesource: "damagesource" })};
+        return result;
+    }
+};
+item.setDeltaMovement(location.getDeltaMovement());
+item.setPickUpDelay(location.saveWithoutId(new net.minecraft.nbt.CompoundNBT()).getShort("PickupDelay"));
+if (location instanceof net.minecraft.entity.item.ItemEntity) item.setThrower(((net.minecraft.entity.item.ItemEntity) location).getThrower());
+return item;`),
+        neoforge: (t) => ov("public void onDestroyed(net.minecraft.world.entity.item.ItemEntity entity, net.minecraft.world.damagesource.DamageSource damagesource)",
+          `super.onDestroyed(entity, damagesource);\nif (!entity.level().isClientSide()) ${t.call({ ...at("entity", "entity.level()"), itemstack: "entity.getItem()", damagesource: "damagesource" })};`),
+        // Vanilla tells the item without the damage source: MCEdge's hook in ItemEntity.hurtServer tells both.
+        fabric: (t) => elementHook(pkg, "ItemDestroyed", "entity, damagesource", `if (entity.getItem().getItem() != this) return false;\n${t.call({ ...at("entity", "entity.level()"), itemstack: "entity.getItem()", damagesource: "damagesource" })};\nreturn false;`),
+      },
+    },
+    {
+      id: "item_swing", side: "server", fabricHook: "Swing",
+      member: {
+        "1.16.5": (t) => ov(`public boolean onEntitySwing(${LI}.ItemStack itemstack, net.minecraft.entity.LivingEntity entity)`,
+          `if (!entity.level.isClientSide()) ${swingCall(t, "entity.level")};\nreturn super.onEntitySwing(itemstack, entity);`),
+        neoforge: (t) => ov(`public boolean onEntitySwing(${MI}.ItemStack itemstack, net.minecraft.world.entity.LivingEntity entity, net.minecraft.world.InteractionHand hand)`,
+          `if (!entity.level().isClientSide()) ${swingCall(t, "entity.level()")};\nreturn super.onEntitySwing(itemstack, entity, hand);`),
+        fabric: (t) => elementHook(pkg, "Swing", "entity, hand", `${MI}.ItemStack itemstack = entity.getItemInHand(hand);\nif (itemstack.getItem() != this) return false;\n${swingCall(t, "entity.level()")};\nreturn false;`),
+      },
+    },
+    {
+      // The drop key; Fabric: the drop key's packet (TossEvents).
+      id: "item_dropped", side: "server", fabricHook: "Toss",
+      member: {
+        "1.16.5": (t) => ov(`public boolean onDroppedByPlayer(${LI}.ItemStack itemstack, net.minecraft.entity.player.PlayerEntity entity)`,
+          `if (!entity.level.isClientSide()) ${swingCall(t, "entity.level")};\nreturn super.onDroppedByPlayer(itemstack, entity);`),
+        neoforge: (t) => ov(`public boolean onDroppedByPlayer(${MI}.ItemStack itemstack, net.minecraft.world.entity.player.Player entity)`,
+          `if (!entity.level().isClientSide()) ${swingCall(t, "entity.level()")};\nreturn super.onDroppedByPlayer(itemstack, entity);`),
+        fabric: (t) => elementHook(pkg, "Toss", "entity, itemstack", `if (itemstack.getItem() != this) return false;\n${swingCall(t, "entity.level()")};\nreturn false;`),
+      },
+    },
+    {
+      // `extra` (1.16.5) is the tool's own drop test, which this override replaces.
+      id: "tool_drop_condition", side: "server",
+      member: {
+        // Forge 1.16.5 asks the harvest level for blocks naming a tool, and isCorrectToolForDrops for the rest.
+        "1.16.5": (t) => ov(`public int getHarvestLevel(${LI}.ItemStack itemstack, net.minecraftforge.common.ToolType tool, net.minecraft.entity.player.PlayerEntity player, net.minecraft.block.BlockState blockstate)`,
+          `int level = super.getHarvestLevel(itemstack, tool, player, blockstate);\nreturn blockstate == null || level < 0 || ${t.call({ itemstack: "itemstack", blockstate: "blockstate" })} ? level : -1;`)
+          + ov("public boolean isCorrectToolForDrops(net.minecraft.block.BlockState blockstate)",
+            `return (${t.extra ?? "super.isCorrectToolForDrops(blockstate)"}) && ${t.call({ itemstack: `new ${LI}.ItemStack(this)`, blockstate: "blockstate" })};`),
+        modern: (t) => ov(`public boolean isCorrectToolForDrops(${MI}.ItemStack itemstack, net.minecraft.world.level.block.state.BlockState blockstate)`,
+          `return super.isCorrectToolForDrops(itemstack, blockstate) && ${t.call({ itemstack: "itemstack", blockstate: "blockstate" })};`),
+      },
+    },
+    { id: "armor_tick", side: "server", member: {} },
+    { id: "armor_piglin_neutral", side: "server", member: {}, fabricHook: "PiglinNeutral" },
+    { id: "effect_expired", side: "server", member: {}, fabricHook: "EffectRemoved" },
+  ];
+}
+
 /** Element triggers need the mod package for the client helpers; filled in by elementTriggers(). */
 export function elementTriggers(pkg: string): ElementTrigger[] {
   const ch = CLIENT_HELPERS(pkg);
   return [
+    ...hookFieldTriggers(pkg),
     {
       id: "item_right_clicked", side: "server",
       member: {
@@ -380,12 +930,12 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       },
     },
     {
-      id: "item_inventory_tick", side: "server",
+      id: "item_inventory_tick", side: "server", shares: "inventoryTick",
       member: {
-        "1.16.5": (t) => ov(`public void inventoryTick(${LI}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.Entity entity, int slot, boolean selected)`,
-          `super.inventoryTick(itemstack, world, entity, slot, selected);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};`),
-        modern: (t) => ov(`public void inventoryTick(${MI}.ItemStack itemstack, net.minecraft.server.level.ServerLevel world, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot slot)`,
-          `super.inventoryTick(itemstack, world, entity, slot);\n${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot == null ? -1 : slot.getIndex()" })};`),
+        "1.16.5": (t) => ov(INVENTORY_TICK.legacy,
+          `super.inventoryTick(itemstack, world, entity, slot, selected);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};${more(t)}`),
+        modern: (t) => ov(INVENTORY_TICK.modern,
+          `super.inventoryTick(itemstack, world, entity, slot);\n${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot == null ? -1 : slot.getIndex()" })};${more(t)}`),
       },
     },
     {
@@ -403,9 +953,9 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       id: "item_stopped_using", side: "server",
       member: {
         "1.16.5": (t) => ov(`public void releaseUsing(${LI}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.LivingEntity entity, int time)`,
-          `super.releaseUsing(itemstack, world, entity, time);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};`),
+          `super.releaseUsing(itemstack, world, entity, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};`),
         modern: (t) => ov(`public boolean releaseUsing(${MI}.ItemStack itemstack, ${ML} world, net.minecraft.world.entity.LivingEntity entity, int time)`,
-          `boolean result = super.releaseUsing(itemstack, world, entity, time);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};\nreturn result;`),
+          `boolean result = super.releaseUsing(itemstack, world, entity, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};\nreturn result;`),
       },
     },
     {
@@ -455,12 +1005,25 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       },
     },
     {
-      id: "block_neighbour_changed", side: "server",
+      id: "block_neighbour_changed", side: "server", shares: "neighborChanged",
       member: {
-        "1.16.5": (t) => ov(`public void neighborChanged(net.minecraft.block.BlockState blockstate, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.block.Block neighbor, net.minecraft.util.math.BlockPos fromPos, boolean moving)`,
-          `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};`),
-        modern: (t) => ov(`protected void neighborChanged(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.Block neighbor, net.minecraft.world.level.redstone.Orientation orientation, boolean moving)`,
-          `super.neighborChanged(blockstate, world, pos, neighbor, orientation, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};`),
+        "1.16.5": (t) => ov(NEIGHBOR_CHANGED.legacy,
+          `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};${more(t)}`),
+        modern: (t) => ov(NEIGHBOR_CHANGED.modern,
+          `super.neighborChanged(blockstate, world, pos, neighbor, orientation, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};${more(t)}`),
+      },
+    },
+    ...redstoneTriggers(),
+    {
+      id: "block_harvest", side: "server",
+      // Forge and NeoForge ask the block; Fabric has no such hook, so the block keeps its drops back itself.
+      member: {
+        "1.16.5": (t) => ov("public boolean canHarvestBlock(net.minecraft.block.BlockState blockstate, net.minecraft.world.IBlockReader world, net.minecraft.util.math.BlockPos pos, net.minecraft.entity.player.PlayerEntity entity)",
+          `return super.canHarvestBlock(blockstate, world, pos, entity) && (!(world instanceof net.minecraft.world.IWorld) || ${t.call({ ...atPos("pos", "(net.minecraft.world.IWorld) world"), entity: "entity", blockstate: "blockstate" })});`),
+        neoforge: (t) => ov("public boolean canHarvestBlock(net.minecraft.world.level.block.state.BlockState blockstate, net.minecraft.world.level.BlockGetter world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.player.Player entity)",
+          `return super.canHarvestBlock(blockstate, world, pos, entity) && (!(world instanceof net.minecraft.world.level.LevelAccessor) || ${t.call({ ...atPos("pos", "(net.minecraft.world.level.LevelAccessor) world"), entity: "entity", blockstate: "blockstate" })});`),
+        "fabric-1.21.5": (t) => keptDrops(t, ML, "net.minecraft.world.entity.player.Player"),
+        "fabric-26.3": (t) => keptDrops(t, "net.minecraft.server.level.ServerLevel", "net.minecraft.server.level.ServerPlayer"),
       },
     },
     {
@@ -602,7 +1165,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
     {
       id: "effect_mob_hurt", side: "server",
       member: {
-        "1.16.5": null,
+        // 1.16.5 effects have no such method: the effect listens to the entity being hurt while it has the effect.
+        "1.16.5": (t) => legacyEffectListener("net.minecraftforge.event.entity.living.LivingHurtEvent", t.call({ ...at("entity", "entity.level"), damagesource: "event.getSource()", amount: "event.getAmount()" })),
         modern: (t) => ov(`public void onMobHurt(net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.LivingEntity entity, int amplifier, net.minecraft.world.damagesource.DamageSource damagesource, float amount)`,
           `super.onMobHurt(level, entity, amplifier, damagesource, amount);\n${t.call({ ...at("entity", "level"), damagesource: "damagesource", amount: "amount" })};`),
       },
@@ -610,7 +1174,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
     {
       id: "effect_mob_removed", side: "server",
       member: {
-        "1.16.5": null,
+        // Modern effects run it when the entity is removed as killed; 1.16.5 listens to the death of an entity that has it.
+        "1.16.5": (t) => legacyEffectListener("net.minecraftforge.event.entity.living.LivingDeathEvent", t.call(at("entity", "entity.level"))),
         modern: (t) => ov(`public void onMobRemoved(net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.LivingEntity entity, int amplifier, net.minecraft.world.entity.Entity.RemovalReason reason)`,
           `super.onMobRemoved(level, entity, amplifier, reason);\nif (reason == net.minecraft.world.entity.Entity.RemovalReason.KILLED) ${t.call(at("entity", "level"))};`),
       },

@@ -2,7 +2,7 @@
  * KUYRUK #75: the texture editor shows the texture being drawn at real size (1x, 2x), in an inventory slot and tiled
  * 3 x 3, and the preview follows each stroke. Screenshots go to design/usability/.
  */
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, openBadge, openSection, run, type App, evidence, expandFolders } from "./cdp.ts";
 
 const OUT = evidence("design/usability");
 const project = exampleProject();
@@ -13,6 +13,8 @@ const previewPixel = (app: App, index: number, x: number, y: number) =>
 
 await run(async (app) => {
   await app.click(".rtab", "Resources");
+  await app.waitFor(`document.querySelector(".gfold")`, 30000);
+  await expandFolders(app);
   await app.waitFor(`document.querySelector(".texcell")`);
   await app.click(".abtn", "New texture");
   await app.waitFor(`document.querySelector(".dialog")`);
@@ -21,6 +23,9 @@ await run(async (app) => {
   await app.setValue(".dialog select", "block");
   await app.click(".dialog .abtn.primary");
   await app.waitFor(`document.querySelector(".paintcanvas")`);
+  // Q352 phase 6: Preview is a fold of the colour card, closed until opened.
+  assert(!(await app.eval<boolean>(`!!document.querySelector(".paintform .pvview")`)), "Preview is folded at first");
+  await openSection(app, "Preview");
 
   const sizes = await app.eval<{ w: number; h: number }[]>(`[...document.querySelectorAll(".paintform .pvview")].map((c) => ({ w: Math.round(c.getBoundingClientRect().width), h: Math.round(c.getBoundingClientRect().height) }))`);
   console.log("preview sizes", sizes);
@@ -47,7 +52,8 @@ await run(async (app) => {
   await app.shot(`${OUT}/after-texture-preview.png`);
 
   // A 32 px texture: the tiles shrink to fit and the previews follow the new size.
-  await app.eval(`(() => { const s = [...document.querySelectorAll(".paintform select")].find((s) => [...s.options].some((o) => o.value === "32")); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "32"); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await openBadge(app);
+  await app.setValue(".dk-badgepop .sizepick", "32");
   await app.sleep(400);
   const after = await app.eval<{ w: number }[]>(`[...document.querySelectorAll(".paintform .pvview")].map((c) => ({ w: Math.round(c.getBoundingClientRect().width) }))`);
   assert(after[0].w === 32 && after[1].w === 64 && after[3].w === 96, `32 px texture previews: ${JSON.stringify(after)}`);

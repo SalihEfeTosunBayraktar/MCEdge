@@ -26,7 +26,8 @@ await run(async (app) => {
   await app.waitFor(`document.querySelectorAll(".tile").length > 0`);
 
   // Unused filter: exactly the fixture's unused procedures and GUI; the procedure the ruby calls is not one of them.
-  await app.click(".view .actions .abtn", "Unused");
+  await app.click(".findbar .viewbtn");
+  await app.click(".viewpop .abtn", "Unused");
   await app.waitFor(`document.querySelector("[data-testid=unused-note]")`, 15000);
   const note = await app.eval<string>(`document.querySelector("[data-testid=unused-note]").textContent`);
   assert(note.includes(String(UNUSED.length)), `unused note says ${UNUSED.length}: ${note}`);
@@ -43,7 +44,7 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector("[data-testid=refs-none]")`, 10000);
   await app.shot(`${OUT}/unused-procedure.png`);
   await app.click(".refdialog .abtn", "Close");
-  await app.click(".view .actions .abtn", "Unused");
+  await app.click("[data-testid=unused-note] button"); // the chip removes the filter
   await app.waitFor(`!document.querySelector("[data-testid=unused-note]")`);
 
   // Usages of a block: the smelting recipe uses it through an item or block field.

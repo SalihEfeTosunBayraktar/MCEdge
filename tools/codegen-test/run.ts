@@ -21,6 +21,7 @@ const engine = listEngines().find((e) => e.id === id)!;
 // RUN_PROJECT runs another built project, such as a converted mod.
 const dir = `${process.env.RUN_PROJECT ?? `${import.meta.dirname}/project`}/out/${engine.id}`;
 
+const commands = cmdFile ? readFileSync(cmdFile, "utf8").split(/\r?\n/).filter(Boolean) : [];
 // Run registry: logs/runs/<id>-<task>-<engine>.json per live run (ports, log, pid) and lock-*.json per (project dir, task).
 const runId = process.env.RUN_ID ?? `p${process.pid}`;
 const logsDir = `${import.meta.dirname}/logs`;
@@ -78,7 +79,7 @@ console.log(`run ${runId} log ${log} rcon ${rconPort} server ${serverPort}`);
 mkdirSync(`${dir}/run`, { recursive: true });
 writeFileSync(`${dir}/run/eula.txt`, "eula=true\n");
 // RUN_SERVER_PROPERTIES adds lines ("key=value;key=value"), e.g. a flat creative world for open-world.ts.
-if (task === "runServer") writeFileSync(`${dir}/run/server.properties`, ["enable-rcon=true", "rcon.password=wavethree", `rcon.port=${entry.rconPort}`, `server-port=${entry.serverPort}`, "online-mode=false", "spawn-protection=0", "broadcast-rcon-to-ops=true",
+if (task === "runServer") writeFileSync(`${dir}/run/server.properties`, ["enable-rcon=true", "rcon.password=wavethree", `rcon.port=${entry.rconPort}`, `server-port=${entry.serverPort}`, "online-mode=false", "server-ip=127.0.0.1", "spawn-protection=0", "broadcast-rcon-to-ops=true",
   ...(process.env.RUN_SERVER_PROPERTIES ?? "").split(";").filter(Boolean)].join("\n") + "\n");
 // Test clients are silent: master volume 0 in run/options.txt (MCEDGE_TEST_SOUND=1 keeps the sound).
 if (task === "runClient") muteClient(dir);
@@ -100,6 +101,15 @@ loom { runs { client { programArgs "--quickPlaySingleplayer", "mcedge_world" } }
       : gradle.replace("client { client() }", "client { client(); programArgument '--quickPlaySingleplayer'; programArgument 'mcedge_world' }");
     writeFileSync(gradleFile, gradle);
   }
+}
+// Test-only: 26.3 clients take the screenshots of "@shot" when asked with a file (see ShotOnRequest.java).
+const modClass = `${dir}/src/main/java/dev/mcedge/wavethree/WavethreeMod.java`;
+const byRequest = task === "runClient" && engine.minecraft === "26.3" && commands.some((c) => c.startsWith("@shot")) && existsSync(modClass);
+if (byRequest) {
+  mkdirSync(`${dir}/src/main/java/dev/mcedge/wavethree/custom`, { recursive: true });
+  cpSync(`${import.meta.dirname}/ShotOnRequest.java`, `${dir}/src/main/java/dev/mcedge/wavethree/custom/ShotOnRequest.java`);
+  const source = readFileSync(modClass, "utf8");
+  if (!source.includes("ShotOnRequest")) writeFileSync(modClass, source.replace(/(public (?:final )?class WavethreeMod\b[^{]*\{)/, "$1 static { dev.mcedge.wavethree.custom.ShotOnRequest.start(); }"));
 }
 // Test-only: 1.16.5 has no quick play, so its client joins the dedicated server a runServer started on this machine
 // (--join). Its multiplayer button stays off while the dev account's privileges cannot be fetched, so the client asks
@@ -123,13 +133,13 @@ const services = join ? createServer((req, res) => {
   else { res.statusCode = 404; res.end("{}"); }
 }).listen(entry.servicesPort, "127.0.0.1") : undefined;
 const s = engineSetup(engine, dir);
-const commands = cmdFile ? readFileSync(cmdFile, "utf8").split(/\r?\n/).filter(Boolean) : [];
 const child = spawn("cmd.exe", ["/d", "/c", s.launcher, task, "--no-daemon", "--console=plain", `-Dorg.gradle.java.installations.paths=${s.installations.join(",")}`], { cwd: dir, env: { ...process.env, JAVA_HOME: s.javaHome } });
 const lines: string[] = [];
 const flush = () => writeFileSync(log, lines.join("\n"));
 const stop = () => spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
 const timer = setTimeout(() => { lines.push("TIMEOUT"); flush(); stop(); }, 900000);
 let started = false;
+let asked = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Minimal RCON client: login once, then one request per command.
 let sock: ReturnType<typeof connect> | undefined;
@@ -159,11 +169,11 @@ async function drive() {
     const m = /^@wait (\d+)/.exec(c);
     if (m) { await sleep(Number(m[1]) * 1000); continue; }
     if (c === "@kill") { lines.push("KILL"); flush(); stop(); return; }
-    // "@shot name": the game window's own image (PrintWindow, so other windows never show) to logs/<name>-<run id>.png.
+    // "@shot name": a screenshot by the game itself (shot.ps1, also on a hidden desktop) to logs/<name>-<run id>.png.
     const shot = /^@shot (\w[\w.-]*)/.exec(c);
     if (shot) {
       const file = `${logsDir}/${shot[1]}-${runId}.png`.replaceAll("/", "\\");
-      spawnSync("powershell", ["-NoProfile", "-Command", `Add-Type -AssemblyName System.Drawing; Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr h, out RECT r); [DllImport("user32.dll")] public static extern bool PrintWindow(System.IntPtr h, System.IntPtr dc, uint flags); public struct RECT { public int L, T, R, B; }'; $ids = @(${child.pid}); do { $n = $ids.Count; $ids = @($ids) + @(Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object { $_.ProcessId }) | Select-Object -Unique } while ($ids.Count -ne $n); $p = Get-Process | Where-Object { $ids -contains $_.Id -and $_.MainWindowTitle -like 'Minecraft*' } | Select-Object -First 1; if (-not $p) { exit 1 }; $r = New-Object U.W+RECT; [U.W]::GetClientRect($p.MainWindowHandle, [ref]$r) | Out-Null; $i = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T); $g = [System.Drawing.Graphics]::FromImage($i); $dc = $g.GetHdc(); [U.W]::PrintWindow($p.MainWindowHandle, $dc, 3) | Out-Null; $g.ReleaseHdc($dc); $i.Save('${file}'); $g.Dispose(); $i.Dispose()`]);
+      spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", `${import.meta.dirname}/shot.ps1`, String(child.pid), `${dir}/run/screenshots`, file, ...(byRequest ? ["-Request"] : [])]);
       lines.push(`SHOT ${file}`);
       continue;
     }
@@ -175,6 +185,11 @@ async function drive() {
 for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on("line", (line) => {
   lines.push(line);
   if (!started && /Done \(|Minecraft finished loading|Created: .*minecraft:textures|Sound engine started/.test(line)) { started = true; flush(); void drive(); }
+  // A world with custom dimensions asks before it opens ("experimental settings"): the second button opens it.
+  if (process.argv.includes("--world") && /Loaded \d+ advancements/.test(line) && !asked) {
+    asked = true;
+    setTimeout(() => { if (!lines.some((l) => /logged in with entity id/.test(l))) { lines.push("CONFIRM"); if (byRequest) writeFileSync(`${dir}/run/confirm.request`, ""); else spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", `${import.meta.dirname}/shot.ps1`, String(child.pid), "TAB,TAB,ENTER"]); } }, 6000);
+  }
   if (/Failed to start the minecraft server|Crash report saved|Exception in server tick loop/.test(line)) { flush(); setTimeout(stop, 3000); }
 });
 // The game is gone, so the rest of the command file (an "@wait" the game outlived, commands for a dead RCON port)

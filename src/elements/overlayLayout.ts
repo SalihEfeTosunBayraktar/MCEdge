@@ -8,6 +8,8 @@
  * resolution preview and the MCP tool overlay_layout.
  */
 
+import { OVER_HEAD } from "./bubbleLayout.ts";
+
 export const OVERLAY_SIZE = { width: 427, height: 240 };
 
 export const ANCHORS = ["top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"] as const;
@@ -93,6 +95,33 @@ export function anchorOffset(anchor: Anchor, screenWidth: number, screenHeight: 
   const dx = h === 0 ? 0 : h === 1 ? Math.floor(screenWidth / 2) - 213 : screenWidth - OVERLAY_SIZE.width;
   const dy = v === 0 ? 0 : v === 1 ? Math.floor(screenHeight / 2) - 120 : screenHeight - OVERLAY_SIZE.height;
   return { dx, dy };
+}
+
+/**
+ * Box of the widgets of an overlay above an entity (Q355), in canvas pixels: its bottom middle sits over the head. The
+ * images set it; an overlay of labels only is as big as its labels' places and heights.
+ */
+export function overheadBox(overlay: Values): { x: number; y: number; width: number; height: number } {
+  const list = get(overlay, "components");
+  const widgets = (Array.isArray(list) ? list as Record<string, unknown>[] : []).filter(Boolean);
+  const n = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) && v !== "" && v !== undefined && v !== null ? Math.round(Number(v)) : fallback);
+  const images = widgets.filter((w) => w.kind === "image" || w.kind === "state_image");
+  const boxes = (images.length ? images : widgets.filter((w) => w.kind === "label")).map((w) => {
+    const image = w.kind !== "label";
+    return { x0: n(w.x, 0), y0: n(w.y, 0), x1: n(w.x, 0) + (image ? n(w.width, 16) : 0), y1: n(w.y, 0) + (image ? n(w.height, 16) : 9) };
+  });
+  if (!boxes.length) return { x: 0, y: 0, width: OVERLAY_SIZE.width, height: OVERLAY_SIZE.height };
+  const x = Math.min(...boxes.map((b) => b.x0)), y = Math.min(...boxes.map((b) => b.y0));
+  return { x, y, width: Math.max(...boxes.map((b) => b.x1)) - x, height: Math.max(...boxes.map((b) => b.y1)) - y };
+}
+
+/** Where a player's head is under an overlay above entities, in canvas pixels: half a block wide, its top the lift below the box. */
+export function overheadHead(overlay: Values): { x: number; y: number; size: number } {
+  const n = (key: string, fallback: number) => (Number.isFinite(Number(get(overlay, key) ?? NaN)) ? Number(get(overlay, key)) : fallback);
+  const pixel = 0.025 * Math.max(0.05, n("worldScale", 0.5));
+  const box = overheadBox(overlay);
+  const size = 0.5 / pixel;
+  return { x: box.x + box.width / 2 - size / 2, y: box.y + box.height + (n("worldOffset", 0.1) + OVER_HEAD) / pixel, size };
 }
 
 /** Where every widget's top left lands on a screen (canvas pixels), in list order. */

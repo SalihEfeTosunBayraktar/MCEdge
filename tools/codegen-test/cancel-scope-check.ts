@@ -11,19 +11,19 @@
 // usage: node tools/codegen-test/cancel-scope-check.ts [--run neoforge-26.3 fabric-1.21.5]
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { newElement } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { makeTempDir } from "../test-temp.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const args = process.argv.slice(2);
 const runAt = args.indexOf("--run");
 const runEngines = runAt < 0 ? [] : args.slice(runAt + 1);
 
-const dir = mkdtempSync(join(tmpdir(), "mcedge-q281-"));
+const dir = makeTempDir("mcedge-q281-");
 const pkg = "dev.mcedge.cancelscope";
 writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "cancelscope", name: "Cancel Scope", version: "0.1.0", package: pkg, authors: ["MCEdge"], description: "Q281", license: "MIT", website: "", credits: "", logo: "", dependencies: [] } }, null, 2));
 const type = typeRegistry().byId.get("procedure")!;

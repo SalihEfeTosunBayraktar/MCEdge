@@ -339,7 +339,7 @@ async function exercise(app: App, id: string) {
     await app.setValue(".procsearch input", "");
   }, 800);
 
-  await app.click("button.abtn", "Back").catch(() => app.key("Escape"));
+  await app.click(".ctxbar [data-crumb=section]").catch(() => app.key("Escape"));
   await app.sleep(800);
 }
 
@@ -350,7 +350,7 @@ try {
   // A small procedure first, so the first measured open does not pay for loading the Blockly code.
   await openProcedure(app, "goldsellerleftclick");
   rows.pop();
-  await app.click("button.abtn", "Back").catch(() => app.key("Escape"));
+  await app.click(".ctxbar [data-crumb=section]").catch(() => app.key("Escape"));
   await app.sleep(800);
   const procDir = join(project, "elements", "procedures");
   const largest = readdirSync(procDir).filter((f) => f.endsWith(".json")).map((f) => ({ id: f.slice(0, -5), size: statSync(join(procDir, f)).size })).sort((a, b) => b.size - a.size);

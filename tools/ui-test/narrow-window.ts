@@ -17,7 +17,7 @@ const shots: Record<string, "dark" | "light"> = { "720-tr": "dark", "900-en": "d
 let failed = false;
 
 /** Containers whose labels and children are checked; whichever are on screen at the time. */
-const CONTAINERS = [".findbar", ".actions", ".panel-tabs", ".rtabs", ".edtabs", ".langtabs", ".agentsview", ".timeline", ".tlbody", ".agtree", ".tlnotes", ".problems", ".prefsdialog", ".edhead"];
+const CONTAINERS = [".findbar", ".actions", ".panel-tabs", ".rtabs", ".ctxbar", ".langtabs", ".agentsview", ".timeline", ".tlbody", ".agtree", ".tlnotes", ".problems", ".prefsdialog", ".edhead"];
 
 /** Clipped text (scrollWidth > clientWidth without an intended ellipsis) and overlapping or escaping children. */
 const fit = (app: App, view: string) => app.eval<string[]>(`(() => {
@@ -63,7 +63,7 @@ for (const language of ["en", "tr"]) {
       const r = await app.eval<{ wrapped: string[]; boxes: { n: string; l: number; r: number }[]; controls: number; scroll: boolean }>(`(() => {
         const bar = document.querySelector(".menubar");
         const wrapped = [...bar.querySelectorAll(".menu")].filter((m) => m.getBoundingClientRect().height > 34 || m.getClientRects().length !== 1 || m.scrollHeight > m.clientHeight + 1).map((m) => m.textContent);
-        const sel = [".brand", ".menus", ".wsname", ".wsname .tbtns", ".enginebtn", ".themebtn"];
+        const sel = [".brand", ".menus", ".wsname", ".wsname .runsplit", ".enginebtn"];
         const boxes = sel.map((s) => document.querySelector(s)).filter(Boolean).filter((e) => e.getClientRects().length).map((e) => { const b = e.getBoundingClientRect(); return { n: e.className, l: b.left, r: b.right }; });
         const reserved = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--window-controls"));
         return { wrapped, boxes, controls: window.innerWidth - reserved, scroll: bar.scrollWidth > bar.clientWidth + 1 };

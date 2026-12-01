@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { rmSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { insidePath } from "../fsSafe.ts";
+import { UserError } from "../userError.ts";
 
 /**
  * Version control for a project through the git CLI on PATH, so the user's credentials, hooks and config apply.
@@ -107,8 +108,7 @@ export async function gitDiscard(dir: string, paths: string[]): Promise<void> {
   const untracked = paths.filter((p) => files.find((f) => f.path === p)?.index === "?");
   const tracked = paths.filter((p) => !untracked.includes(p));
   for (const path of untracked) {
-    const file = resolve(dir, path);
-    if (relative(dir, file).startsWith("..")) throw new Error(`path outside project: ${path}`);
+    const file = insidePath(dir, path, `path outside project: ${path}`, false);
     rmSync(file, { recursive: true, force: true });
   }
   if (tracked.length) await git(dir, ["checkout", "HEAD", "--", ...tracked]);
@@ -116,7 +116,7 @@ export async function gitDiscard(dir: string, paths: string[]): Promise<void> {
 
 /** Commits what is staged, or everything when `all`; with `branch`, on a new branch created and switched to first. */
 export async function gitCommit(dir: string, message: string, all = false, branch?: string): Promise<string> {
-  if (!message.trim()) throw new Error("commit message required");
+  if (!message.trim()) throw new UserError("error.git.messageRequired");
   if (branch) await gitCreateBranch(dir, branch);
   if (all) await git(dir, ["add", "-A"]);
   await git(dir, ["commit", "-F", "-"], message);
@@ -136,10 +136,30 @@ export async function gitLog(dir: string, limit = 200, all = false): Promise<Git
   });
 }
 
-export const gitShow = (dir: string, hash: string) => git(dir, ["show", "--stat", "--patch", "--format=%H%n%an <%ae>%n%ad%n%n%B", hash]);
+/** A commit-ish from an agent or the UI: never an option (`--output=...`), and it must name a commit (Q336). */
+async function commitRef(dir: string, ref: string): Promise<string> {
+  if (!ref || ref.startsWith("-")) throw new UserError("error.git.notCommit", { ref });
+  await git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).catch(() => { throw new UserError("error.git.notCommit", { ref }); });
+  return ref;
+}
 
-/** A new commit that undoes `hash`. */
-export const gitRevert = (dir: string, hash: string) => git(dir, ["revert", "--no-edit", hash]);
+export const gitShow = async (dir: string, hash: string) => git(dir, ["show", "--stat", "--patch", "--format=%H%n%an <%ae>%n%ad%n%n%B", await commitRef(dir, hash), "--"]);
+
+/**
+ * A new commit that undoes `hash`. A conflict aborts the revert (the tree is exactly as before, no markers in the
+ * files) and the error names the conflicting files (Q336).
+ */
+export async function gitRevert(dir: string, hash: string): Promise<string> {
+  const ref = await commitRef(dir, hash);
+  try {
+    return await git(dir, ["revert", "--no-edit", ref]);
+  } catch (error) {
+    const conflicts = (await git(dir, ["diff", "--name-only", "--diff-filter=U"]).catch(() => "")).split(/\r?\n/).filter(Boolean);
+    await git(dir, ["revert", "--abort"]).catch(() => undefined);
+    if (!conflicts.length) throw error;
+    throw new UserError("error.git.revertConflict", { ref, files: conflicts.join(", ") });
+  }
+}
 
 export const gitPull = (dir: string) => git(dir, ["pull", "--ff-only"]);
 
@@ -166,7 +186,7 @@ export async function gitBranches(dir: string): Promise<GitBranch[]> {
 
 /** Throws git's own message when `name` is not a valid branch name. */
 const checkBranchName = async (dir: string, name: string) => {
-  if (!name.trim()) throw new Error("branch name required");
+  if (!name.trim()) throw new UserError("error.git.branchRequired");
   await git(dir, ["check-ref-format", "--branch", name]);
 };
 
@@ -176,8 +196,9 @@ const checkBranchName = async (dir: string, name: string) => {
  */
 export async function gitCreateBranch(dir: string, name: string, checkout = true, from?: string): Promise<void> {
   await checkBranchName(dir, name);
-  if (checkout) await git(dir, ["switch", "-c", name, ...(from ? [from] : [])]);
-  else await git(dir, ["branch", name, ...(from ? [from] : [])]);
+  const start = from ? [await commitRef(dir, from)] : [];
+  if (checkout) await git(dir, ["switch", "-c", name, ...start]);
+  else await git(dir, ["branch", name, ...start]);
 }
 
 /** Switches to a local branch; git refuses (and says why) when uncommitted changes would be overwritten. */

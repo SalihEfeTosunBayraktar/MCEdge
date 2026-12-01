@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, openBadge } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/gui-editor");
@@ -27,6 +27,8 @@ const CTRL = 2;
 await run(async (app) => {
   await app.waitFor(`document.querySelector(".tile")`);
   await app.click(".tile", "gridgui", { double: true });
+  await app.waitFor(`document.querySelector(".guistage")`);
+  await openBadge(app);
   await app.waitFor(`document.querySelector(".gridctl")`);
   const zoom = await app.eval<number>(`Number(getComputedStyle(document.querySelector(".guistage")).getPropertyValue("--z"))`);
   assert((await gridStyle(app)).startsWith(`${18 * zoom}px ${18 * zoom}px`), `grid drawn at 18: ${await gridStyle(app)}`);
@@ -51,6 +53,7 @@ await run(async (app) => {
   assert((w.x - 3) % 8 === 0 && (w.y - 5) % 10 === 0, `widget snapped to the new grid: ${w.x},${w.y}`);
 
   // Drag the W letter 40 px to the right: +10.
+  await openBadge(app);
   const label = await app.rect(".gridctl .scrub:nth-child(2) .scrublabel");
   const l: [number, number] = [label.x + label.width / 2, label.y + label.height / 2];
   await app.drag(l, [l[0] + 40, l[1]], 10);

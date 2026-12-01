@@ -1,3 +1,4 @@
+import { scaledBlock } from "../elements/blockScale.ts";
 import { spannedCells } from "../elements/multiBlock.ts";
 import { LIE_HALF, LIE_LIFT, LIE_REACH, SEAT_ROOM, seatEntry } from "../elements/seats.ts";
 import { entityTypeClass, entityTypeValue, rendererRegistration } from "./entities.ts";
@@ -37,7 +38,8 @@ const procedureUsesSeats = (env: GenEnv) =>
 export function seatOutputs(env: GenEnv): { files: ResourceFile[]; sources: JavaSourceFile[]; init: string[]; clientInit: string[]; mixins: Mixin[] } {
   const blocks = (env.generated.block ?? []).filter((b) => b.seatable === true);
   if (!blocks.length && !procedureUsesSeats(env)) return { files: [], sources: [], init: [], clientInit: [], mixins: [] };
-  const data = Object.fromEntries(blocks.map((b) => [`${env.modId}:${b.id}`, seatEntry(b, spannedCells(b))]));
+  // Q297: seats and cells of a scaled block are the scaled ones, as its model and boxes.
+  const data = Object.fromEntries(blocks.map(scaledBlock).map((b) => [`${env.modId}:${b.id}`, seatEntry(b, spannedCells(b))]));
   const types = entityTypeClass(env, TYPES, [{
     constant: "SEAT", id: SEAT_ENTITY, entityClass: `${seatsClass(env)}.Seat`, category: "MISC",
     width: 0.001, height: 0.001, trackingRange: 10, updateInterval: 20,

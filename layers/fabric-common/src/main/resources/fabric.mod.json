@@ -16,12 +16,15 @@
     "{{name}}": {{classes}}{{/each}}
   },
   "depends": {
-{{#each requiredDependencies}}    "{{modId}}": {{fabricRangeJson}},
+{{#each bothSideDependencies}}    "{{modId}}": {{fabricRangeJson}},
 {{/each}}    "fabricloader": ">={{versions.loader}}",
     "fabric-api": "*",
     "minecraft": "~{{minecraft}}",
     "java": ">={{java}}"
   },
+  "recommends": {
+{{#each oneSideDependencies}}    "{{modId}}": {{fabricRangeJson}}{{@comma}}
+{{/each}}  },
   "suggests": {
 {{#each optionalDependencies}}    "{{modId}}": {{fabricRangeJson}}{{@comma}}
 {{/each}}  }

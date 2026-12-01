@@ -65,7 +65,7 @@ export interface FieldDef {
 }
 
 export const CATEGORIES = [
-  "flow", "logic", "loops", "math", "text", "lists", "variables", "world", "blocks", "entity", "player", "bubbles", "items",
+  "flow", "logic", "loops", "math", "text", "lists", "variables", "world", "blocks", "entity", "player", "bubbles", "holograms", "toasts", "items",
   "effects", "damage", "projectiles", "particles", "sounds", "commands", "advancements", "scoreboard", "gui", "directions", "ai",
 ] as const;
 export type CategoryId = (typeof CATEGORIES)[number];
@@ -73,7 +73,7 @@ export type CategoryId = (typeof CATEGORIES)[number];
 /** Toolbox colour (hue) per category. */
 export const CATEGORY_HUES: Record<CategoryId, number> = {
   flow: 30, logic: 210, loops: 120, math: 230, text: 160, lists: 260, variables: 330, world: 95, blocks: 45,
-  entity: 195, player: 175, bubbles: 185, items: 350, effects: 290, damage: 0, projectiles: 15, particles: 300, sounds: 270,
+  entity: 195, player: 175, bubbles: 185, holograms: 165, toasts: 155, items: 350, effects: 290, damage: 0, projectiles: 15, particles: 300, sounds: 270,
   commands: 70, advancements: 55, scoreboard: 140, gui: 240, directions: 20, ai: 110,
 };
 
@@ -120,9 +120,22 @@ export interface CodeArgs {
   tag: (id: string) => string;
 }
 
-/** Whether a java_code block's optional loader field admits the target loader; empty or "any" (older projects) admits all. */
-export function javaCodeLoaderMatches(field: unknown, loader: Loader): boolean {
-  return field === undefined || field === null || field === "" || field === "any" || field === loader;
+const JAVA_LOADER_PACKAGES: readonly (readonly [string, Loader])[] = [["net.neoforged.", "neoforge"], ["net.minecraftforge.", "forge"], ["net.fabricmc.", "fabric"]];
+
+/** The loader a java_code block is written for: its explicit loader, else the one its code and imports name ("any" when none or several, Q305). */
+export function javaCodeLoader(fields: Record<string, unknown> | undefined): Loader | "any" {
+  const explicit = fields?.loader;
+  if (explicit === "neoforge" || explicit === "forge" || explicit === "fabric") return explicit;
+  const text = `${String(fields?.code ?? "")}
+${String(fields?.imports ?? "")}`;
+  const found = JAVA_LOADER_PACKAGES.filter(([pkg]) => text.includes(pkg));
+  return found.length === 1 ? found[0][1] : "any";
+}
+
+/** Whether a java_code block admits the target loader: an empty or "any" loader field is inferred from the code (net.neoforged.* is neoforge), and "any" admits all. */
+export function javaCodeLoaderMatches(fields: Record<string, unknown> | undefined, loader: Loader): boolean {
+  const own = javaCodeLoader(fields);
+  return own === "any" || own === loader;
 }
 
 /** The engine-specific code of a block, or undefined when the engine does not generate it. */

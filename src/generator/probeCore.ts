@@ -244,8 +244,16 @@ ${table}
         private Object dispatch(String op, JsonObject s) throws Exception {
             switch (op) {
                 case "player": return spawn(s);
-                case "removePlayer": ${mod}ProbeGame.remove(players.remove(text(s, "name", "")));
+                case "removePlayer": {
+                    // Q376: a removed player also leaves the ticking set and the message log, or waits keep ticking it.
+                    Object gone = players.remove(text(s, "name", ""));
+                    ticking.remove(gone);
+                    synchronized (messages) {
+                        messages.remove(text(s, "name", ""));
+                    }
+                    ${mod}ProbeGame.remove(gone);
                     return null;
+                }
                 case "setblock": {
                     double[] at = position(s, null);
                     Object level = level(s);
@@ -270,10 +278,14 @@ ${table}
                     return null;
                 case "useBlock": {
                     double[] at = position(s, null);
-                    return ${mod}ProbeGame.useBlock(player(s, "player"), (int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2]), text(s, "face", "up"), text(s, "hand", "main"));
+                    return ${mod}ProbeGame.useBlock(player(s, "player"), (int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2]), hitPoint(s), text(s, "face", "up"), text(s, "hand", "main"), flag(s, "sneak"));
                 }
                 case "useItem": return ${mod}ProbeGame.useItem(player(s, "player"), text(s, "hand", "main"));
-                case "useEntity": return ${mod}ProbeGame.useEntity(player(s, "player"), target(s), text(s, "hand", "main"));
+                case "useEntity": return ${mod}ProbeGame.useEntity(player(s, "player"), target(s), text(s, "hand", "main"), flag(s, "sneak"));
+                case "input": {
+                    ${mod}ProbeGame.input(player(s, "player"), flag(s, "forward"), flag(s, "backward"), flag(s, "left"), flag(s, "right"), s.has("yaw") ? (Double) number(s, "yaw", 0) : null, s.has("pitch") ? (Double) number(s, "pitch", 0) : null);
+                    return null;
+                }
                 case "setBlockData": return setBlockData(s);
                 case "call": return call(s);
                 case "set": return set(s);
@@ -402,6 +414,7 @@ ${table}
                 case "menu": return ${mod}ProbeGame.menu(player(s, "player"));
                 case "slot": return ${mod}ProbeGame.slot(player(s, "player"), (int) number(s, "slot", 0));
                 case "bubble": return bubble(player(s, "player"));
+                case "world": return ${mod}ProbeGame.world(server);
                 default: throw new IllegalArgumentException("unknown read \"" + what + "\"");
             }
         }
@@ -489,6 +502,13 @@ ${table}
     }
 
     /** A step's "pos": [x, y, z]; the fallback when it has none, else an error. */
+    /** Where inside the block a click lands; its middle by default. */
+    private static double[] hitPoint(JsonObject step) {
+        if (!step.has("hit")) return new double[] {0.5, 0.5, 0.5};
+        JsonArray list = step.get("hit").getAsJsonArray();
+        return new double[] {list.get(0).getAsDouble(), list.get(1).getAsDouble(), list.get(2).getAsDouble()};
+    }
+
     private static double[] position(JsonObject step, double[] fallback) {
         JsonElement pos = step.get("pos");
         if (pos == null) {

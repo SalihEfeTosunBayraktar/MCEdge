@@ -3,7 +3,7 @@
  * their shortcuts; the texture editor's old hint ("saved as you paint", missing Ctrl+S and the shape keys) is
  * gone. Runs in English and Turkish. Screenshots go to design/usability/.
  */
-import { assert, exampleProject, run, type App, evidence } from "./cdp.ts";
+import { assert, exampleProject, run, type App, evidence, expandFolders } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
 
 const OUT = evidence("design/usability");
@@ -36,6 +36,8 @@ for (const language of ["en", "tr"] as const) {
     await app.waitFor(`document.querySelector(".tile")`);
     // Texture editor.
     await app.click(".rtab", tr ? "Kaynaklar" : "Resources");
+    await app.waitFor(`document.querySelector(".gfold")`, 30000);
+    await expandFolders(app);
     await app.waitFor(`document.querySelector(".texcell")`);
     await app.click(".texcell", "ruby", { double: true });
     await app.waitFor(`document.querySelector(".paintcanvas")`);
@@ -52,7 +54,7 @@ for (const language of ["en", "tr"] as const) {
     await app.waitFor(`document.querySelector(".guistage")`);
     const gui = await openList(app, "button", `${OUT}/after-shortcuts-gui-${language}.png`);
     assert(gui.some((r) => r.startsWith("P")) && gui.some((r) => r.includes(tr ? "Shift+tık" : "Shift+click")), `gui list: ${gui}`);
-    await app.click(".abtn", tr ? "Öğelere dön" : "Back to elements");
+    await app.click(".ctxbar [data-crumb=section]");
 
     // Procedure editor.
     await openTile(app, "main");
