@@ -1,0 +1,22 @@
+@wait 5
+forceload add 0 0
+@wait 1
+fill 0 99 0 8 99 8 minecraft:stone
+fill 0 100 0 8 102 8 minecraft:air
+setblock 0 100 4 wavethree:energy_battery
+setblock 2 100 4 wavethree:ruby_tank
+setblock 4 100 4 wavethree:ruby_chest
+setblock 0 101 4 minecraft:hopper
+setblock 2 101 4 minecraft:hopper
+setblock 4 101 4 minecraft:hopper
+item replace block 0 101 4 container.0 with minecraft:stone 3
+item replace block 2 101 4 container.0 with minecraft:stone 3
+item replace block 4 101 4 container.0 with minecraft:stone 3
+@wait 8
+data get block 0 101 4 Items
+data get block 2 101 4 Items
+data get block 4 101 4 Items
+data get block 4 100 4 Items
+stop
+@wait 15
+@kill

@@ -1,0 +1,223 @@
+{
+  "$schema": "../../schemas/element-type.schema.json",
+  "id": "toast",
+  "folder": "toasts",
+  "name": "Toast",
+  "icon": "message",
+  "langKey": null,
+  "description": "A small notification in a corner of the screen with a title, text and an icon, shown to players by procedures.",
+  "pages": [
+    {
+      "id": "design",
+      "title": "Design",
+      "groups": [
+        {
+          "title": "Content",
+          "fields": [
+            {
+              "key": "title",
+              "type": "text",
+              "label": "Title",
+              "default": "Toast",
+              "help": "Translatable (lang key toast.<mod id>.<toast id>.title). {title} is filled with the title the Show toast block passes."
+            },
+            {
+              "key": "text",
+              "type": "multiline",
+              "label": "Text",
+              "default": "Something happened.",
+              "help": "One row per line; the box grows to the longest. Translatable (toast.<mod id>.<toast id>.text). {text} is filled with the text the Show toast block passes."
+            },
+            {
+              "key": "icon",
+              "type": "texture",
+              "label": "Icon image",
+              "default": "",
+              "textureKind": "other",
+              "help": "Optional. A strip of square frames with a .png.mcmeta plays as an animation."
+            },
+            {
+              "key": "iconSize",
+              "type": "integer",
+              "label": "Icon size (pixels)",
+              "default": 16,
+              "min": 8,
+              "max": 64,
+              "showIf": { "key": "icon", "notEquals": "" }
+            }
+          ]
+        },
+        {
+          "title": "Look",
+          "fields": [
+            {
+              "key": "titleColor",
+              "type": "color",
+              "label": "Title colour",
+              "default": "#ffff55"
+            },
+            {
+              "key": "textColor",
+              "type": "color",
+              "label": "Text colour",
+              "default": "#ffffff"
+            },
+            {
+              "key": "font",
+              "type": "font",
+              "label": "Font",
+              "default": "",
+              "help": "The font of the title and text: Default is the game's font, or a font of Resources > Fonts. A font that is gone falls back to the default."
+            },
+            {
+              "key": "backgroundColor",
+              "type": "color",
+              "label": "Background colour",
+              "default": "#101018"
+            },
+            {
+              "key": "backgroundOpacity",
+              "type": "integer",
+              "label": "Background opacity (%)",
+              "default": 90,
+              "min": 0,
+              "max": 100
+            },
+            {
+              "key": "borderColor",
+              "type": "color",
+              "label": "Border colour",
+              "default": "#5a5a8c"
+            },
+            {
+              "key": "width",
+              "type": "integer",
+              "label": "Width (pixels)",
+              "default": 160,
+              "min": 40,
+              "max": 400,
+              "help": "The least width in GUI pixels; a longer line makes the box wider."
+            }
+          ]
+        },
+        {
+          "title": "Placement",
+          "fields": [
+            {
+              "key": "corner",
+              "type": "select",
+              "label": "Corner",
+              "default": "top_right",
+              "options": [
+                { "value": "top_left", "label": "Top left" },
+                { "value": "top_right", "label": "Top right" },
+                { "value": "bottom_left", "label": "Bottom left" },
+                { "value": "bottom_right", "label": "Bottom right" }
+              ],
+              "help": "Toasts shown at the same time stack away from the corner."
+            },
+            {
+              "key": "margin",
+              "type": "integer",
+              "label": "Distance from the edges (pixels)",
+              "default": 4,
+              "min": 0,
+              "max": 64
+            }
+          ]
+        },
+        {
+          "title": "Behaviour",
+          "fields": [
+            {
+              "key": "appear",
+              "type": "multiselect",
+              "label": "Appears with",
+              "default": ["fade", "slide_down"],
+              "options": [
+                { "value": "fade", "label": "Fade in" },
+                { "value": "scale", "label": "Grow (pop)" },
+                { "value": "slide_up", "label": "Slide up into place" },
+                { "value": "slide_down", "label": "Slide down into place" }
+              ],
+              "help": "Any combination; none: instantly."
+            },
+            {
+              "key": "appearTicks",
+              "type": "integer",
+              "label": "Appear length (ticks)",
+              "default": 8,
+              "min": 1,
+              "max": 200,
+              "showIf": { "key": "appear", "notEquals": [] }
+            },
+            {
+              "key": "appearEasing",
+              "type": "select",
+              "label": "Appear easing",
+              "default": "ease_out",
+              "options": [
+                { "value": "linear", "label": "Linear" },
+                { "value": "ease_out", "label": "Ease out (fast, then slow)" },
+                { "value": "ease_in_out", "label": "Ease in and out" },
+                { "value": "back", "label": "Overshoot and settle" }
+              ],
+              "showIf": { "key": "appear", "notEquals": [] }
+            },
+            {
+              "key": "disappear",
+              "type": "multiselect",
+              "label": "Disappears with",
+              "default": ["fade"],
+              "options": [
+                { "value": "fade", "label": "Fade out" },
+                { "value": "scale", "label": "Shrink" },
+                { "value": "slide_up", "label": "Slide up and away" },
+                { "value": "slide_down", "label": "Slide down and away" }
+              ],
+              "help": "Any combination; none: instantly."
+            },
+            {
+              "key": "disappearTicks",
+              "type": "integer",
+              "label": "Disappear length (ticks)",
+              "default": 10,
+              "min": 1,
+              "max": 200,
+              "showIf": { "key": "disappear", "notEquals": [] }
+            },
+            {
+              "key": "disappearEasing",
+              "type": "select",
+              "label": "Disappear easing",
+              "default": "ease_out",
+              "options": [
+                { "value": "linear", "label": "Linear" },
+                { "value": "ease_out", "label": "Ease out (fast, then slow)" },
+                { "value": "ease_in_out", "label": "Ease in and out" },
+                { "value": "back", "label": "Overshoot and settle" }
+              ],
+              "showIf": { "key": "disappear", "notEquals": [] }
+            },
+            {
+              "key": "duration",
+              "type": "integer",
+              "label": "Active time (ticks)",
+              "default": 100,
+              "min": 1,
+              "max": 72000,
+              "help": "Ticks from showing until it starts to disappear (the appear time counts)."
+            },
+            {
+              "key": "sound",
+              "type": "sound",
+              "label": "Sound",
+              "default": "",
+              "help": "Played to the player when the toast shows; empty for none."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

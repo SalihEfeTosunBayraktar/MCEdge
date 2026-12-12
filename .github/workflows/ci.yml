@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Electron 44 has no postinstall: the binary the UI tests start is downloaded here.
+      - run: node node_modules/electron/install.js
+      - run: npx tsc --noEmit
+      - run: npm run build:app
+      # The Gradle-free checks; they also build examples/hello for every engine.
+      - run: npm run test:codegen
+        timeout-minutes: 90
+      - run: npm run test:smoke
+        timeout-minutes: 45

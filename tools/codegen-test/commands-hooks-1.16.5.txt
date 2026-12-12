@@ -1,0 +1,31 @@
+forceload add 0 0 64 0
+@wait 3
+fill 29 99 -1 61 101 1 minecraft:air
+setblock 30 100 0 wavethree:hook_redstone_block
+setblock 31 100 0 minecraft:redstone_block
+@wait 1
+setblock 31 100 0 minecraft:air
+setblock 34 99 0 minecraft:stone
+setblock 33 100 0 wavethree:hook_block
+setblock 34 100 0 minecraft:redstone_wire
+setblock 33 100 -1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:"minecraft:bone_meal",Count:4b}]}
+setblock 33 101 -1 minecraft:redstone_block
+setblock 40 100 0 wavethree:hook_chest
+setblock 40 101 0 minecraft:hopper[facing=down]{Items:[{Slot:0b,id:"minecraft:stone",Count:2b}]}
+setblock 40 99 0 minecraft:hopper[facing=down]
+setblock 50 100 0 minecraft:lava
+summon minecraft:item 50.5 100.2 0.5 {Item:{id:"wavethree:hook_item",Count:1b}}
+summon minecraft:item 50.5 100.2 0.5 {Item:{id:"wavethree:hook_pickaxe",Count:1b}}
+summon minecraft:pig 60 100 0 {NoAI:1b,Tags:["fx"]}
+@wait 1
+effect give @e[tag=fx,limit=1] wavethree:hook_effect 30 0
+effect give @e[tag=fx,limit=1] minecraft:instant_damage 1 0
+@wait 1
+effect clear @e[tag=fx,limit=1] wavethree:hook_effect
+effect give @e[tag=fx,limit=1] wavethree:hook_effect 30 0
+@wait 1
+kill @e[tag=fx]
+@wait 4
+stop
+@wait 20
+@kill

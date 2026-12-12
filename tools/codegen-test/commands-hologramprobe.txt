@@ -1,0 +1,14 @@
+@wait 5
+forceload add 0 0
+@wait 2
+hologramprobe start
+@wait 3
+hologramprobe check
+hologramprobe remove
+hologramprobe kill
+@wait 2
+hologramprobe final
+@wait 1
+stop
+@wait 15
+@kill

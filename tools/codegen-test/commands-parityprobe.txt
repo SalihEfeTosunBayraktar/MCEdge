@@ -1,0 +1,4 @@
+@wait 45
+stop
+@wait 15
+@kill

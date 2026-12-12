@@ -1,0 +1,10 @@
+@wait 5
+forceload add -16 -16 16 16
+@wait 2
+scaleprobe start
+@wait 2
+scaleprobe check
+@wait 1
+stop
+@wait 15
+@kill

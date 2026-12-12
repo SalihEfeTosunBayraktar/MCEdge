@@ -1,0 +1,323 @@
+{
+  "$schema": "../../schemas/element-type.schema.json",
+  "id": "projectile",
+  "folder": "projectiles",
+  "name": "Projectile",
+  "icon": "arrow",
+  "langKey": "entity",
+  "mcreator": "projectile",
+  "description": "A shootable projectile with model, damage and hit procedures.",
+  "pages": [
+    {
+      "id": "properties",
+      "title": "Properties",
+      "groups": [
+        {
+          "title": "Appearance",
+          "fields": [
+            {
+              "key": "projectileItem",
+              "type": "item",
+              "label": "Projectile item",
+              "default": "",
+              "mcreator": "projectileItem",
+              "required": true,
+              "help": "Item rendered when using the default model, and used as ammo."
+            },
+            {
+              "key": "entityModel",
+              "type": "model",
+              "label": "Model",
+              "default": "Default",
+              "modelKinds": [
+                "builtin",
+                "java",
+                "bbmodel"
+              ],
+              "mcreator": "entityModel"
+            },
+            {
+              "key": "modelRotation",
+              "type": "select",
+              "label": "Model rotation",
+              "help": "How a custom model turns in flight: along the flight like an arrow, tumbling end over end, or not at all.",
+              "default": "flight",
+              "options": [
+                {
+                  "value": "flight",
+                  "label": "Along the flight"
+                },
+                {
+                  "value": "tumble",
+                  "label": "Tumble"
+                },
+                {
+                  "value": "none",
+                  "label": "Still"
+                }
+              ]
+            },
+            {
+              "key": "customModelTexture",
+              "type": "texture",
+              "label": "Model texture",
+              "default": "",
+              "textureKind": "entity",
+              "mcreator": "customModelTexture",
+              "help": "Used with a custom model."
+            },
+            {
+              "key": "modelWidth",
+              "type": "number",
+              "label": "Hitbox width",
+              "default": 0.5,
+              "min": 0,
+              "max": 1024,
+              "step": 0.1,
+              "mcreator": "modelWidth"
+            },
+            {
+              "key": "modelHeight",
+              "type": "number",
+              "label": "Hitbox height",
+              "default": 0.5,
+              "min": 0,
+              "max": 1024,
+              "step": 0.1,
+              "mcreator": "modelHeight"
+            },
+            {
+              "key": "showParticles",
+              "type": "boolean",
+              "label": "Trail particles",
+              "default": false,
+              "mcreator": "showParticles"
+            },
+            {
+              "key": "actionSound",
+              "type": "sound",
+              "label": "Shoot sound",
+              "default": "minecraft:entity.arrow.shoot",
+              "mcreator": "actionSound"
+            }
+          ]
+        },
+        {
+          "title": "Behavior",
+          "fields": [
+            {
+              "key": "power",
+              "type": "number",
+              "label": "Speed",
+              "default": 1,
+              "min": 0,
+              "max": 100,
+              "step": 0.1,
+              "mcreator": "power"
+            },
+            {
+              "key": "damage",
+              "type": "number",
+              "label": "Damage",
+              "default": 5,
+              "min": 0,
+              "max": 10000,
+              "step": 0.1,
+              "mcreator": "damage"
+            },
+            {
+              "key": "knockback",
+              "type": "integer",
+              "label": "Knockback",
+              "default": 5,
+              "min": 0,
+              "max": 500,
+              "step": 1,
+              "mcreator": "knockback"
+            },
+            {
+              "key": "igniteFire",
+              "type": "boolean",
+              "label": "Sets targets on fire",
+              "default": false,
+              "mcreator": "igniteFire"
+            },
+            {
+              "key": "disableGravity",
+              "type": "boolean",
+              "label": "No gravity",
+              "default": false,
+              "mcreator": "disableGravity"
+            },
+            {
+              "key": "disableDiscarding",
+              "type": "boolean",
+              "label": "Stays after hitting",
+              "default": false,
+              "mcreator": "disableDiscarding"
+            }
+          ]
+        },
+        {
+          "title": "Bounce and fuse",
+          "fields": [
+            {
+              "key": "bounce",
+              "type": "boolean",
+              "label": "Bounces off blocks",
+              "default": false,
+              "help": "Bounces off the blocks it hits instead of sticking in them, like a grenade. Hits a block runs on every bounce."
+            },
+            {
+              "key": "bounciness",
+              "type": "number",
+              "label": "Bounciness",
+              "default": 0.5,
+              "min": 0,
+              "max": 1,
+              "step": 0.05,
+              "help": "Share of the speed into the surface it keeps after a bounce: 1 bounces back as fast, 0 does not bounce back.",
+              "showIf": {
+                "key": "bounce",
+                "equals": true
+              }
+            },
+            {
+              "key": "bounceFriction",
+              "type": "number",
+              "label": "Friction",
+              "default": 0.8,
+              "min": 0,
+              "max": 1,
+              "step": 0.05,
+              "help": "Share of the speed along the surface it keeps after a bounce: 1 slides on, 0 stops sliding.",
+              "showIf": {
+                "key": "bounce",
+                "equals": true
+              }
+            },
+            {
+              "key": "maxBounces",
+              "type": "integer",
+              "label": "Most bounces",
+              "default": 0,
+              "min": 0,
+              "max": 1000,
+              "step": 1,
+              "help": "After this many bounces it sticks where it hits next; 0 is no limit. It also sticks once it is too slow to bounce.",
+              "showIf": {
+                "key": "bounce",
+                "equals": true
+              }
+            },
+            {
+              "key": "fuseTicks",
+              "type": "integer",
+              "label": "Fuse (ticks)",
+              "default": 0,
+              "min": 0,
+              "max": 72000,
+              "step": 1,
+              "help": "Ticks after it is shot until the fuse ends (20 ticks are a second): Fuse ends runs, then the projectile goes away unless it stays after hitting. 0 is no fuse. With a fuse it is not removed when it lands."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "triggers",
+      "title": "Triggers",
+      "groups": [
+        {
+          "title": "Events",
+          "fields": [
+            {
+              "key": "onHitsBlock",
+              "type": "procedure",
+              "label": "Hits a block",
+              "default": "",
+              "trigger": "projectile_hits_block",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "immediatesourceentity",
+                "direction"
+              ],
+              "mcreator": "onHitsBlock",
+              "help": "Runs when it hits a block, and on every bounce. direction is the face it hit; with Bounces off blocks on, it keeps flying, and a velocity this procedure sets wins over the bounce."
+            },
+            {
+              "key": "onHitsPlayer",
+              "type": "procedure",
+              "label": "Hits a player",
+              "default": "",
+              "trigger": "projectile_hits_player",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "sourceentity",
+                "immediatesourceentity"
+              ],
+              "mcreator": "onHitsPlayer"
+            },
+            {
+              "key": "onHitsEntity",
+              "type": "procedure",
+              "label": "Hits an entity",
+              "default": "",
+              "trigger": "projectile_hits_entity",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "sourceentity",
+                "immediatesourceentity"
+              ],
+              "mcreator": "onHitsEntity"
+            },
+            {
+              "key": "onFlyingTick",
+              "type": "procedure",
+              "label": "Every tick while flying",
+              "default": "",
+              "trigger": "projectile_tick",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "immediatesourceentity"
+              ],
+              "mcreator": "onFlyingTick"
+            },
+            {
+              "key": "onFuseEnd",
+              "type": "procedure",
+              "label": "Fuse ends",
+              "default": "",
+              "trigger": "projectile_fuse_end",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "immediatesourceentity"
+              ],
+              "help": "Runs once when the fuse (Bounce and fuse) ends, where the projectile is: explode here, for example. entity is the shooter."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

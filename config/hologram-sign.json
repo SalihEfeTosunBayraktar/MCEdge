@@ -1,0 +1,12 @@
+{
+  "title": "Edit Hologram Sign",
+  "line": "Line",
+  "color": "Color (hex)",
+  "rainbow": "Rainbow",
+  "background": "Background",
+  "size": "Size",
+  "height": "Height",
+  "facing0": "Faces the player",
+  "facing1": "Upright, faces the player",
+  "facing2": "Fixed"
+}

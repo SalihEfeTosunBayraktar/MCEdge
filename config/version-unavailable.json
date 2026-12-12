@@ -1,0 +1,13 @@
+{
+  "1.16.5": {
+    "armor_trim": ["*"],
+    "block": ["leavesParticleType", "leavesParticleChance", "sensitiveToVibration", "vibrationalEvents", "vibrationSensitivityRadius", "vibrationSensitivityRadiusProcedure", "canReceiveVibrationCondition", "onReceivedVibration"],
+    "living_entity": ["sensitiveToVibration", "vibrationalEvents", "vibrationSensitivityRadius", "vibrationSensitivityRadiusProcedure", "canReceiveVibrationCondition", "onReceivedVibration"],
+    "biome": ["dryFoliageColor"],
+    "dimension": ["generateOreVeins", "generateAquifers", "minMonsterSpawnLightLimit", "maxMonsterSpawnLightLimit", "monsterSpawnBlockLightLimit"],
+    "item": ["musicDiscLengthInTicks"],
+    "painting": ["title", "author"],
+    "recipe": ["craftingBookCategory", "cookingBookCategory", "smithingInputTemplateStack"],
+    "structure": ["terrainAdaptation"]
+  }
+}

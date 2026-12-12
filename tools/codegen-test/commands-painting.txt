@@ -1,0 +1,5 @@
+@wait 5
+list
+summon painting 0 80 0 {variant:"wavethree:ruby_painting",facing:2b}
+data get entity @e[type=painting,limit=1]
+stop

@@ -1,0 +1,242 @@
+{
+  "$schema": "../../schemas/element-type.schema.json",
+  "id": "hologram",
+  "folder": "holograms",
+  "name": "Hologram",
+  "icon": "message",
+  "langKey": null,
+  "description": "Floating lines of text, icons and items at a block or above an entity, placed and removed by procedures.",
+  "pages": [
+    {
+      "id": "design",
+      "title": "Design",
+      "groups": [
+        {
+          "title": "Lines",
+          "fields": [
+            {
+              "key": "lines",
+              "type": "list",
+              "label": "Lines",
+              "minItems": 1,
+              "maxItems": 32,
+              "default": [{ "kind": "text", "text": "Hologram", "icon": "", "item": "minecraft:diamond", "size": 16 }],
+              "help": "Top to bottom. Text lines are translatable: each gets a lang key, hologram.<mod id>.<hologram id>.<line number>.",
+              "fields": [
+                {
+                  "key": "kind",
+                  "type": "select",
+                  "label": "Line",
+                  "default": "text",
+                  "options": [
+                    { "value": "text", "label": "Text" },
+                    { "value": "icon", "label": "Icon (project texture)" },
+                    { "value": "item", "label": "Item model" }
+                  ]
+                },
+                {
+                  "key": "text",
+                  "type": "text",
+                  "label": "Text",
+                  "default": "",
+                  "showIf": { "key": "kind", "equals": "text" }
+                },
+                {
+                  "key": "icon",
+                  "type": "texture",
+                  "label": "Icon image",
+                  "default": "",
+                  "textureKind": "other",
+                  "showIf": { "key": "kind", "equals": "icon" },
+                  "help": "A strip of square frames with a .png.mcmeta plays as an animation."
+                },
+                {
+                  "key": "item",
+                  "type": "item",
+                  "label": "Item",
+                  "default": "minecraft:diamond",
+                  "showIf": { "key": "kind", "equals": "item" }
+                },
+                {
+                  "key": "size",
+                  "type": "integer",
+                  "label": "Size (pixels)",
+                  "default": 16,
+                  "min": 1,
+                  "max": 128,
+                  "showIf": { "key": "kind", "in": ["icon", "item"] },
+                  "help": "A text line is 10 pixels high."
+                }
+              ]
+            },
+            {
+              "key": "textColor",
+              "type": "color",
+              "label": "Text colour",
+              "default": "#ffffff"
+            },
+            {
+              "key": "font",
+              "type": "font",
+              "label": "Font",
+              "default": "",
+              "help": "The font of the text lines: Default is the game's font, or a font of Resources > Fonts. A font that is gone falls back to the default."
+            },
+            {
+              "key": "textShadow",
+              "type": "boolean",
+              "label": "Text shadow",
+              "default": false
+            },
+            {
+              "key": "textBackground",
+              "type": "boolean",
+              "label": "Dim background behind text",
+              "default": true,
+              "help": "Like a name tag."
+            }
+          ]
+        },
+        {
+          "title": "Placement",
+          "fields": [
+            {
+              "key": "scale",
+              "type": "number",
+              "label": "Size in the world",
+              "default": 1,
+              "min": 0.1,
+              "max": 8,
+              "step": 0.1,
+              "help": "1: name-tag size, 40 pixels per block."
+            },
+            {
+              "key": "facing",
+              "type": "select",
+              "label": "Facing",
+              "default": "billboard",
+              "options": [
+                { "value": "billboard", "label": "Always faces the camera" },
+                { "value": "vertical", "label": "Turns toward the camera, stays upright" },
+                { "value": "fixed", "label": "Fixed direction" }
+              ]
+            },
+            {
+              "key": "rotation",
+              "type": "number",
+              "label": "Direction (degrees)",
+              "default": 0,
+              "min": -360,
+              "max": 360,
+              "step": 15,
+              "showIf": { "key": "facing", "equals": "fixed" },
+              "help": "0: readable from the south, 90: from the west, 180: from the north, 270: from the east."
+            },
+            {
+              "key": "offset",
+              "type": "number",
+              "label": "Height (blocks)",
+              "default": 0.25,
+              "min": -4,
+              "max": 16,
+              "step": 0.05,
+              "help": "Of the hologram's bottom over the top of its block, or over the head of the entity it follows."
+            },
+            {
+              "key": "viewDistance",
+              "type": "integer",
+              "label": "View distance (blocks)",
+              "default": 32,
+              "min": 1,
+              "max": 256,
+              "help": "Not drawn for a camera farther away."
+            }
+          ]
+        },
+        {
+          "title": "Behaviour",
+          "fields": [
+            {
+              "key": "appear",
+              "type": "multiselect",
+              "label": "Appears with",
+              "default": ["fade"],
+              "options": [
+                { "value": "fade", "label": "Fade in" },
+                { "value": "scale", "label": "Grow (pop)" },
+                { "value": "slide_up", "label": "Slide up into place" },
+                { "value": "slide_down", "label": "Slide down into place" }
+              ],
+              "help": "Any combination; none: instantly."
+            },
+            {
+              "key": "appearTicks",
+              "type": "integer",
+              "label": "Appear length (ticks)",
+              "default": 10,
+              "min": 1,
+              "max": 200,
+              "showIf": { "key": "appear", "notEquals": [] }
+            },
+            {
+              "key": "appearEasing",
+              "type": "select",
+              "label": "Appear easing",
+              "default": "ease_out",
+              "options": [
+                { "value": "linear", "label": "Linear" },
+                { "value": "ease_out", "label": "Ease out (fast, then slow)" },
+                { "value": "ease_in_out", "label": "Ease in and out" },
+                { "value": "back", "label": "Overshoot and settle" }
+              ],
+              "showIf": { "key": "appear", "notEquals": [] }
+            },
+            {
+              "key": "disappear",
+              "type": "multiselect",
+              "label": "Disappears with",
+              "default": ["fade"],
+              "options": [
+                { "value": "fade", "label": "Fade out" },
+                { "value": "scale", "label": "Shrink" },
+                { "value": "slide_up", "label": "Slide up and away" },
+                { "value": "slide_down", "label": "Slide down and away" }
+              ],
+              "help": "Any combination; none: instantly."
+            },
+            {
+              "key": "disappearTicks",
+              "type": "integer",
+              "label": "Disappear length (ticks)",
+              "default": 10,
+              "min": 1,
+              "max": 200,
+              "showIf": { "key": "disappear", "notEquals": [] }
+            },
+            {
+              "key": "disappearEasing",
+              "type": "select",
+              "label": "Disappear easing",
+              "default": "ease_out",
+              "options": [
+                { "value": "linear", "label": "Linear" },
+                { "value": "ease_out", "label": "Ease out (fast, then slow)" },
+                { "value": "ease_in_out", "label": "Ease in and out" },
+                { "value": "back", "label": "Overshoot and settle" }
+              ],
+              "showIf": { "key": "disappear", "notEquals": [] }
+            },
+            {
+              "key": "duration",
+              "type": "integer",
+              "label": "Active time (ticks)",
+              "default": 0,
+              "min": 0,
+              "help": "Ticks from placing until it starts to disappear (the appear time counts); 0: until removed. Used when the place hologram block's duration is -1."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

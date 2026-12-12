@@ -1,0 +1,27 @@
+@wait 5
+forceload add -16 -16 16 16
+execute in wavethree:ruby_realm run forceload add -16 -16 16 16
+@wait 2
+fill -2 99 -2 5 106 2 minecraft:air
+fill 0 100 0 3 104 0 minecraft:gold_block
+fill 1 101 0 2 103 0 wavethree:ruby_realm_portal[axis=x]
+execute if block 1 101 0 wavethree:ruby_realm_portal
+summon minecraft:armor_stand 1.5 101 0.5 {Tags:["portalstand"]}
+@wait 5
+execute in minecraft:overworld positioned 0 0 0 if entity @e[tag=portalstand,distance=..10000]
+execute in wavethree:ruby_realm positioned 0 0 0 if entity @e[tag=portalstand,distance=..10000]
+execute in wavethree:ruby_realm positioned 0 0 0 as @e[tag=portalstand,distance=..10000,limit=1] at @s if block ~ ~ ~ wavethree:ruby_realm_portal
+execute in wavethree:ruby_realm positioned 0 0 0 as @e[tag=portalstand,distance=..10000,limit=1] at @s run summon minecraft:armor_stand ~ ~ ~ {Tags:["backstand"]}
+@wait 5
+execute in wavethree:ruby_realm positioned 0 0 0 if entity @e[tag=backstand,distance=..10000]
+execute in minecraft:overworld positioned 0 0 0 if entity @e[tag=backstand,distance=..10000]
+setblock 0 102 0 minecraft:air
+@wait 1
+execute if block 1 101 0 minecraft:air
+execute if block 2 103 0 minecraft:air
+kill @e[tag=backstand]
+execute in wavethree:ruby_realm run kill @e[tag=portalstand]
+@wait 2
+stop
+@wait 15
+@kill

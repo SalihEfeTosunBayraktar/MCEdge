@@ -1,0 +1,7 @@
+{
+  "flooded": "The engine is flooded: the water is too deep",
+  "tankFull": "The tank is full",
+  "hitched": "Hitched",
+  "unhitched": "Unhitched",
+  "noTower": "No free hitch in reach: back a vehicle up to it"
+}
