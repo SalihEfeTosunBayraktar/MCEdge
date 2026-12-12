@@ -4612,6 +4612,86 @@
                 "equals": true
               },
               "mcreator": "energyMaxExtract"
+            },
+            {
+              "key": "energyTransfer",
+              "type": "select",
+              "label": "Transfer with neighbours",
+              "help": "Each tick the block moves energy to or from the energy blocks next to it (cables, batteries, machines of any mod), within both blocks' input and output limits. Between two blocks of this mod that transfer, energy flows from the fuller to the emptier one.",
+              "default": "none",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "None"
+                },
+                {
+                  "value": "push",
+                  "label": "Push into neighbours"
+                },
+                {
+                  "value": "pull",
+                  "label": "Pull from neighbours"
+                },
+                {
+                  "value": "both",
+                  "label": "Push and pull"
+                }
+              ],
+              "showIf": {
+                "key": "hasEnergyStorage",
+                "equals": true
+              }
+            },
+            {
+              "key": "energyTransferRate",
+              "type": "integer",
+              "label": "Transfer per side per tick",
+              "help": "Most energy moved through one side in one tick; the input and output limits above still apply.",
+              "default": 200,
+              "min": 0,
+              "max": 2147483647,
+              "step": 1,
+              "showIf": {
+                "key": "energyTransfer",
+                "notEquals": "none"
+              }
+            },
+            {
+              "key": "energyTransferSides",
+              "type": "multiselect",
+              "label": "Transfer sides",
+              "help": "World directions the block moves energy through. Other mods still reach its storage from every side.",
+              "default": ["down", "up", "north", "south", "west", "east"],
+              "options": [
+                {
+                  "value": "down",
+                  "label": "Down"
+                },
+                {
+                  "value": "up",
+                  "label": "Up"
+                },
+                {
+                  "value": "north",
+                  "label": "North"
+                },
+                {
+                  "value": "south",
+                  "label": "South"
+                },
+                {
+                  "value": "west",
+                  "label": "West"
+                },
+                {
+                  "value": "east",
+                  "label": "East"
+                }
+              ],
+              "showIf": {
+                "key": "energyTransfer",
+                "notEquals": "none"
+              }
             }
           ]
         },

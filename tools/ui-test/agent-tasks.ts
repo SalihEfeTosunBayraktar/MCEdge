@@ -34,7 +34,7 @@ await run(async (app) => {
     // 1. From an element tile.
     await tag(app, ".tile", "Ruby Apple", "appletile");
     await newTaskFrom(app, "appletile", "Element item/ruby_apple", "Make the apple restore more hunger");
-    await app.waitFor(`document.querySelector(".ptab.on")?.textContent.includes("Agents") && document.querySelector(".agtasks.on")`);
+    await app.waitFor(`document.querySelector(".agentsdock .agtasks.on")`);
     await app.waitFor(`${row("Make the apple")}?.textContent.includes("Open")`);
 
     // 2. From a field of the open editor (its label).
@@ -49,6 +49,7 @@ await run(async (app) => {
     // 3. From a problem row (an invalid value the agent wrote).
     await mcp.call("create_element", { type: "item", id: "sapphire", values: { name: "Sapphire", stackSize: 500 } });
     await app.click(".ctxbar [data-crumb=section]");
+    await app.click(".sgrow.toggle");
     await app.click(".ptab", "Problems");
     await app.waitFor(`[...document.querySelectorAll(".problems li")].some((li) => li.textContent.includes("item/sapphire.stackSize"))`, 10000);
     await tag(app, ".problems li", "item/sapphire.stackSize", "problemrow");
@@ -106,7 +107,7 @@ await run(async (app) => {
     await mcp.call("complete_task", { id: stack.id, result: "Ruby stacks to 16 now" });
     assert(ruby().stackSize === 16, "the agent made the change");
     await app.waitFor(`${row("Ruby should stack")}?.textContent.includes("Done, to review")`, 10000);
-    assert((await app.eval<string>(`document.querySelector(".ptab .pcount")?.textContent`)) === "1", "the tab counts tasks to review");
+    assert((await app.eval<string>(`document.querySelector(".agtasks .pcount")?.textContent`)) === "1", "the tab counts tasks to review");
 
     // The app shows progress, result and the step link; the link opens the step in the timeline.
     await app.eval(`${row("Ruby should stack")}.click()`);
@@ -117,7 +118,7 @@ await run(async (app) => {
     await app.shot(`${OUT}/146-done-light.png`);
     await app.setTheme("dark");
     await app.click(".tasksteps .linkbtn");
-    await app.waitFor(`document.querySelector(".agsession.on") && document.querySelector(".tlstep.on")?.textContent.includes("update_element")`, 10000);
+    await app.waitFor(`document.querySelector(".agsessionbar .agname") && document.querySelector(".tlstep.on")?.textContent.includes("update_element")`, 10000);
     await app.shot(`${OUT}/146-step-link-dark.png`);
 
     // Accept it; reopen the apple task after the agent says it is done, with a reason the agent reads.

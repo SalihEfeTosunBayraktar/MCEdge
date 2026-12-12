@@ -281,7 +281,7 @@ ${table}
                     return ${mod}ProbeGame.useBlock(player(s, "player"), (int) Math.floor(at[0]), (int) Math.floor(at[1]), (int) Math.floor(at[2]), hitPoint(s), text(s, "face", "up"), text(s, "hand", "main"), flag(s, "sneak"));
                 }
                 case "useItem": return ${mod}ProbeGame.useItem(player(s, "player"), text(s, "hand", "main"));
-                case "useEntity": return ${mod}ProbeGame.useEntity(player(s, "player"), target(s), text(s, "hand", "main"), flag(s, "sneak"));
+                case "useEntity": return ${mod}ProbeGame.useEntity(player(s, "player"), target(s), text(s, "hand", "main"), flag(s, "sneak"), point(s, "at"));
                 case "input": {
                     ${mod}ProbeGame.input(player(s, "player"), flag(s, "forward"), flag(s, "backward"), flag(s, "left"), flag(s, "right"), s.has("yaw") ? (Double) number(s, "yaw", 0) : null, s.has("pitch") ? (Double) number(s, "pitch", 0) : null);
                     return null;
@@ -303,7 +303,7 @@ ${table}
             synchronized (messages) {
                 messages.put(name, log);
             }
-            Object player = ${mod}ProbeGame.fakePlayer(server, level(s), name, at[0], at[1], at[2], flag(s, "ticking"), log);
+            Object player = ${mod}ProbeGame.fakePlayer(server, level(s), name, at[0], at[1], at[2], flag(s, "ticking"), flag(s, "rider"), log);
             players.put(name, player);
             if (flag(s, "ticking")) ticking.add(player);
             return "created " + name;
@@ -506,6 +506,13 @@ ${table}
     private static double[] hitPoint(JsonObject step) {
         if (!step.has("hit")) return new double[] {0.5, 0.5, 0.5};
         JsonArray list = step.get("hit").getAsJsonArray();
+        return new double[] {list.get(0).getAsDouble(), list.get(1).getAsDouble(), list.get(2).getAsDouble()};
+    }
+
+    /** A step's optional [x, y, z] point, or null. */
+    private static double[] point(JsonObject step, String key) {
+        if (!step.has(key)) return null;
+        JsonArray list = step.get(key).getAsJsonArray();
         return new double[] {list.get(0).getAsDouble(), list.get(1).getAsDouble(), list.get(2).getAsDouble()};
     }
 

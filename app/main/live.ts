@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from "electron";
-import { readActivity, readPresence, writePresence } from "../../src/live/activity.ts";
+import { readActivity, readPresence, readRunning, writePresence } from "../../src/live/activity.ts";
 import { answerApproval, pendingApprovals, type ApprovalChoice } from "../../src/live/approval.ts";
 import { addNote, deleteNote, readNotes } from "../../src/live/notes.ts";
 import { createTask, deleteTask, listTasks, reviewTask, type TaskSource } from "../../src/live/tasks.ts";
@@ -14,7 +14,7 @@ const TIMELINE_CALLS = 800;
 
 /** Live co-editing: the agent's timeline, presence, notes and tasks for the app, and the app's presence for the agent. */
 export function registerLive(): void {
-  ipcMain.handle("live:state", (_e, dir: string): LiveState => ({ entries: readActivity(dir, TIMELINE_CALLS), agent: readPresence(dir, "agent"), notes: readNotes(dir), show: readShow(dir) }));
+  ipcMain.handle("live:state", (_e, dir: string): LiveState => ({ entries: readActivity(dir, TIMELINE_CALLS), running: readRunning(dir), agent: readPresence(dir, "agent"), notes: readNotes(dir), show: readShow(dir) }));
   ipcMain.handle("live:presence", (_e, dir: string, open: string, shown?: { id: string; error?: string }) =>
     {
     const { level, mode, agentRuns } = readAppState().preferences ?? {};

@@ -37,7 +37,7 @@ export function StarterCards({ cards, picked, onPick }: { cards: StarterCard[]; 
     <div className="starter-cards" role="list">
       {cards.map((card) => (
         <button key={card.id} type="button" role="listitem" className={`starter-card ${picked === card.id ? "picked" : ""}`} data-starter={card.id} onClick={() => onPick(card)}>
-          <span className="pslot"><Sprite name={spriteFor(card.type)} size={16} /></span>
+          <span className="pslot"><Sprite name={spriteFor(card.type)} size={16} ui /></span>
           <span className="starter-text">
             <span className="starter-name">{text(card, "name")}</span>
             <span className="starter-desc">{text(card, "desc")}</span>

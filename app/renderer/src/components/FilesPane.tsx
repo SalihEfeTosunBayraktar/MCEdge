@@ -18,7 +18,7 @@ interface Props {
   snapshot: ProjectSnapshot;
   kind: ResourceKind;
   onChanged: (snapshot: ProjectSnapshot) => void;
-  onImport: (kind: ResourceKind) => void;
+  onImport: (kind: ResourceKind, entity?: boolean) => void;
   /** The Resources kind tabs, shown under the toolbar. */
   tabs?: React.ReactNode;
 }
@@ -103,7 +103,10 @@ export function FilesPane({ snapshot, kind, onChanged, onImport, tabs }: Props) 
 
   return (
     <>
-      <ContextLead><ActionButton icon="import" label={t(`files.import.${kind}`)} tone="primary" onClick={() => onImport(kind)} /></ContextLead>
+      <ContextLead>
+        <ActionButton icon="import" label={t(`files.import.${kind}`)} tone="primary" onClick={() => onImport(kind)} />
+        {kind === "model" && <ActionButton icon="import" label={t("files.import.entityModel")} title={t("files.import.entityModelTip")} onClick={() => onImport(kind, true)} />}
+      </ContextLead>
       <FindBar query={query} onQuery={setQuery} placeholder={t(`files.search.${kind}`)} meta={t("files.count", { count: files.length })}
         actions={<>
           {res.toolbar(sel.chosen)}

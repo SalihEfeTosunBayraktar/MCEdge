@@ -33,7 +33,7 @@ await run(async (app: App) => {
     await shoot("tags", `document.querySelector(".rtab.on")?.textContent.toLowerCase().includes("tags")`, "tags");
     await shoot("resources/models", `document.querySelector(".rtab.on")?.textContent.includes("Resources") && [...document.querySelectorAll(".langtabs .ltab.on, [role=tab][aria-selected=true]")].some((t) => t.textContent.includes("Models"))`, "resources-models");
     await shoot("item/ruby", `document.querySelector(".edname")?.textContent === "Ruby"`, "element");
-    await shoot("panel/activity", `document.querySelector(".ptab.on")?.textContent.includes("Agents") && document.querySelector(".agentsview .timeline")`, "panel-activity");
+    await shoot("panel/activity", `document.querySelector(".agentsdock .timeline")`, "panel-activity");
     await shoot("dialog/about", `document.querySelector(".dialog .ptitle")?.textContent.includes("About")`, "dialog-about");
     await app.key("Escape");
     const unknown = await mcp.call("editor_screenshot", { screen: "nowhere" }, true);

@@ -12,10 +12,11 @@ import type { GenEnv, JavaSourceFile } from "./typeModule.ts";
  *                    the server thread, and writes run/mcedge-probe/result.json (probeCore.ts).
  *   <Mod>ProbeGame   the thin adapter: the vanilla and loader calls a step needs, one source per generation and loader
  *                    (probeGame.ts).
- * Nothing is written without `env.probe`, which only the scenario and profile tools and `build --probe` set.
+ * Nothing is written without `env.probe`, which only the scenario and profile tools and `build --probe` set; a profile
+ * client's `frames` gets the frame counter alone (frameProbe.ts), not this probe.
  */
 export function probeOutputs(env: GenEnv): { sources: JavaSourceFile[]; init: string[] } {
-  if (!env.probe) return { sources: [], init: [] };
+  if (!env.probe || env.probe.frames) return { sources: [], init: [] };
   const pkg = env.project.mod.package;
   const dir = `${pkg.replaceAll(".", "/")}/probe`;
   const probe = `${pkg}.probe.${probeClass(env)}`;

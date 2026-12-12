@@ -10,7 +10,14 @@
     "block": [
       "colorOnMap",
       "ignitedByLava",
-      "tintType"
+      "tintType",
+      "sensitiveToVibration",
+      "vibrationalEvents",
+      "vibrationalEvents.event",
+      "vibrationSensitivityRadius",
+      "vibrationSensitivityRadiusProcedure",
+      "canReceiveVibrationCondition",
+      "onReceivedVibration"
     ],
     "tool": [
       "attributeModifiers.equipmentSlot"
@@ -60,6 +67,7 @@
       "sentiment"
     ],
     "feature": [
+      "featurexml",
       "skipPlacement",
       "generationStep",
       "restrictionBiomes",
@@ -69,7 +77,8 @@
     "biome": [
       "dryFoliageColor",
       "genErosion",
-      "genDepth"
+      "genDepth",
+      "spawnInCaves"
     ],
     "structure": [
       "projection",

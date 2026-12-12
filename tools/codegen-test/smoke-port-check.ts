@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { useSmokePort } from "../../src/build/publish.ts";
+import { useFreeServerPort as useSmokePort } from "../../src/build/runs.ts";
 import { makeTempDir } from "../test-temp.ts";
 
 const dir = makeTempDir("mcedge-q344-");

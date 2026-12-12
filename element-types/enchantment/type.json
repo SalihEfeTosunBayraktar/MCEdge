@@ -149,8 +149,8 @@
             {
               "key": "damageModifier",
               "type": "integer",
-              "label": "Damage bonus",
-              "help": "Flat extra attack damage per level.",
+              "label": "Flat protection",
+              "help": "Older field: flat damage protection per level against every kind of damage. Use Protection on the Effects page instead.",
               "default": 0,
               "min": 0,
               "max": 1024,
@@ -203,15 +203,158 @@
       "title": "Effects",
       "groups": [
         {
-          "title": "Effects",
+          "title": "Attack effects",
           "fields": [
             {
-              "key": "effectsxml",
-              "type": "blockly",
-              "label": "Enchantment effects",
-              "help": "Blocks describing what the enchantment does (data driven enchantment effects).",
-              "default": "<xml xmlns=\"https://developers.google.com/blockly/xml\"><block type=\"enchantment_effects_start\" deletable=\"false\" x=\"40\" y=\"80\"></block></xml>",
-              "mcreator": "effectsxml"
+              "key": "bonusDamage",
+              "type": "number",
+              "label": "Extra damage",
+              "help": "Extra attack damage per level, added to melee hits while the item is in the active slot.",
+              "default": 0,
+              "min": 0,
+              "max": 1024,
+              "step": 0.5
+            },
+            {
+              "key": "bonusDamageTarget",
+              "type": "entity",
+              "label": "Extra damage only against",
+              "help": "Entity type or #tag the extra damage applies to, e.g. #minecraft:undead. Leave empty for every target.",
+              "default": "",
+              "allowTags": true,
+              "showIf": {
+                "key": "bonusDamage",
+                "gt": 0
+              }
+            },
+            {
+              "key": "knockbackBonus",
+              "type": "number",
+              "label": "Knockback",
+              "help": "Extra knockback per level on melee hits (vanilla Knockback adds 1 per level).",
+              "default": 0,
+              "min": 0,
+              "max": 16,
+              "step": 0.5
+            },
+            {
+              "key": "igniteSeconds",
+              "type": "number",
+              "label": "Set on fire",
+              "help": "Seconds the target burns per level when hit in melee (vanilla Fire Aspect is 4).",
+              "default": 0,
+              "min": 0,
+              "max": 600,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Defense effects",
+          "fields": [
+            {
+              "key": "protection",
+              "type": "number",
+              "label": "Protection",
+              "help": "Damage protection points per level (vanilla Protection is 1). Rounded to whole points on 1.16.5.",
+              "default": 0,
+              "min": 0,
+              "max": 1024,
+              "step": 0.5
+            },
+            {
+              "key": "protectionAgainst",
+              "type": "select",
+              "label": "Protects against",
+              "help": "The kind of damage the protection counts for.",
+              "default": "any",
+              "options": [
+                {
+                  "value": "any",
+                  "label": "Any damage"
+                },
+                {
+                  "value": "is_fire",
+                  "label": "Fire"
+                },
+                {
+                  "value": "is_explosion",
+                  "label": "Explosions"
+                },
+                {
+                  "value": "is_projectile",
+                  "label": "Projectiles"
+                },
+                {
+                  "value": "is_fall",
+                  "label": "Falling"
+                },
+                {
+                  "value": "is_drowning",
+                  "label": "Drowning"
+                },
+                {
+                  "value": "is_lightning",
+                  "label": "Lightning"
+                },
+                {
+                  "value": "is_player_attack",
+                  "label": "Players"
+                }
+              ],
+              "showIf": {
+                "key": "protection",
+                "gt": 0
+              }
+            },
+            {
+              "key": "reflectChance",
+              "type": "integer",
+              "label": "Reflect chance",
+              "help": "Chance in percent per level to hurt the attacker back when the wearer is hit (vanilla Thorns is 15).",
+              "default": 0,
+              "min": 0,
+              "max": 100,
+              "step": 1
+            },
+            {
+              "key": "reflectDamage",
+              "type": "number",
+              "label": "Reflect damage",
+              "help": "Highest damage dealt to the attacker; at least 1 (vanilla Thorns is 5).",
+              "default": 4,
+              "min": 1,
+              "max": 1024,
+              "step": 1,
+              "showIf": {
+                "key": "reflectChance",
+                "gt": 0
+              }
+            }
+          ]
+        },
+        {
+          "title": "Speed effects",
+          "fields": [
+            {
+              "key": "speedBonus",
+              "type": "number",
+              "label": "Movement speed",
+              "help": "Percent of base movement speed added per level while the item is in the active slot; negative slows down.",
+              "default": 0,
+              "min": -100,
+              "max": 1000,
+              "step": 5
+            },
+            {
+              "key": "miningSpeedBonus",
+              "type": "number",
+              "label": "Mining speed",
+              "help": "Mining speed added per level while the item is in the active slot (vanilla Efficiency adds level squared plus one).",
+              "default": 0,
+              "min": -64,
+              "max": 1024,
+              "step": 0.5
             }
           ]
         }

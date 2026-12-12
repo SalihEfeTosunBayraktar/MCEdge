@@ -228,32 +228,73 @@ function shadedBox(w: number, h: number, d: number, color: number, opacity = 1):
   return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, vertexColors: true, transparent: opacity < 1, opacity }));
 }
 
+type Painter = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+
+/** One canvas texture per box face (BoxGeometry order +x -x +y -y +z -z), nearest-filtered like the game's skins, shaded like shadedBox. */
+function skinBox(w: number, h: number, d: number, faces: Painter[], opacity: number): THREE.Mesh {
+  const size = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  const materials = faces.map((paint, face) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = size[face][0];
+    canvas.height = size[face][1];
+    paint(canvas.getContext("2d")!, canvas.width, canvas.height);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    const shade = BOX_SHADE[face];
+    return new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(shade, shade, shade), transparent: opacity < 1, opacity, depthWrite: true });
+  });
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), materials);
+}
+
 /**
  * A sitting player in model pixels, its origin on the seat surface, facing -z (north): the game puts its feet SIT_DROP
- * below the surface, its hips 12 pixels above the feet with the legs forward, as the riding pose draws them.
+ * below the surface, its hips 12 pixels above the feet. The pose is the vanilla riding pose of the player model: arms
+ * swung 36 degrees forward from the shoulders, legs 81 degrees forward from the hips and 18 degrees apart. The parts carry a
+ * Steve-like skin (face, hair, shirt sleeves, trousers, shoes), drawn opaque so figures next to each other do not show through.
  */
-function sittingFigure(opacity: number): THREE.Group {
-  const SKIN = 0xd8a47f, SHIRT = 0x2fa3a8, PANTS = 0x3b46a8;
+export function sittingFigure(opacity: number): THREE.Group {
+  const SKIN = "#c68e6b", HAIR = "#4a3322", SHIRT = "#00a8a8", PANTS = "#3c44aa", SHOE = "#6b6b6b";
+  const fill = (color: string, from = 0, to = 1): Painter => (ctx, w, h) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, Math.round(h * from), w, Math.round(h * to) - Math.round(h * from));
+  };
+  const layers = (...parts: Painter[]): Painter => (ctx, w, h) => parts.forEach((p) => p(ctx, w, h));
+  const face: Painter = layers(fill(SKIN), fill(HAIR, 0, 0.25), (ctx) => {
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(1, 4, 2, 1); ctx.fillRect(5, 4, 2, 1);
+    ctx.fillStyle = "#3a3fa0"; ctx.fillRect(2, 4, 1, 1); ctx.fillRect(5, 4, 1, 1);
+    ctx.fillStyle = "#8a5a44"; ctx.fillRect(3, 6, 2, 1);
+  });
+  const hairSide = layers(fill(HAIR, 0, 0.5), fill(SKIN, 0.5, 1));
   const figure = new THREE.Group();
   const hips = 12 - SIT_DROP * 16;
-  const part = (w: number, h: number, d: number, color: number, x: number, y: number, z: number) => {
-    const mesh = shadedBox(w, h, d, color, opacity);
-    mesh.position.set(x, y, z);
-    figure.add(mesh);
-    return mesh;
-  };
-  part(8, 12, 4, SHIRT, 0, hips + 6, 0);
-  part(8, 8, 8, SKIN, 0, hips + 16, 0);
+  const mount = (mesh: THREE.Mesh, x: number, y: number, z: number) => (mesh.position.set(x, y, z), figure.add(mesh));
+  mount(skinBox(8, 12, 4, [fill(SHIRT), fill(SHIRT), fill(SHIRT), fill(SHIRT), fill(SHIRT), fill(SHIRT)], opacity), 0, hips + 6, 0);
+  // Order: +x -x +y -y +z(back) -z(front).
+  mount(skinBox(8, 8, 8, [hairSide, hairSide, fill(HAIR), fill(SKIN), fill(HAIR), face], opacity), 0, hips + 16, 0);
+  const sleeve = layers(fill(SHIRT, 0, 1 / 3), fill(SKIN, 1 / 3, 1));
+  const trousers = layers(fill(PANTS, 0, 2 / 3), fill(SHOE, 2 / 3, 1));
   for (const side of [-1, 1]) {
-    part(4, 4, 12, PANTS, side * 2, hips, -4);
-    // Arms hang from the shoulders, swung forward as in the riding pose.
+    // Arm: pivot at the shoulder, the limb hangs from it and is swung forward (three.js: a positive turn about x moves -y towards -z).
     const arm = new THREE.Group();
     arm.position.set(side * 6, hips + 10, 0);
-    arm.rotation.x = 0.63;
-    const mesh = shadedBox(4, 12, 4, SKIN, opacity);
-    mesh.position.y = -4;
-    arm.add(mesh);
+    arm.rotation.x = 0.628;
+    const armMesh = skinBox(4, 12, 4, [sleeve, sleeve, fill(SHIRT), fill(SKIN), sleeve, sleeve], opacity);
+    armMesh.position.y = -4;
+    arm.add(armMesh);
     figure.add(arm);
+    // Leg: pivot at the hip; the outer group spreads the leg outward, the inner one swings it forward.
+    const spread = new THREE.Group();
+    spread.position.set(side * 2, hips, 0);
+    spread.rotation.y = -side * 0.314;
+    const leg = new THREE.Group();
+    leg.rotation.x = 1.414;
+    const legMesh = skinBox(4, 12, 4, [trousers, trousers, fill(PANTS), fill(SHOE), trousers, trousers], opacity);
+    legMesh.position.y = -6;
+    leg.add(legMesh);
+    spread.add(leg);
+    figure.add(spread);
   }
   return figure;
 }

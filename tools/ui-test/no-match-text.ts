@@ -45,8 +45,7 @@ await run(async (app) => {
   await app.click(".rtab", "Variables");
   await search(app, "zzz");
   check((await emptyText(app)) === NO_MATCH, `variables: ${await emptyText(app)}`);
-  await app.click(".sitem.gradle");
-  await app.click(".ptab", "Agents");
+  await app.click(".sitem.agentspanel");
   await app.click(".agtasks");
   await search(app, "zzz", ".tasksview");
   check((await emptyText(app, ".tasksview")) === NO_MATCH, `tasks: ${await emptyText(app, ".tasksview")}`);

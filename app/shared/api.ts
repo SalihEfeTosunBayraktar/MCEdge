@@ -1,10 +1,11 @@
 import type { ProjectFolders } from "../../src/ir/folders.ts";
 import type { Element, ElementType } from "../../src/elements/model.ts";
 import type { IntegrationInfo } from "../../src/elements/integrations.ts";
-import type { Coverage } from "../../src/engines/coverage.ts";
+import type { Coverage, Unavailable } from "../../src/engines/coverage.ts";
 import type { DependencyResolution } from "../../src/build/modDependencies.ts";
 import type { PickerKind, VanillaCatalog } from "../../src/resources/vanillaAssets.ts";
 import type { UvMap } from "../../src/textures/uvFaces.ts";
+import type { CodeEdit, CodeEditView } from "../../src/generator/codeEdits.ts";
 import type { LockedFileChange } from "../../src/generator/lockedCode.ts";
 import type { NewProject } from "../../src/ir/createProject.ts";
 import type { ModInfo, ModProject, Variable } from "../../src/ir/types.ts";
@@ -22,7 +23,7 @@ import type { GradleFailure } from "../../src/build/explain.ts";
 import type { MappedDiagnostic } from "../../src/mcp/buildErrors.ts";
 
 export type { AiConfig, AiEvent };
-export type { Coverage, Element, PickerKind, VanillaCatalog, ElementType, IdentityChange, IdentityResult, ModInfo, Reference, ReferenceReport, RenameResult, UnusedReport, ValidationIssue, Variable };
+export type { Coverage, Unavailable, Element, PickerKind, VanillaCatalog, ElementType, IdentityChange, IdentityResult, ModInfo, Reference, ReferenceReport, RenameResult, UnusedReport, ValidationIssue, Variable };
 export type Localization = ModProject["localization"];
 
 /** Element types of this MCEdge (element-types/), plus type.json files that failed to load. */
@@ -58,6 +59,8 @@ export interface ProjectSnapshot {
   tags: ElementTag[];
   /** "typeId/id" of elements whose generated code is locked (KUYRUK 131). */
   locked: string[];
+  /** "typeId/id" of elements with code edits of their generated classes (Q411). */
+  codeEdits: string[];
   /** The project uses an older layout; the next save rewrites it in the current one. */
   needsMigration: boolean;
   /** Only from saveElement with a base: the save met an outside change not merged yet and merged it (KUYRUK 159). */
@@ -71,6 +74,8 @@ export interface EngineInfo {
   loader: string;
   /** Element types and fields the engine generates (layer.json "generates"). */
   coverage: Coverage;
+  /** Types and fields the game version does not have at all (config/version-unavailable.json). */
+  unavailable: Unavailable;
 }
 
 /** Build-event key of a Gradle run that is not a build: the game client, a server, or a console command. */
@@ -92,11 +97,18 @@ export const clientRunPlayer = (key: string) => {
 /** Keys of client, server and console runs, which are not builds (they end non-zero when stopped). */
 export const isRunKey = (key: string) => / (server|gradle)$/.test(key) || clientRunPlayer(key) !== undefined;
 
-/** A client run (KUYRUK 190): its player name (default Dev) and whether it joins the engine's test server. */
+/** A client run (KUYRUK 190): its player name (default Dev), whether it joins the engine's test server, the profiler's frame counter (Q384). */
 export interface ClientRunOptions {
   player?: string;
   join?: boolean;
+  profile?: boolean;
 }
+
+/** Profiler panel (Q384): a client or server of the app that can be measured, by its build-event key. */
+export interface ProfileTarget { key: string; engine: string; side: "client" | "server"; player?: string }
+export type { ProfileReport } from "../../src/profile/report.ts";
+export type { Hint } from "../../src/profile/hints.ts";
+export type { Comparison, ReportEntry, StuckReport } from "../../src/profile/measure.ts";
 
 /** The Scenarios panel (Q241): what a run of a scenario file answered, and who has the engine's dedicated server. */
 export type { ScenarioFile } from "../../src/build/scenarioRun.ts";
@@ -116,8 +128,8 @@ export interface ScenarioStatus {
   reloadable: boolean;
 }
 
-/** Gradle work besides build and run: Tools > Gradle console, Reload Gradle project, Debug client, Run server. */
-export type GradleMode = "console" | "reload" | "debug" | "server";
+/** Gradle work besides build and run: Tools > Gradle console, Reload Gradle project, Debug client, Run server, Debug server. */
+export type GradleMode = "console" | "reload" | "debug" | "server" | "debugServer";
 export type { ResourceKind } from "../../src/resources/files.ts";
 import type { SoundEventChange } from "../../src/resources/soundEvents.ts";
 import type { SoundEvent } from "../../src/resources/soundEventTypes.ts";
@@ -128,17 +140,19 @@ export type { PackKind, PackOptions, PackPreview };
 export type { GitBranch, GitCommit, GitFile, GitLogCommit, GitStatus } from "../../src/vcs/git.ts";
 import type { ElementTag } from "../../src/tags/tags.ts";
 export type { ElementTag };
-import type { ActivityEntry, FileChange, Presence } from "../../src/live/activity.ts";
+import type { ActivityEntry, FileChange, Presence, RunningCall } from "../../src/live/activity.ts";
 import type { AgentNote } from "../../src/live/notes.ts";
 import type { AgentTask, TaskSource } from "../../src/live/tasks.ts";
 import type { UndoConflict, UndoResult } from "../../src/live/timeline.ts";
 import type { ShowRequest } from "../../src/live/show.ts";
 import type { ApprovalChoice, ApprovalRequest } from "../../src/live/approval.ts";
-export type { ApprovalChoice, ApprovalRequest, ActivityEntry, AgentNote, AgentTask, FileChange, Presence, TaskSource, UndoConflict, UndoResult };
+export type { ApprovalChoice, ApprovalRequest, ActivityEntry, AgentNote, AgentTask, FileChange, Presence, RunningCall, TaskSource, UndoConflict, UndoResult };
 
 /** What the app shows of an AI agent working on the project (.mcedge/live). */
 export interface LiveState {
   entries: ActivityEntry[];
+  /** Calls an agent has started and not finished (Q428). */
+  running?: RunningCall[];
   agent?: Presence;
   notes?: AgentNote[];
   /** A screen an agent asked the app to show (editor_screenshot, KUYRUK 153). */
@@ -218,6 +232,10 @@ export interface Preferences {
   /** UI language code with a file in config/ui-strings/ ("en", "tr"). */
   language: string;
   theme: "dark" | "light";
+  /** Q429: the look of the interface: the Workbench (wood, pixel bevels; unset) or the flat modern look. Works with both themes. */
+  look?: "workbench" | "modern";
+  /** Q429: a layout preset (renderer/src/layouts.ts); unset is the default layout. */
+  layout?: "default" | "compact" | "focus";
   /** Zoom factor of the whole window: text size. */
   fontScale: number;
   uiFont: string;
@@ -518,6 +536,12 @@ export interface McedgeApi {
   lockCode(dir: string, typeId: string, id: string): Promise<ProjectSnapshot>;
   /** Unlocks; with edited locked files and no `force` it stays locked and returns what would be lost. */
   unlockCode(dir: string, typeId: string, id: string, force?: boolean): Promise<{ unlocked: boolean; changes: LockedFileChange[]; snapshot?: ProjectSnapshot }>;
+  /** Code edits (Q411): an element's generated files on an engine (the first that generates it when omitted), fresh and edited, and how its edits apply. */
+  codeEdits(dir: string, typeId: string, id: string, engineId?: string): Promise<CodeEditView>;
+  /** Saves the edited text of one generated file as the element's anchored edits on that engine. */
+  saveCodeEdits(dir: string, typeId: string, id: string, engineId: string, file: string, text: string): Promise<{ view: CodeEditView; snapshot: ProjectSnapshot }>;
+  /** Replaces the element's list of code edits (an empty list removes them). */
+  setCodeEdits(dir: string, typeId: string, id: string, edits: CodeEdit[], engineId?: string): Promise<{ view: CodeEditView; snapshot: ProjectSnapshot }>;
   /** Build > Regenerate code: generates the engines without building; progress arrives as build events. */
   regenerate(dir: string, engineIds: string[]): Promise<void>;
   /**
@@ -541,6 +565,14 @@ export interface McedgeApi {
   scenarioStatus(dir: string, engineId: string): Promise<ScenarioStatus>;
   runScenario(dir: string, engineId: string, name: string): Promise<ScenarioRunOutcome>;
   reloadData(dir: string, engineId: string): Promise<{ ok: boolean; message: string }>;
+  /** Profiler panel (Q384): what runs now, a measurement of it (saved in out/profiles), a thread dump, the saved reports, a comparison, the project's hints. */
+  profileTargets(): Promise<ProfileTarget[]>;
+  profileMeasure(dir: string, key: string, seconds: number): Promise<import("../../src/profile/report.ts").ProfileReport & { file: string }>;
+  profileThreads(dir: string, key: string): Promise<import("../../src/profile/measure.ts").StuckReport>;
+  profileReports(dir: string): Promise<import("../../src/profile/measure.ts").ReportEntry[]>;
+  profileRead(dir: string, file: string): Promise<import("../../src/profile/report.ts").ProfileReport>;
+  profileCompare(dir: string, before: string, after: string): Promise<import("../../src/profile/measure.ts").Comparison>;
+  profileHints(dir: string): Promise<import("../../src/profile/hints.ts").Hint[]>;
   onBuildEvent(listener: (event: BuildEvent) => void): () => void;
   /** AI panel (Q239): whether a provider is set (Preferences or $MCEDGE_AI_*), and the client name the panel's calls carry in the activity log. */
   aiStatus(): Promise<{ configured: boolean; client: string }>;
@@ -590,7 +622,7 @@ export interface McedgeApi {
   /** Opens a file or folder with the system's default app (export folder, build log). */
   openPath(path: string): Promise<void>;
   /** Copies picked .ogg sounds, models (a .bbmodel is converted to a JSON model) or .nbt structures into the project; null when cancelled. */
-  importResources(dir: string, kind: ResourceKind): Promise<ResourceImport | null>;
+  importResources(dir: string, kind: ResourceKind, entity?: boolean): Promise<ResourceImport | null>;
   /** Deletes an imported sound, model or structure; refused while an element names it. */
   deleteResource(dir: string, path: string): Promise<ProjectSnapshot>;
   /** Writes a sound event (renamed from `previous`) and its subtitle text (KUYRUK 132). */
@@ -652,7 +684,7 @@ export interface McedgeApi {
   callAddonSlot<S extends import("../../src/addons/slots.ts").SlotId>(slot: S, params: import("../../src/addons/slots.ts").SlotCalls[S]["params"]): Promise<AddonResult<import("../../src/addons/slots.ts").SlotCalls[S]["result"]>>;
   onAddonEvent(listener: (event: AddonEvent) => void): () => void;
   /** Recolors the window-controls overlay drawn over the menu bar. */
-  setTitleBarTheme(theme: "dark" | "light"): Promise<void>;
+  setTitleBarTheme(theme: "dark" | "light" | "modern-dark" | "modern-light"): Promise<void>;
   /**
    * The window is closing (Q333): the listener writes what is waiting and asks about unsaved code files, then answers
    * with answerClose (true closes it, false keeps it open). Without an answer the window closes after a short wait.

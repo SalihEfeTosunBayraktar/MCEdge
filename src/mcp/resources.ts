@@ -59,12 +59,17 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
     {
       description: "Copy files from this computer into the project: sounds (.ogg), models (.bbmodel is converted to a JSON block model "
         + "with its textures in textures/block; .json, .java, .obj, .mtl are copied), structures (.nbt) or fonts (.ttf, .otf, or a bitmap .png of 16 x 16 glyph cells, "
-        + "cell n holding code point n). Names become lower_snake_case.",
-      inputSchema: { kind: KIND, files: z.array(z.string()).min(1).describe("Absolute paths of the files to import") },
+        + "cell n holding code point n). Names become lower_snake_case. "
+        + "entity: true (kind model, .bbmodel files only) imports an ENTITY model instead (Resources > Import entity model): the .bbmodel is kept as models/<name>.bbmodel "
+        + "(not converted to a JSON block model) and its textures go to textures/entity (<name>.png for the first); set the living entity's model field to <name> and its texture to textures/entity/<name>.png.",
+      inputSchema: {
+        kind: KIND, files: z.array(z.string()).min(1).describe("Absolute paths of the files to import"),
+        entity: z.boolean().optional().describe("Keep a .bbmodel as an entity model with its textures in textures/entity (kind model only)"),
+      },
     },
-    ({ kind, files }) => guard(() => {
+    ({ kind, files, entity }) => guard(() => {
       if (files.some((f) => !isAbsolute(f))) throw new Error("files must be absolute paths");
-      return json(importResources(root, kind, files.map((f) => resolve(f))));
+      return json(importResources(root, kind, files.map((f) => resolve(f)), { entity }));
     }),
   );
   server.registerTool(

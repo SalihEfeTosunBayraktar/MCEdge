@@ -15,6 +15,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { sharedToolchains } from "../shared-toolchains.ts";
 import { makeTempDir, removeTempDir } from "../test-temp.ts";
 import { REPO, UI_OUT } from "./cdp.ts";
 import { SMOKE } from "./tiers.ts";
@@ -36,11 +37,8 @@ if (existsSync("C:/BrainOS/.ingame")) {
 }
 // JDKs, Gradle and the Java language server are downloaded once per machine: a worktree uses the main checkout's folder
 // instead of downloading its own copies (MCEDGE_TOOLCHAINS overrides).
-if (!process.env.MCEDGE_TOOLCHAINS) {
-  const common = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: REPO, encoding: "utf8" }).stdout.trim();
-  const shared = common ? join(common, "..", ".toolchains") : "";
-  if (shared && existsSync(shared)) process.env.MCEDGE_TOOLCHAINS = shared;
-}
+const toolchains = sharedToolchains();
+if (toolchains) process.env.MCEDGE_TOOLCHAINS = toolchains;
 const args = process.argv.slice(2);
 const smoke = args.includes("--tier=smoke");
 const words = args.filter((a) => !a.startsWith("--"));

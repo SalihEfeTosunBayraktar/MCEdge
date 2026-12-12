@@ -1,5 +1,8 @@
 import { memo } from "react";
 import { pixelRects } from "./pixel.tsx";
+import { AGENT_MARK_VECTORS, ICON_VECTORS } from "./iconsVector.ts";
+import { useModernLook } from "./useModernLook.ts";
+import { VectorSvg } from "./VectorSvg.tsx";
 
 /** One-color 8x8 pixel glyphs drawn in currentColor (Workbench identity). */
 const GLYPHS = {
@@ -99,8 +102,10 @@ export type IconName = keyof typeof GLYPHS;
 /** The rects of each glyph, built once (an icon is rendered hundreds of times per screen). */
 const glyphRects = new Map<IconName, React.ReactNode[]>();
 
-/** Memoised: a parent re-rendering with the same name and size leaves the icon alone (Q280). */
+/** Memoised: a parent re-rendering with the same name and size leaves the icon alone (Q280). The Modern look draws the vector form (Q431). */
 export const Icon = memo(function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+  const modern = useModernLook();
+  if (modern) return <VectorSvg icon={ICON_VECTORS[name]} size={size} className="ico" />;
   let rects = glyphRects.get(name);
   if (!rects) glyphRects.set(name, (rects = pixelRects(GLYPHS[name], () => "currentColor")));
   return (
@@ -128,6 +133,8 @@ const AGENT_MARKS = {
 export type AgentMarkName = keyof typeof AGENT_MARKS;
 
 export function AgentMark({ name, size = 16 }: { name: AgentMarkName; size?: number }) {
+  const modern = useModernLook();
+  if (modern) return <VectorSvg icon={AGENT_MARK_VECTORS[name]} size={size} className="ico agentmark" mark={name} />;
   return (
     <svg className="ico agentmark" width={size} height={size} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true" data-mark={name}>
       {pixelRects(AGENT_MARKS[name], () => "currentColor")}

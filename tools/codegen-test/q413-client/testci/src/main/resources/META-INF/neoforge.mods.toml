@@ -1,0 +1,12 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "tasittest"
+version = "1.0.0"
+displayName = "Tasit Test"
+description = "Drives the Tasit Modu vehicles in a hidden client (development only)."
+
+[[mixins]]
+config = "tasittest.mixins.json"

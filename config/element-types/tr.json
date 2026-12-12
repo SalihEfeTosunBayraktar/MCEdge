@@ -81,9 +81,49 @@
         "label": "Gösterim yok",
         "help": "Bu başarımı başarımlar ekranında hiç gösterme."
       },
-      "triggerxml": {
+      "trigger": {
         "label": "Tetikleyici",
-        "help": "Başarımı neyin tamamladığını anlatan bloklar (JSON tetikleyici düzenleyicisi)."
+        "help": "Başarımı neyin tamamladığı. \"Özel\" yalnızca komutlar ve prosedürlerle verilir.",
+        "options": {
+          "custom": "Özel (komutlar ve prosedürler)",
+          "tick": "Her tikte (hemen)",
+          "inventory_changed": "Envanter değişti",
+          "consume_item": "Eşya tüketildi",
+          "enchanted_item": "Eşya büyülendi",
+          "player_killed_entity": "Varlık öldürüldü",
+          "summoned_entity": "Varlık çağrıldı",
+          "location": "Biyoma girildi",
+          "changed_dimension": "Boyuta girildi",
+          "placed_block": "Blok yerleştirildi",
+          "slept_in_bed": "Yatakta uyundu",
+          "bred_animals": "Hayvanlar çiftleştirildi",
+          "tame_animal": "Hayvan evcilleştirildi",
+          "brewed_potion": "Demlenmiş iksir alındı"
+        }
+      },
+      "triggerItem": {
+        "label": "Eşya",
+        "help": "Tetikleyicinin aradığı eşya veya #etiket. Boş bırakılırsa herhangi bir eşya."
+      },
+      "triggerCount": {
+        "label": "En az adet",
+        "help": "Envanterde bulunması gereken eşya yığını boyutu."
+      },
+      "triggerEntity": {
+        "label": "Varlık",
+        "help": "Tetikleyicinin aradığı varlık türü veya #etiket. Boş bırakılırsa herhangi bir varlık."
+      },
+      "triggerBiome": {
+        "label": "Biyom",
+        "help": "Oyuncunun içinde olması gereken biyom. Boş bırakılırsa her yer."
+      },
+      "triggerDimension": {
+        "label": "Boyut",
+        "help": "Oyuncunun girdiği boyut. Boş bırakılırsa herhangi bir boyut."
+      },
+      "triggerBlock": {
+        "label": "Blok",
+        "help": "Yerleştirilmesi gereken blok. Boş bırakılırsa herhangi bir blok."
       }
     }
   },
@@ -2170,6 +2210,32 @@
       "energyMaxExtract": {
         "label": "Tik başına en çok çıkış"
       },
+      "energyTransfer": {
+        "label": "Komşularla aktarım",
+        "help": "Blok her tik yanındaki enerji bloklarına (herhangi bir modun kablo, batarya ve makinelerine) enerji verir ya da onlardan alır; iki bloğun giriş ve çıkış sınırları geçerlidir. Bu modun aktarım yapan iki bloğu arasında enerji, daha dolu olandan daha boş olana akar.",
+        "options": {
+          "none": "Yok",
+          "push": "Komşulara ver",
+          "pull": "Komşulardan çek",
+          "both": "Ver ve çek"
+        }
+      },
+      "energyTransferRate": {
+        "label": "Tik başına yüz başına aktarım",
+        "help": "Bir tikte bir yüzden geçen en çok enerji; yukarıdaki giriş ve çıkış sınırları yine geçerlidir."
+      },
+      "energyTransferSides": {
+        "label": "Aktarım yüzleri",
+        "help": "Bloğun enerji aktardığı dünya yönleri. Başka modlar deposuna yine her yüzden ulaşır.",
+        "options": {
+          "down": "Aşağı",
+          "up": "Yukarı",
+          "north": "Kuzey",
+          "south": "Güney",
+          "west": "Batı",
+          "east": "Doğu"
+        }
+      },
       "isFluidTank": {
         "label": "Sıvı deposu",
         "help": "Blok varlığının (envanterin) açık olması gerekir."
@@ -2936,7 +3002,9 @@
     "groups": {
       "Enchantment": "Büyü",
       "Availability": "Kullanılabilirlik",
-      "Effects": "Efektler"
+      "Attack effects": "Saldırı efektleri",
+      "Defense effects": "Savunma efektleri",
+      "Speed effects": "Hız efektleri"
     },
     "fields": {
       "name": {
@@ -2987,8 +3055,58 @@
         "help": "Örste birleştirilince temel seviye bedeli."
       },
       "damageModifier": {
-        "label": "Hasar bonusu",
-        "help": "Seviye başına sabit ek saldırı hasarı."
+        "label": "Sabit koruma",
+        "help": "Eski alan: her hasar türüne karşı seviye başına sabit hasar koruması. Bunun yerine Efektler sayfasındaki Koruma'yı kullanın."
+      },
+      "bonusDamage": {
+        "label": "Ek hasar",
+        "help": "Etkin yuvadaki eşyayla yapılan yakın dövüş vuruşlarına seviye başına eklenen saldırı hasarı."
+      },
+      "bonusDamageTarget": {
+        "label": "Ek hasar yalnızca şuna",
+        "help": "Ek hasarın geçerli olduğu varlık türü veya #etiket, örn. #minecraft:undead. Boş bırakılırsa her hedef."
+      },
+      "knockbackBonus": {
+        "label": "Geri tepme",
+        "help": "Yakın dövüş vuruşlarında seviye başına ek geri tepme (vanilla Geri Tepme seviye başına 1 ekler)."
+      },
+      "igniteSeconds": {
+        "label": "Ateşe verme",
+        "help": "Yakın dövüşte vurulan hedefin seviye başına kaç saniye yanacağı (vanilla Ateş Yönü 4)."
+      },
+      "protection": {
+        "label": "Koruma",
+        "help": "Seviye başına hasar koruma puanı (vanilla Koruma 1). 1.16.5'te tam sayıya yuvarlanır."
+      },
+      "protectionAgainst": {
+        "label": "Şundan korur",
+        "help": "Korumanın geçerli olduğu hasar türü.",
+        "options": {
+          "any": "Her hasar",
+          "is_fire": "Ateş",
+          "is_explosion": "Patlamalar",
+          "is_projectile": "Mermiler",
+          "is_fall": "Düşme",
+          "is_drowning": "Boğulma",
+          "is_lightning": "Yıldırım",
+          "is_player_attack": "Oyuncular"
+        }
+      },
+      "reflectChance": {
+        "label": "Yansıtma şansı",
+        "help": "Giyen kişi vurulduğunda saldırgana seviye başına yüzde kaç ihtimalle hasar yansıtılacağı (vanilla Dikenler 15)."
+      },
+      "reflectDamage": {
+        "label": "Yansıtma hasarı",
+        "help": "Saldırgana verilen en yüksek hasar; en az 1 (vanilla Dikenler 5)."
+      },
+      "speedBonus": {
+        "label": "Hareket hızı",
+        "help": "Etkin yuvadaki eşya varken seviye başına eklenen temel hareket hızı yüzdesi; negatif değer yavaşlatır."
+      },
+      "miningSpeedBonus": {
+        "label": "Kazma hızı",
+        "help": "Etkin yuvadaki eşya varken seviye başına eklenen kazma hızı (vanilla Verimlilik seviyenin karesi artı bir ekler)."
       },
       "isTreasureEnchantment": {
         "label": "Yalnızca hazine",
@@ -3005,10 +3123,6 @@
       "canVillagerTrade": {
         "label": "Köylüler satar",
         "help": "Kütüphaneci takaslarında çıkabilir."
-      },
-      "effectsxml": {
-        "label": "Büyü efektleri",
-        "help": "Büyünün ne yaptığını anlatan bloklar (veriye dayalı büyü efektleri)."
       }
     }
   },
@@ -4136,6 +4250,10 @@
         "label": "Yarı saydam model (prosedür)",
         "help": "Ayarlanırsa değeri onay kutusu yerine bu prosedür belirler."
       },
+      "translucentRender": {
+        "label": "Saydam çizim (cam)",
+        "help": "Modeli saydam bir çizim türüyle çizer: dokunun yarı saydam pikselleri (cam) ya tamamen şeffaf ya da tamamen opak görünmek yerine arkasındakiyle karışır. Üst üste binen camlarda çizim sırası biraz kusurlu olabilir."
+      },
       "isShakingCondition": {
         "label": "Titreme (zombi köylü dönüşümü gibi)"
       },
@@ -4301,8 +4419,8 @@
         "label": "Davranış türü",
         "help": "Mob düşman tarzı, Creature pasif tarzı, Raider baskınlara katılır.",
         "options": {
-          "Mob": "Yaratık",
-          "Creature": "Yaratık",
+          "Mob": "Düşman tarzı yaratık",
+          "Creature": "Pasif yaratık",
           "Raider": "Baskıncı"
         }
       },
@@ -4335,7 +4453,8 @@
         "label": "Takip menzili"
       },
       "trackingRange": {
-        "label": "İstemci izleme menzili"
+        "label": "İstemci izleme menzili",
+        "help": "Oyuncuların bu varlığı ne kadar uzaktan gördüğü (blok, tam chunk'a yuvarlanır). Uçan bir araç (Hareket: Uçak) varsayılan 64 ile 160 bloktan görünür, böylece gökyüzünde gözden kaybolmaz; başka bir değer girerek seçin."
       },
       "attackStrength": {
         "label": "Saldırı hasarı"
@@ -4371,13 +4490,95 @@
       "seats.z": {
         "label": "Z"
       },
+      "seats.exit": {
+        "label": "İniş yeri",
+        "help": "Bu koltuktaki yolcunun indikten sonra durduğu yer: koltuğun kendi tarafında yanında (otomatik), sol ya da sağ tarafta, önde ya da arkada. Orası kapalıysa karşı taraf.",
+        "options": {
+          "auto": "Koltuğun tarafı",
+          "left": "Sol",
+          "right": "Sağ",
+          "front": "Ön",
+          "back": "Arka"
+        }
+      },
       "vehicle": {
         "label": "Araçtır",
-        "help": "Doğma kategorisi yerine \"Diğer\" kullanılır (Huzurlu modda kalır), kendi yapay zekâsı olmaz, kendiliğinden kaybolmaz."
+        "help": "Doğma kategorisi yerine \"Diğer\" kullanılır (Huzurlu modda kalır), kendi yapay zekâsı olmaz, kendiliğinden kaybolmaz, yolcuları ona zarar veremez."
       },
-      "flight": {
-        "label": "Uçak gibi uçar",
-        "help": "Sürücünün ileri ve geri tuşları gaz, baktığı yön dümendir. Tutunma hızının altında uçak alçalır, yerdeyse tekerlek üstünde gider."
+      "modelLength": {
+        "label": "Gövde uzunluğu (blok)",
+        "help": "Aracın önden arkaya uzunluğu. Genişlikten uzunsa vuruş kutusunun genişliğinde ve yüksekliğinde katı, tıklanabilir gövde kutuları onu öne ve arkaya uzatır. 0: yalnız vuruş kutusu. Aşağıdaki gövde kutusu listesi bunun yerine geçer."
+      },
+      "hullBoxes": {
+        "label": "Gövde kutuları",
+        "help": "Vuruş kutusunun çevresinde, araçla birlikte dönen katı ve tıklanabilir kutular: oyuncular üstlerinde durabilir, binmek için onlara tıklayabilir; biri duvara girecekse araç durur. Ayak noktasından blok olarak: X sağa, Y yukarı (kutunun altı), Z ileri (kutunun ortası); genişlik (kare) ve yükseklik. Boşsa gövde uzunluğundan yapılır."
+      },
+      "hullBoxes.x": {
+        "label": "X"
+      },
+      "hullBoxes.y": {
+        "label": "Alt (Y)"
+      },
+      "hullBoxes.z": {
+        "label": "Z"
+      },
+      "hullBoxes.width": {
+        "label": "Genişlik"
+      },
+      "hullBoxes.height": {
+        "label": "Yükseklik"
+      },
+      "showVehicleHealth": {
+        "label": "Aracın canını göster",
+        "help": "Yolcular, atta olduğu gibi açlık çubukları yerine aracın kalplerini görür."
+      },
+      "breaksIntoItem": {
+        "label": "Doğma yumurtasına dönüşerek kırılır",
+        "help": "Canı bitince doğma yumurtasını (ve envanterini) düşürüp bir anda kaybolur, kayık ya da maden arabası gibi: ölüm animasyonu ve ganimet olmaz. Yaratıcı moddaki bir oyuncu kırarsa bir şey düşmez."
+      },
+      "hideRidersInFirstPerson": {
+        "label": "Birinci şahısta diğer yolcuları gizle",
+        "help": "Kendi gözünden bakan bir yolcu bu aracın diğer yolcularını görmez (sürücünün yanındaki yardımcı pilot ekranın yarısını kaplardı). Üçüncü şahısta ve diğer oyuncular herkesi görür."
+      },
+      "vehicleMovement": {
+        "label": "Hareket",
+        "help": "Karada: zeminde gider. Tekne: su yüzeyinde yüzer ve yalnız suda ilerler. Uçak: ileri tuşu gazdır, tutunma hızının üstünde kanatlar taşır; altında uçak alçalır ya da yerde tekerlek üstünde gider.",
+        "options": {
+          "land": "Karada",
+          "boat": "Tekne",
+          "plane": "Uçak"
+        }
+      },
+      "steering": {
+        "label": "Direksiyon",
+        "help": "Bakış: araç sürücünün baktığı yöne döner. Tuşlar: sol ve sağ tuşları döndürür, sürücü etrafa bakabilir. Araç hiçbir zaman yana kaymaz.",
+        "options": {
+          "look": "Sürücünün bakışı",
+          "keys": "Sol ve sağ tuşları"
+        }
+      },
+      "turnRate": {
+        "label": "Dönüş hızı (tik başına derece)",
+        "help": "En hızlı dönüş, tam hızda; daha yavaş giden araç daha az döner, böylece dönüş çemberi aynı kalır ve duran araç dönmez. Havadaki uçak hep bu hızla döner."
+      },
+      "acceleration": {
+        "label": "Hızlanma (en yüksek hıza saniye)",
+        "help": "İleri tuşunun duran aracı en yüksek hıza çıkarma süresi. 0: hemen."
+      },
+      "braking": {
+        "label": "Fren (durmaya saniye)",
+        "help": "Geri tuşunun en yüksek hızdaki aracı durdurma süresi. Tuşa basılmazsa araç dört kat daha yavaş durur."
+      },
+      "reverseSpeed": {
+        "label": "Geri vites hızı (en yüksek hızın yüzdesi)",
+        "help": "Durduktan sonra geri tuşu basılı kalırsa araç bu hızla geri gider. 0: geri vites yok."
+      },
+      "waterSpeed": {
+        "label": "Sudaki en yüksek hız (saniyede blok)"
+      },
+      "maxWaterDepth": {
+        "label": "Girebildiği en derin su (blok)",
+        "help": "Daha derin suda motor su alır: itiş olmaz, yakıt harcanmaz ve sürücüye söylenir. Araç durur ya da batar."
       },
       "flightSpeed": {
         "label": "En yüksek uçuş hızı (saniyede blok)"
@@ -4385,15 +4586,78 @@
       "stallSpeed": {
         "label": "Tutunma hızı (saniyede blok)"
       },
+      "bankAngle": {
+        "label": "Dönüşte yatma (derece)",
+        "help": "Model dönüşün içine, en hızlı dönüşte bu açıya kadar yatar (uçak yatış yapar, motosiklet eğilir). 0: yatmaz. Uçak yalnız havada yatar."
+      },
+      "cameraDistance": {
+        "label": "Yolcular için kamera uzaklığı (blok)",
+        "help": "Yolcuların üçüncü şahıs kamerasının ne kadar geride durduğu. Oyununki 4 bloktur; bu, kamerayı uzun bir tırın, otobüsün ya da uçağın içine koyar: bunlara 10-14 uyar. 0: oyunun uzaklığı. Arkadaki bir duvar kamerayı yine yaklaştırır."
+      },
+      "engineSound": {
+        "label": "Motor sesi",
+        "help": "Aracın sürücüsü varken döngüde çalar: araç hızlandıkça incelir ve yükselir, sürücü inince bir saniye içinde söner. Temiz döngü yapan bir ses kullanın. Boş: motor sesi yok."
+      },
       "fuel": {
         "label": "Yakıt",
-        "help": "Aracı çalıştıran eşyalar; envanterinden (bağlı GUI) alınır, envanteri yoksa eşyayla sağ tıklanarak yüklenir. Boşsa yakıt gerekmez."
+        "help": "Aracı çalıştıran eşyalar: eşyayla sağ tıklanarak deposuna yüklenir (bağlı GUI varken de; eğilerek tıklamak GUI'yi açar), depo bitince envanterinden alınır. Boşsa yakıt gerekmez."
       },
       "fuel.item": {
         "label": "Eşya veya blok"
       },
       "fuel.seconds": {
         "label": "Eşya başına saniye"
+      },
+      "fuelTank": {
+        "label": "Depo boyutu (sürüş saniyesi)",
+        "help": "Deponun aldığı yakıt. İçinde yakıt olan depo onu taşıracak eşyayı almaz: oyuncuya deponun dolu olduğu söylenir. Boş depo her zaman bir eşya alır. Prosedür blokları yakıtı bu deponun yüzdesi olarak okur (kaplama göstergesi)."
+      },
+      "canTow": {
+        "label": "Römork çekebilir",
+        "help": "Çekilebilen bir aracı çeki demirinden çeker: oyuncu römorka çeki eşyasıyla tıklar (bu aracın çeki demiri menzildeyken) ya da bir prosedür bağlar. Araç başına bir römork; çekebilen bir römork bir sonrakini çeker (tır katarı)."
+      },
+      "towHitchX": {
+        "label": "Çeki demiri X",
+        "help": "Römorkların takıldığı nokta, ayaklardan blok olarak, araçla birlikte döner: X sağa doğru."
+      },
+      "towHitchY": {
+        "label": "Çeki demiri yüksekliği (Y)",
+        "help": "Çeki demirinin ayakların üstündeki yüksekliği."
+      },
+      "towHitchZ": {
+        "label": "Çeki demiri Z",
+        "help": "Ayakların önüne doğru (arkası eksi). 0: gövdenin bitiminin hemen arkası."
+      },
+      "towableEntities": {
+        "label": "Yalnız bunları çeker",
+        "help": "Bu aracın çektiği varlık türleri (ya da #etiketler). Boş: çekilebilen her araç."
+      },
+      "towableEntities.entity": {
+        "label": "Varlık"
+      },
+      "canBeTowed": {
+        "label": "Çekilebilir (römork)",
+        "help": "Çeken aracın çeki demirini izler, römork gibi ayakları çevresinde dönerek virajlara girer. Çekilirken kendini sürmez (binicileri onu yönlendirmez). Bağlantı menzilinden daha geride kalınca (duvara takılma, ışınlanma) ve çekici yok olunca çözülür; bağlantı dünyayla kaydedilir."
+      },
+      "trailerHitchX": {
+        "label": "Römork bağlantısı X",
+        "help": "Çekicinin çeki demirine takılan nokta, ayaklardan blok olarak, araçla birlikte döner: X sağa doğru."
+      },
+      "trailerHitchY": {
+        "label": "Römork bağlantısı yüksekliği (Y)",
+        "help": "Römork bağlantısının ayakların üstündeki yüksekliği."
+      },
+      "trailerHitchZ": {
+        "label": "Römork bağlantısı Z",
+        "help": "Ayakların önüne doğru. 0: gövdenin bitiminin hemen önü."
+      },
+      "hitchItem": {
+        "label": "Çeki eşyası",
+        "help": "Bu araca onunla tıklamak, boş çeki demiri menzilde olan en yakın araca bağlar; ikinci tıklama çözer. Eşya harcanmaz. Boş: yalnız prosedürler bağlar."
+      },
+      "hitchReach": {
+        "label": "Bağlantı menzili (blok)",
+        "help": "Bir tıklamanın bağlaması için iki bağlantı noktasının en çok ne kadar uzak olabileceği, ve römorkun çözülmeden önce ne kadar geride kalabileceği."
       },
       "waterMob": {
         "label": "Su varlığı"
@@ -5118,7 +5382,7 @@
       },
       "rotationProvider": {
         "label": "Dönüş",
-        "help": "Boşsa kameraya bakar."
+        "help": "Vektör döndürür: x, y ve z çevresinde derece cinsinden dönüş. Boşsa kameraya bakar."
       },
       "gravity": {
         "label": "Yerçekimi"
@@ -6014,7 +6278,8 @@
     "groups": {
       "Appearance": "Görünüm",
       "Behavior": "Davranış",
-      "Events": "Olaylar"
+      "Events": "Olaylar",
+      "Bounce and fuse": "Sekme ve fitil"
     },
     "fields": {
       "projectileItem": {
@@ -6023,6 +6288,15 @@
       },
       "entityModel": {
         "label": "Model"
+      },
+      "modelRotation": {
+        "label": "Model dönüşü",
+        "help": "Özel modelin uçarken nasıl döneceği: ok gibi uçuş yönüne bakar, takla atarak döner ya da hiç dönmez.",
+        "options": {
+          "flight": "Uçuş yönüne bak",
+          "tumble": "Takla at",
+          "none": "Sabit"
+        }
       },
       "customModelTexture": {
         "label": "Model dokusu",
@@ -6059,7 +6333,8 @@
         "label": "Çarptıktan sonra kalır"
       },
       "onHitsBlock": {
-        "label": "Bir bloğa çarptığında"
+        "label": "Bir bloğa çarptığında",
+        "help": "Bir bloğa çarptığında ve her sekmede çalışır. direction çarptığı yüzdür; Bloklardan seker açıkken uçmaya devam eder ve bu prosedürün verdiği hız sekmenin yerine geçer."
       },
       "onHitsPlayer": {
         "label": "Bir oyuncuya çarptığında"
@@ -6069,6 +6344,30 @@
       },
       "onFlyingTick": {
         "label": "Uçarken her tik"
+      },
+      "bounce": {
+        "label": "Bloklardan seker",
+        "help": "Çarptığı bloklara saplanmak yerine el bombası gibi seker. Bir bloğa çarptığında her sekmede çalışır."
+      },
+      "bounciness": {
+        "label": "Sekme gücü",
+        "help": "Sekmeden sonra yüzeye dik hızın ne kadarı kalır: 1 aynı hızla geri seker, 0 geri sekmez."
+      },
+      "bounceFriction": {
+        "label": "Sürtünme",
+        "help": "Sekmeden sonra yüzey boyunca hızın ne kadarı kalır: 1 kaymaya devam eder, 0 kaymayı durdurur."
+      },
+      "maxBounces": {
+        "label": "En çok sekme",
+        "help": "Bu kadar sekmeden sonra bir sonraki çarptığı yere saplanır; 0 sınırsız. Sekemeyecek kadar yavaşlayınca da saplanır."
+      },
+      "fuseTicks": {
+        "label": "Fitil (tik)",
+        "help": "Atıldıktan fitil bitene kadar geçen tik (20 tik bir saniye): Fitil bittiğinde çalışır, sonra mermi kaybolur (çarptıktan sonra kalır açık değilse). 0 fitil yok. Fitil varken yere düşünce kaybolmaz."
+      },
+      "onFuseEnd": {
+        "label": "Fitil bittiğinde",
+        "help": "Fitil (Sekme ve fitil) bitince merminin olduğu yerde bir kez çalışır: örneğin burada patlat. entity atandır."
       }
     }
   },

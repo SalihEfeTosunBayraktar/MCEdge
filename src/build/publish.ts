@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { Engine } from "../engines/registry.ts";
 import type { ModInfo } from "../ir/types.ts";
@@ -6,8 +6,7 @@ import { plainSecret } from "../secrets.ts";
 import { userDataDir } from "../userData.ts";
 import { git } from "../vcs/git.ts";
 import { engineSetup, logPath, runGradle } from "./gradle.ts";
-import { freePort } from "./rcon.ts";
-import { serverTasks } from "./runs.ts";
+import { serverTasks, useFreeServerPort } from "./runs.ts";
 
 /**
  * Publishing a mod (Q238): the jars of one version go to Modrinth and CurseForge, each with its game version and loader,
@@ -85,25 +84,13 @@ const SMOKE_TIMEOUT = () => Number(process.env.MCEDGE_SMOKE_TIMEOUT_MS ?? 600_00
 
 export interface SmokeResult { ok: boolean; reason?: string; logFile: string }
 
-/**
- * The smoke server listens on a free loopback port (Q344): with the port of run/server.properties (25565 by default) any
- * other server on the machine, e.g. a test server the user or another tool runs, makes it fail to bind ("Encountered an
- * unexpected exception"). Returns a function that puts the user's file back (or removes it when there was none).
- */
-export async function useSmokePort(projectDir: string): Promise<() => void> {
-  const file = join(projectDir, "run", "server.properties");
-  const original = existsSync(file) ? readFileSync(file, "utf8") : undefined;
-  const lines = (original ?? "").split(/\r?\n/).filter((l) => l && !/^(server-port|server-ip)=/.test(l));
-  writeFileSync(file, [...lines, `server-port=${await freePort()}`, "server-ip=127.0.0.1"].join("\n") + "\n");
-  return () => (original === undefined ? rmSync(file, { force: true }) : writeFileSync(file, original));
-}
-
 /** Starts the engine's dedicated server with the built mod, waits for "Done (" and stops it. */
 export async function smokeTestServer(engine: Engine, projectDir: string, onLine: (line: string) => void = () => {}): Promise<SmokeResult> {
   const setup = engineSetup(engine, projectDir);
   const logFile = logPath(setup, "mcedge-publish-server.log");
   const tasks = serverTasks(setup);
-  const restore = await useSmokePort(projectDir);
+  // A free loopback port (Q344): any other server on the port of run/server.properties would make it fail to bind.
+  const restore = await useFreeServerPort(projectDir);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result: Omit<SmokeResult, "logFile">) => {

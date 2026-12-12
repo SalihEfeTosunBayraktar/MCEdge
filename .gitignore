@@ -7,6 +7,7 @@ design/reference/
 tools/codegen-test/project/out/
 tools/codegen-test/project/elements/
 tools/codegen-test/project/mcedge.json
+tools/codegen-test/project/variables.json
 tools/codegen-test/project/schemas/
 tools/codegen-test/logs/
 tools/ui-test/last-failure.png
@@ -14,3 +15,5 @@ tools/codegen-test/project/sounds/
 tools/codegen-test/project/structures/
 tools/import-mcreator/java-ast/work/
 .ui-out/
+.claude/settings.local.json
+docs/queue/

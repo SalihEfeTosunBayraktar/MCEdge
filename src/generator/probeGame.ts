@@ -89,7 +89,8 @@ const MODERN = (identifier: string): Names => ({
  * The thin adapter of the test probe (Q218): the vanilla and loader calls a scenario step needs, behind static methods
  * with plain types so the neutral core (probeCore.ts) compiles the same on every engine. Fake players differ by engine:
  * Forge 1.16.5 a FakePlayer (or a real server player to tick), NeoForge a real server player on an unconnected
- * connection (menus open, as in the codegen tests), Fabric the Fabric API fake player (its messages are not captured).
+ * connection (menus open, as in the codegen tests), Fabric the Fabric API fake player. Every fake player records the
+ * chat and action-bar messages it receives (Q423).
  */
 export function probeGame(env: GenEnv): string {
   const pkg = env.project.mod.package;
@@ -97,7 +98,9 @@ export function probeGame(env: GenEnv): string {
   const legacy = env.mc === "1.16.5";
   const N = legacy ? LEGACY : MODERN(env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation");
   // 26.x passes the hit position of the click too.
-  const interact = env.mc === "26.3" ? `player.interactOn((${N.Entity}) target, hand(hand), new ${N.Vec}(((${N.Entity}) target).getX(), ((${N.Entity}) target).getY(), ((${N.Entity}) target).getZ()))` : `player.interactOn((${N.Entity}) target, hand(hand))`;
+  // A click point ("at", a world point) reaches the entity relative to it, as a client sends it: 26.3 passes it with the
+  // interaction, older versions send an interact-at before the interact.
+  const interact = env.mc === "26.3" ? `player.interactOn((${N.Entity}) target, hand(hand), at != null ? new ${N.Vec}(at[0], at[1], at[2]).subtract(((${N.Entity}) target).position()) : new ${N.Vec}(((${N.Entity}) target).getX(), ((${N.Entity}) target).getY(), ((${N.Entity}) target).getZ()))` : `player.interactOn((${N.Entity}) target, hand(hand))`;
   const playerList = legacy ? "net.minecraft.server.management.PlayerList" : "net.minecraft.server.players.PlayerList";
   return String.raw`package ${pkg}.probe;
 
@@ -147,10 +150,10 @@ final class ${mod}ProbeGame {
 
     /** A player the server does not know as a client: it can click, hold items, open menus and receive messages. */
     @SuppressWarnings("unchecked")
-    static Object fakePlayer(net.minecraft.server.MinecraftServer server, Object levelObject, String name, double x, double y, double z, boolean ticking, java.util.List<String> messages) throws Exception {
+    static Object fakePlayer(net.minecraft.server.MinecraftServer server, Object levelObject, String name, double x, double y, double z, boolean ticking, boolean rider, java.util.List<String> messages) throws Exception {
         ${N.Level} level = (${N.Level}) levelObject;
         com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)), name);
-${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fabricPlayer()}
+${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fabricPlayer(N, env.mc === "26.3" ? "FakePlayerPacketListener" : "FakePlayerNetworkHandler")}
         player.setPos(x, y, z);
         java.lang.reflect.Field byUuid = ${playerList}.class.getDeclaredField("playersByUUID");
         byUuid.setAccessible(true);
@@ -315,10 +318,15 @@ ${legacy ? `        player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F :
         if (pitch != null) player.setXRot(pitch.floatValue());`}
     }
 
-    static String useEntity(Object object, Object target, String hand, boolean sneak) {
+    static String useEntity(Object object, Object target, String hand, boolean sneak, double[] at) {
         ${N.Player} player = (${N.Player}) object;
         player.setShiftKeyDown(sneak);
-        try {
+        try {${env.mc === "26.3" ? "" : `
+            if (at != null) {
+                ${N.Entity} entity = (${N.Entity}) target;
+                ${legacy ? "net.minecraft.util.ActionResultType" : "net.minecraft.world.InteractionResult"} first = entity.interactAt(player, new ${N.Vec}(at[0], at[1], at[2]).subtract(entity.position()), hand(hand));
+                if (first.consumesAction()) return ${N.result("first")};
+            }`}
             return ${N.result(interact)};
         } finally {
             player.setShiftKeyDown(false);
@@ -381,7 +389,18 @@ ${legacy ? `        player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F :
 }
 
 function legacyPlayer(N: Names): string {
+  // Action bar (displayClientMessage) and chat (sendMessage; Forge's FakePlayer drops both).
   const override = `public void displayClientMessage(${N.Component} component, boolean overlay) {
+                messages.add(${N.describeMessage("component")});
+            }
+
+            @Override
+            public void sendMessage(${N.Component} component, java.util.UUID sender) {
+                messages.add(${N.describeMessage("component")});
+            }
+
+            @Override
+            public void sendMessage(${N.Component} component, net.minecraft.util.text.ChatType type, java.util.UUID sender) {
                 messages.add(${N.describeMessage("component")});
             }`;
   return `        ${N.Player} player = ticking
@@ -396,12 +415,15 @@ function legacyPlayer(N: Names): string {
         new net.minecraft.network.play.ServerPlayNetHandler(server, new net.minecraft.network.NetworkManager(net.minecraft.network.PacketDirection.CLIENTBOUND), player);`;
 }
 
-function neoforgePlayer(N: Names): string {
-  // No @Override: the message method differs between generations; the one that exists is the one that captures.
-  return `        ${N.Player} player = new ${N.Player}(server, level, profile, net.minecraft.server.level.ClientInformation.createDefault()) {
-            public void displayClientMessage(${N.Component} component, boolean overlay) {
+/** Modern server players send chat and action-bar messages through sendSystemMessage(component, overlay) (Q423). */
+const captureMessages = (N: Names) => `@Override
+            public void sendSystemMessage(${N.Component} component, boolean overlay) {
                 messages.add(${N.describeMessage("component")});
-            }
+            }`;
+
+function neoforgePlayer(N: Names): string {
+  return `        ${N.Player} player = new ${N.Player}(server, level, profile, net.minecraft.server.level.ClientInformation.createDefault()) {
+            ${captureMessages(N)}
         };
         net.minecraft.network.Connection connection = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
         // An embedded channel takes the packets (no encoders: they stay in its outbound queue).
@@ -413,6 +435,20 @@ function neoforgePlayer(N: Names): string {
         new net.minecraft.server.network.ServerGamePacketListenerImpl(server, connection, player, net.minecraft.server.network.CommonListenerCookie.createInitial(profile, false));`;
 }
 
-function fabricPlayer(): string {
-  return "        net.minecraft.server.level.ServerPlayer player = net.fabricmc.fabric.api.entity.FakePlayer.get(level, profile);";
+/**
+ * Fabric: the Fabric API fake player, which refuses to ride anything; a `rider` (Q409) is a plain server player on the
+ * Fabric API's fake connection instead (renamed FakePlayerPacketListener in 26.3), so it can drive a vehicle.
+ */
+function fabricPlayer(N: Names, connection: string): string {
+  return `        net.minecraft.server.level.ServerPlayer player;
+        if (rider) {
+            player = new net.minecraft.server.level.ServerPlayer(level.getServer(), level, profile, net.minecraft.server.level.ClientInformation.createDefault()) {
+            ${captureMessages(N)}
+        };
+            player.connection = new net.fabricmc.fabric.impl.event.interaction.${connection}(player);
+        } else {
+            player = new net.fabricmc.fabric.api.entity.FakePlayer(level, profile) {
+            ${captureMessages(N)}
+        };
+        }`;
 }

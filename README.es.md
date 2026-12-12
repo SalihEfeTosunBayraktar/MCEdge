@@ -70,7 +70,7 @@ programación con IA pueden leerlo y editarlo en vivo mediante un servidor MCP i
 
 **Agentes de IA (MCP)**
 
-- Un servidor Model Context Protocol con 172 herramientas cubre lo que hace la aplicación: elementos,
+- Un servidor Model Context Protocol con 181 herramientas cubre lo que hace la aplicación: elementos,
   procedimientos, texturas, diseños de interfaz, localización, etiquetas, compilaciones, ejecución de cliente y
   servidor, registros, capturas de la ventana del juego y Git.
 - Edición conjunta en vivo: tú y el agente podéis trabajar en el mismo proyecto a la vez; los editores abiertos

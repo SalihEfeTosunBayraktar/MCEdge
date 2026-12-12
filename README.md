@@ -65,7 +65,7 @@ through a built-in MCP server.
 
 **AI agents (MCP)**
 
-- A Model Context Protocol server with 173 tools covers what the app does: elements, procedures, textures, GUI
+- A Model Context Protocol server with 183 tools covers what the app does: elements, procedures, textures, GUI
   layouts, localization, tags, builds, client and server runs, logs, screenshots of the game window, Git.
 - Live co-editing: you and the agent can work on the same project at the same time; open editors merge the
   agent's changes field by field.

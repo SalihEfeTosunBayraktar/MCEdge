@@ -149,7 +149,7 @@ export function NewElementPopup({ snapshot, coverage, engineName, onCreated, onC
                 return (
                   <button key={entry.typeId} className="ptype" data-type={entry.typeId} disabled={!type} onClick={() => choose(entry)} hidden={!q && entry.group !== open}
                     title={!type ? t("new.soon") : noCode ? t("editor.typeNotGenerated", { engine: engineName, type: type.name }) : type.description}>
-                    <span className="pslot"><Sprite name={entry.sprite} size={16} /></span>
+                    <span className="pslot"><Sprite name={entry.sprite} size={16} ui /></span>
                     <span className="pname">{entryLabel(entry)}</span>
                     {!type && <span className="psoon">{t("new.soonShort")}</span>}
                     {noCode && <span className="psoon nocode">{t("new.noCode")}</span>}

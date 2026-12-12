@@ -67,7 +67,7 @@ okuyup düzenleyebilir.
 
 **Yapay zeka ajanları (MCP)**
 
-- 172 araçlı bir Model Context Protocol sunucusu uygulamanın yaptığı işleri kapsar: öğeler, prosedürler, dokular,
+- 181 araçlı bir Model Context Protocol sunucusu uygulamanın yaptığı işleri kapsar: öğeler, prosedürler, dokular,
   arayüz yerleşimleri, yerelleştirme, etiketler, derleme, istemci ve sunucu çalıştırma, loglar, oyun penceresinin
   ekran görüntüsü, Git.
 - Canlı ortak düzenleme: sen ve ajan aynı projede aynı anda çalışabilirsiniz; açık editörler ajanın değişikliklerini

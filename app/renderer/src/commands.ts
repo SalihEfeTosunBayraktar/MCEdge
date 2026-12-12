@@ -1,4 +1,4 @@
-import type { PanelId } from "./components/BottomPanel.tsx";
+import type { AgentsPanelId, PanelId } from "./components/BottomPanel.tsx";
 import type { ResourceKind } from "../../shared/api.ts";
 import type { Section } from "./components/Rail.tsx";
 
@@ -38,7 +38,7 @@ export interface Commands {
   /** Window > Simple mode (Q244). */
   toggleSimpleMode: () => void;
   go: (section: Section) => void;
-  showPanel: (panel: PanelId) => void;
+  showPanel: (panel: PanelId | AgentsPanelId) => void;
   /** Asks for name, folder and size of a new texture, then opens it in the texture editor. */
   createTexture: () => void;
   /** Tools > Create pack: a set of elements with textures and recipes from one name and colour (KUYRUK 134). */
@@ -60,11 +60,13 @@ export interface Commands {
   /** Client with a JDWP agent on port 5005. */
   debugClient: () => void;
   runServer: () => void;
+  /** Server with a JDWP agent on port 5006 (Q384). */
+  debugServer: () => void;
   stopServer: () => void;
   gradleConsole: () => void;
   /** Regenerates the engine's project and lets Gradle configure it again. */
   reloadGradle: () => void;
-  importResources: (kind: ResourceKind) => void;
+  importResources: (kind: ResourceKind, entity?: boolean) => void;
   /** Zips the project to a file. */
   exportWorkspace: () => void;
   /** Opens the Preferences dialog (app-wide, also without a project). */

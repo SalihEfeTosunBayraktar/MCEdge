@@ -49,7 +49,7 @@ function asBlock(plant: Element, env: GenEnv): Element {
     // random ticks on without an update procedure.
     tickRandomly: str(plant.onTickUpdate) !== "" || plant.forceTicking === true,
     // A plant block entity holds data for the plant; it is the block inventory's block entity without slots.
-    ...(plant.hasTileEntity === true ? { hasInventory: true, inventorySize: 0, guiBoundTo: "", openGUIOnRightClick: false, inventoryInSlotIDs: [], inventoryOutSlotIDs: [] } : {}),
+    ...(plant.hasTileEntity === true ? { hasInventory: true, inventorySize: 0, guiBoundTo: "", openGUIOnRightClick: false, inventoryInSlotIDs: [], inventoryOutSlotIDs: [], noItemContainer: true } : {}),
     tickRate: 0,
   } as Element;
 }

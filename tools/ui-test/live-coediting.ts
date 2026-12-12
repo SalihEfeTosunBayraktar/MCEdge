@@ -66,7 +66,7 @@ await run(async (app) => {
     await app.click(".sitem.agent");
     await app.waitFor(`document.querySelectorAll(".timeline .tlcalls li").length >= 4`);
     const lines = await app.eval<string>(`document.querySelector(".timeline .tlsteps").textContent`);
-    assert(lines.includes("create_element") && lines.includes("item/sapphire"), "activity lists the agent's changes");
+    assert(lines.includes("create_element") && lines.includes("Sapphire"), "activity lists the agent's changes");
     await app.shot(`${OUT}/activity-light.png`);
     await app.setTheme("dark");
     await app.shot(`${OUT}/activity-dark.png`);

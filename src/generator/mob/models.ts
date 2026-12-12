@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { idExpr, jstr, pascal } from "../java.ts";
 import { javaModelNames } from "../javaModels.ts";
+import { procedureBuild } from "../procedures.ts";
+import { FACE_NAMES, faceCorners } from "../../resources/bbFaces.ts";
 import { modClassName } from "../registries.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
 
@@ -23,7 +25,13 @@ import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
 
 type V3 = [number, number, number];
 
-export interface Box { uv: [number, number]; mirror: boolean; at: V3; size: V3; inflate: number }
+/**
+ * `faces` (a cube with per-face UV, Q408): north, east, south, west, up, down (Blockbench's names, as the box is seen in
+ * Blockbench), each the texture pixels of the face's top-left, top-right, bottom-right and bottom-left corner as seen
+ * from outside (u, v for each: 8 numbers, a turned face already turned), or null when the face has no texture and keeps
+ * the box UV layout of `uv`.
+ */
+export interface Box { uv: [number, number]; mirror: boolean; at: V3; size: V3; inflate: number; faces?: (number[] | null)[] }
 export interface Part { name: string; pivot: V3; rot: V3; boxes: Box[]; children: Part[] }
 /** kind 0 rotation (radians), 1 position offset, 2 scale offset; interp 0 linear, 1 Catmull-Rom, 2 step. */
 export interface Channel { bone: string; kind: 0 | 1 | 2; keys: { time: number; value: V3; interp: 0 | 1 | 2 }[] }
@@ -210,16 +218,18 @@ function readJavaAnimations(text: string, warnings: string[], file: string): Ani
 
 function readBbmodel(json: Record<string, unknown>, name: string, warnings: string[]): Omit<EntityModel, "className"> {
   const res = (json.resolution ?? {}) as Record<string, unknown>;
-  interface Cube { from: V3; to: V3; origin: V3; rotation: V3; uv: [number, number]; inflate: number; mirror: boolean }
+  interface Cube { from: V3; to: V3; origin: V3; rotation: V3; uv: [number, number]; inflate: number; mirror: boolean; faces?: (number[] | null)[] }
   const cubes = new Map<string, Cube>();
   for (const el of (json.elements ?? []) as Record<string, unknown>[]) {
     if (el.type && el.type !== "cube") continue;
-    if (el.box_uv === false) warnings.push(`${name}: cube "${String(el.name)}" uses per-face UV; entity models take box UV, its uv_offset is used`);
     const uv = Array.isArray(el.uv_offset) ? el.uv_offset : [0, 0];
-    cubes.set(String(el.uuid), { from: v3(el.from), to: v3(el.to), origin: v3(el.origin), rotation: v3(el.rotation), uv: [num(uv[0]), num(uv[1])], inflate: num(el.inflate), mirror: el.mirror_uv === true });
+    // A cube with per-face UV keeps each face's rectangle; its box UV offset only places the faces without one.
+    const faces = el.box_uv === false ? FACE_NAMES.map((side) => faceCorners(((el.faces ?? {}) as Record<string, Record<string, unknown> | undefined>)[side])) : undefined;
+    if (faces && faces.every((f) => !f)) warnings.push(`${name}: cube "${String(el.name)}" uses per-face UV but none of its faces has a texture; it is drawn with its box UV`);
+    cubes.set(String(el.uuid), { from: v3(el.from), to: v3(el.to), origin: v3(el.origin), rotation: v3(el.rotation), uv: [num(uv[0]), num(uv[1])], inflate: num(el.inflate), mirror: el.mirror_uv === true, faces: faces?.some((f) => f) ? faces : undefined });
   }
   const turn = (r: V3): V3 => [rad(-r[0]), rad(-r[1]), rad(r[2])];
-  const boxOf = (c: Cube, o: V3): Box => ({ uv: c.uv, mirror: c.mirror, inflate: c.inflate, at: [o[0] - c.to[0], o[1] - c.to[1], c.from[2] - o[2]], size: [c.to[0] - c.from[0], c.to[1] - c.from[1], c.to[2] - c.from[2]] });
+  const boxOf = (c: Cube, o: V3): Box => ({ uv: c.uv, mirror: c.faces ? false : c.mirror, inflate: c.inflate, faces: c.faces, at: [o[0] - c.to[0], o[1] - c.to[1], c.from[2] - o[2]], size: [c.to[0] - c.from[0], c.to[1] - c.from[1], c.to[2] - c.from[2]] });
   const ids = new Map<string, string>();
   let extra = 0;
   const group = (g: Record<string, unknown>, parentOrigin?: V3): Part => {
@@ -341,6 +351,37 @@ export function findAnimation(model: EntityModel, name: string): number {
 /** Bone names of a project model in BONE_NAMES order (parents before their children). */
 export const boneNames = (env: GenEnv, name: string) => flatten(loadModel(env, name).parts).map((b) => b.part.name);
 
+/**
+ * How far a project model reaches from the entity's feet, in blocks: sideways (at any turn) and up. A bound, not the
+ * exact size: the lengths of child pivots and box corners are added, so any part rotation stays inside. A vehicle's
+ * culling box uses it (Q406).
+ */
+export function modelBounds(env: GenEnv, name: string): { radius: number; top: number } {
+  if (!modelExists(env, name)) return { radius: 0, top: 0 };
+  let radius = 0, top = 0;
+  // Model space has Y down from 24 px above the feet.
+  const walk = (parts: Part[], root: boolean, h: number, u: number) => {
+    for (const p of parts) {
+      const ph = root ? Math.hypot(p.pivot[0], p.pivot[2]) : h + Math.hypot(...p.pivot);
+      const pu = root ? 24 - p.pivot[1] : u + Math.hypot(...p.pivot);
+      for (const b of p.boxes) {
+        for (const x of [b.at[0] - b.inflate, b.at[0] + b.size[0] + b.inflate]) {
+          for (const y of [b.at[1] - b.inflate, b.at[1] + b.size[1] + b.inflate]) {
+            for (const z of [b.at[2] - b.inflate, b.at[2] + b.size[2] + b.inflate]) {
+              const corner = Math.hypot(x, y, z);
+              radius = Math.max(radius, ph + corner);
+              top = Math.max(top, pu + corner);
+            }
+          }
+        }
+      }
+      walk(p.children, false, ph, pu);
+    }
+  };
+  walk(loadModel(env, name).parts, true, 0, 0);
+  return { radius: radius / 16, top: top / 16 };
+}
+
 function flatten(parts: Part[], parent?: Part, out: { part: Part; parent?: Part }[] = []) {
   for (const p of parts) { out.push({ part: p, parent }); flatten(p.children, p, out); }
   return out;
@@ -364,6 +405,13 @@ export function modelSource(env: GenEnv, name: string): JavaSourceFile {
   });
   const table = `    /** Animations of this model, in source order. */\n    public static final ${A}.Animation[] ANIMATIONS = {${m.animations.map((_, i) => `ANIMATION_${i}`).join(", ")}};`;
   const boxArgs = (b: Box) => [...b.at, ...b.size].map(f).join(", ");
+  // Per-face UV (Q408): written for each cube that has it on engines whose model parts can take it; 1.16.5's cannot.
+  const faceUvCalls = all.flatMap(({ part }, i) => part.boxes.flatMap((b, cube) => (b.faces
+    ? [`${A}.faceUv(this.bones[${i}], ${cube}, new float[] {${b.faces.flatMap((face) => face ?? Array(8).fill(NaN)).map((n) => (Number.isNaN(n) ? "Float.NaN" : f(n))).join(", ")}}, ${m.texW}.0F, ${m.texH}.0F);`] : [])));
+  if (faceUvCalls.length && env.mc === "1.16.5") {
+    const text = `models/${name}.bbmodel: ${faceUvCalls.length} cube${faceUvCalls.length === 1 ? "" : "s"} use per-face UV, which Minecraft 1.16.5 model parts cannot take; they are drawn with their box UV (offset), so the texture may not fit. Use box UV in Blockbench for this engine`;
+    if (!procedureBuild(env).warnings.includes(text)) procedureBuild(env).warnings.push(text);
+  }
   let code: string;
   if (env.mc === "1.16.5") {
     const R = "net.minecraft.client.renderer.model.ModelRenderer";
@@ -438,7 +486,8 @@ ${table}
 
     public ${m.className}(${P} root) {
         super(root);
-        this.bones = new ${P}[] {${paths.join(", ")}};
+        this.bones = new ${P}[] {${paths.join(", ")}};${faceUvCalls.map((c) => `
+        ${c}`).join("")}
         this.rest = ${A}.capture(this.bones);
     }
 
@@ -502,6 +551,58 @@ ${names.map((n) => `            event.registerLayerDefinition(${modelClass(env, 
   }
   const api = env.mc === "26.3" ? "net.fabricmc.fabric.api.client.rendering.v1.ModelLayerRegistry" : "net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry";
   return names.map((n) => `${api}.registerModelLayer(${modelClass(env, n)}.LAYER_LOCATION, ${modelClass(env, n)}::createBodyLayer);`).join("\n        ");
+}
+
+/**
+ * Animator method giving one cube of a model part the per-face UV of a .bbmodel (Q408). The baked part keeps its cubes
+ * private, so ModelPart.visit hands them out (the part's own cubes have an empty path); each face is a polygon whose
+ * normal names it (model space: north is -z, the Blockbench model is turned half a turn around Z) and whose four vertices
+ * take the UV of the corner they sit in, found from their place around the face's centre.
+ */
+function faceUvHelper(env: GenEnv): string {
+  const at = (axis: "x" | "y" | "z") => (env.mc === "26.3" ? `vertex.${axis}()` : `vertex.pos().${axis}()`);
+  return `
+    /**
+     * Gives one cube of a part Blockbench's per-face UV: uv holds six faces (north, east, south, west, up, down) of eight
+     * pixel coordinates (top-left, top-right, bottom-right, bottom-left corner as seen from outside); a NaN face keeps
+     * the box layout.
+     */
+    public static void faceUv(net.minecraft.client.model.geom.ModelPart part, int cube, float[] uv, float texW, float texH) {
+        part.visit(new com.mojang.blaze3d.vertex.PoseStack(), (pose, path, index, box) -> {
+            if (!path.isEmpty() || index != cube) return;
+            for (net.minecraft.client.model.geom.ModelPart.Polygon polygon : box.polygons) {
+                int face = polygon.normal().z() < -0.5F ? 0 : polygon.normal().z() > 0.5F ? 2 : polygon.normal().x() < -0.5F ? 1 : polygon.normal().x() > 0.5F ? 3 : polygon.normal().y() < -0.5F ? 4 : 5;
+                if (Float.isNaN(uv[face * 8])) continue;
+                net.minecraft.client.model.geom.ModelPart.Vertex[] vertices = polygon.vertices();
+                float cx = 0.0F, cy = 0.0F, cz = 0.0F;
+                for (net.minecraft.client.model.geom.ModelPart.Vertex vertex : vertices) {
+                    cx += ${at("x")} / vertices.length;
+                    cy += ${at("y")} / vertices.length;
+                    cz += ${at("z")} / vertices.length;
+                }
+                for (int i = 0; i < vertices.length; i++) {
+                    net.minecraft.client.model.geom.ModelPart.Vertex vertex = vertices[i];
+                    // Blockbench's axes: x and y are the model's turned over.
+                    float sx = cx - ${at("x")};
+                    float sy = cy - ${at("y")};
+                    float sz = ${at("z")} - cz;
+                    boolean right;
+                    boolean top = sy > 0.0F;
+                    switch (face) {
+                        case 0 -> right = sx < 0.0F;
+                        case 1 -> right = sz < 0.0F;
+                        case 2 -> right = sx > 0.0F;
+                        case 3 -> right = sz > 0.0F;
+                        case 4 -> { right = sx > 0.0F; top = sz < 0.0F; }
+                        default -> { right = sx > 0.0F; top = sz > 0.0F; }
+                    }
+                    int corner = top ? (right ? 1 : 0) : (right ? 2 : 3);
+                    vertices[i] = vertex.remap(uv[face * 8 + corner * 2] / texW, uv[face * 8 + corner * 2 + 1] / texH);
+                }
+            }
+        });
+    }
+`;
 }
 
 /**
@@ -573,6 +674,7 @@ public final class ${name} {
         }
     }
 
+${legacy ? "" : faceUvHelper(env)}
     /** Adds the animation's pose at \`seconds\`, scaled by \`weight\`, to the parts. */
     public static void apply(${P}[] parts, Animation animation, float seconds, float weight) {
         if (seconds < 0.0F) return;

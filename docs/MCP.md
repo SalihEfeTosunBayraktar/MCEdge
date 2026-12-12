@@ -40,7 +40,11 @@ through the same core functions the app uses. Tools answer with JSON text;
 a tool that fails returns an error result with the reason. Paths are project-relative with forward slashes unless
 a tool says "absolute" (files to import, export targets).
 
-The server registers 173 distinct tools in `src/mcp/` (counted from the `registerTool` calls; `export_jar` is registered twice, once for MCEdge projects and once for Gradle mods, and `generate_texture` exists only while a healthy add-on provides it). The tables below describe them by area. Tools marked *MCEdge* exist only for MCEdge projects; the rest also work on Gradle mods. `tools/mcp-test/` holds
+A call to a tool name that does not exist (Q403) keeps the SDK's `Tool X not found` error and its code, and the message adds the closest tools by name
+and word overlap: `Tool list_procedures not found. Closest tools: read_procedure, write_procedure, procedure_blocks`. Tuning:
+`config/mcp-tool-suggestions.json`. Check: `node tools/mcp-test/unknown-tool.ts`.
+
+The server registers 183 distinct tools in `src/mcp/` (counted from the `registerTool` calls; `export_jar` is registered twice, once for MCEdge projects and once for Gradle mods, and `generate_texture` exists only while a healthy add-on provides it). The tables below describe them by area. Tools marked *MCEdge* exist only for MCEdge projects; the rest also work on Gradle mods. `tools/mcp-test/` holds
 the tests (`surface.ts` walks every area below, `menu-commands.ts` covers resources and Gradle runs). They start the
 source server; with `MCEDGE_MCP_EXE=<install folder>\MCEdge.exe` they start an installed or packaged app's instead, and
 `installed.ts` checks that one end to end (clean stdout, tool list, reads and a write on a copy of examples/hello).
@@ -68,7 +72,7 @@ source server; with `MCEDGE_MCP_EXE=<install folder>\MCEdge.exe` they start an i
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `list_element_types` | - | Id, name, folder and description of the 41 element types. |
-| `element_type_schema` | `type` | The type's pages, groups and fields (key, type, label, help, default, options, limits, showIf) and the JSON schema of its elements. Field formats: [ELEMENT-TYPES.md](ELEMENT-TYPES.md). |
+| `element_type_schema` | `type`, `compact`, `page`, `group`, `fields`, `jsonSchema` | The type's pages, groups and fields (key, type, label, help, default, options, limits, showIf) and the JSON schema of its elements. The full form of `block` is about 198 KB (`plant`, `living_entity` 83 KB): `compact` returns key, type, required, default, option values, limits and showIf as text (block 25 KB), `page` (id or title), `group` (title text) and `fields` (keys) narrow it to that part (a filtered result leaves out the JSON schema unless `jsonSchema` is true). With only `type` the full form is returned. Field formats: [ELEMENT-TYPES.md](ELEMENT-TYPES.md). |
 | `list_elements` | `type?`, `query?`, `folder?`, `withProblems?`, `notGeneratedOn?`, `limit?`, `offset?` | Type, id, display name and folder of the elements, paged: `{ total, offset, limit, next, elements }`. The default page is 100 elements (about 11 KB), at most 500. `query` matches the id or display name, `folder` is a folder and everything below it (`""`: elements in no folder). `withProblems` keeps elements with validation problems (with their `problems` count), `notGeneratedOn` (an engine id) those whose type that engine does not generate, as the element list's filters. |
 | `read_element` | `type`, `id` | The stored values. |
 | `create_element` | `type`, `id`, `values?` | Type defaults plus `values`; ids are lower_snake_case and unique (recipes have their own namespace). Returns the element and its validation problems; it is saved either way, as the editor saves drafts. |
@@ -76,6 +80,7 @@ source server; with `MCEDGE_MCP_EXE=<install folder>\MCEdge.exe` they start an i
 | `delete_element` | `type`, `id`, `dryRun?`, `cascade?`, `engine?` | Deletes the element file and its folder entry. The answer (and `dryRun`, which deletes nothing) lists what only this element used, the way the app's delete dialog does: procedures nobody else calls and GUIs nobody else opens that it reaches, recipes that make it, textures and models no other element names, translation keys no other element uses (what the generator of `engine` writes for it counts), each with its folder. What another element, tag or datapack file still uses is never listed. `cascade` deletes some of it too: `"all"` or `{elements: ["procedure/give_reward"], textures: [...], models: [...], langKeys: [...]}`; a name that is not in the list is refused and nothing is deleted. The folder entries of everything deleted (`folders.json`, `texture-folders.json` incl. `resources.models`) go with it. |
 | `find_references` | `type`, `id`, `limit?` | Where the element is used and what it uses: elements, tags and datapack files naming it, by form (procedure field, element field, item/block field, procedure block, block id field, `java_code` class name or quoted id, any `"modid:id"` text, tag entry, datapack file) with the place inside each. Also its folder and, for procedures, its global trigger. The app's *Usages* button shows the same. |
 | `unused_elements` | `types?`, `transitive?`, `limit?`, `offset?` | Elements nothing uses: no element, tag or datapack file names them and no global trigger runs them. Default types are `procedure` and `gui` (they do nothing until something points at them); other types are only listed when asked for. `transitive` also lists elements used only by unused ones. Per-type totals come with it. Nothing is deleted. The app's *Unused* button filters the element list the same way. |
+| `find_broken_references` *MCEdge* | `kind?`, `limit?`, `offset?` | References that point at something the project does not have, each with `source` (element, tag or file), `field` (the field or procedure block place, e.g. `program.stacks[0].blocks[2].fields.gui`), `kind`, the missing `value`, the check `code` and `severity`: procedures, GUIs, items, blocks, entities, effects, particles and fluids (bare or `modid:id`, in fields, recipe slots, GUI widgets, creative tab orders and procedure blocks), texture files, sound events, model files, structure templates, tag entries, fonts, game rules and translation keys a procedure uses (key of the mod that no language file or element provides). `kind` narrows it; per-kind totals come with it. Fields the form hides are not checked; registries a data pack may fill (biomes, dimensions, enchantments...) are checked only for bare ids; raw `datapack/` files are not read. The same entries are in `validate_project` and the Problems panel. |
 | `rename_element` | `type`, `id`, `newId`, `dryRun?` | Renames an element and updates everything that names it: fields and procedure blocks, `java_code` class names (`<Id>Procedure`, `<Id>Block`, ...) and quoted `"modid:id"`, tags, datapack files, translation keys, `folders.json`, and texture files named after the element when nothing else uses them. Everything is computed and checked first (no reference may be lost, no derived-id collision) and a failed write puts the files back. `dryRun` reports the changes only; plain words in `java_code` are reported as notes, not changed. The app's *Rename* does the same. |
 | `validate_element` | `type`, `id`, `include_ignored?` | Validation problems of one element with their `severity`; ignored ones are left out unless `include_ignored` (see `validate_project`). |
 | `quick_search` | `query`, `kinds?`, `limit?` | One search over the whole project, like the app's Ctrl+K: elements (display name or id), textures, sounds, models, structures, lang keys (with their English text), variables and tags, best match first. Each hit has `kind`, `target` (`item/ruby`, a project path, a lang key, a variable name, `item:mymod:gems` for a tag), `label` and `detail`. |
@@ -118,7 +123,39 @@ locked class) and `tools/ui-test/locked-code.ts` test it.
 | `lock_element_code` *MCEdge* | `type`, `id` | Locks: for every engine, the files the element owns (generated with it, absent without it) are written once into `locked-code/`. Returns them per engine. |
 | `unlock_element_code` *MCEdge* | `type`, `id`, `force?` | Unlocks. When a locked file differs from what the generator makes now, it stays locked and returns per file the lines only the locked file has (`lost`) and the lines fresh code brings (`added`); `force` unlocks anyway. |
 | `list_locked_code` *MCEdge* | `changes?` | Locked elements with their files per engine and whether the element still exists; `changes` adds how each file differs (`edited`, `gone`). |
-| `regenerate_code` *MCEdge* | `engines?` | Build & run > Regenerate code: generates `out/<engine>` without building; returns skipped elements, warnings and the number of locked files written. |
+| `regenerate_code` *MCEdge* | `engines?` | Build & run > Regenerate code: generates `out/<engine>` without building; returns skipped elements, warnings (a code edit conflict is one), the number of locked files written and `codeEdits` (`applied`, `conflicts`) when the project has code edits. |
+
+### Code edits (Q411)
+
+A full lock keeps whole files and stops them following the generator. To change a few lines or add members, give the
+element **code edits** instead: `code-edits/<type>/<id>.json` holds `{ "edits": [...] }`, re-applied to the freshly
+generated files on every generation (build, run, export, Regenerate code, `mcedge build`). Each edit names a generated
+`file` (relative to `out/<engine>`), optionally the `engines` it applies on (every engine that makes the file when
+omitted), and is one of:
+
+- **replace**: `find` is generated text that must occur exactly `count` times (default 1); every occurrence becomes
+  `replace` (`""` removes it). The find text is the anchor; the rest of the file keeps following the generator.
+- **append**: `append` is code put before the file's last closing brace: new methods and fields at the end of the class
+  (the hook point every generated class has; it never moves when the generator changes the class body).
+
+Every edit is matched against the fresh file. When an anchor is no longer generated (`notFound`), occurs a different
+number of times (`count`), overlaps another edit (`overlap`), the file has no closing brace (`noClassEnd`) or an engine
+named in `engines` no longer makes the file (`missing`), that edit is a **conflict** and none of the element's edits to
+that file are applied (the others report `withheld`): the file stays exactly as generated and generation warns
+(`code edit <n> of <type>/<id> in <file> not applied: ...`). For a vanished anchor, `near` gives the generated lines most
+like it, as a diff (`lost`: the anchor, `added`: what is generated there now, with line numbers). Files that come from
+`locked-code/` report `locked` and are not edited. The source map marks an edited file `edited`. An element with code
+edits cannot be renamed. In the app: element menu > *Edit generated code...* edits a generated file as text and saves
+the changed lines as edits (anchored with as many context lines as make them unique; lines added before the class's
+closing brace become an append); the dialog lists the engine's edits with their status, the conflict diff and Remove,
+and the tile shows an edit mark. `tools/codegen-test/q411-code-edits-check.ts` (the episode-3 vehicle edits of
+`kilitle.py`, conflicts, every element type on 5 engines), `tools/mcp-test/code-edits.ts` and
+`tools/ui-test/code-edits.ts` test it.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `set_code_edits` *MCEdge* | `type`, `id`, `edits` (`{ file, engines?, find?, replace?, count?, append?, note? }[]`), `check?` | Replaces the element's code edits (an empty list removes them). A malformed edit (no file, a path leaving `out/<engine>`, both or neither of find/append, find without replace, an unknown engine) is refused and nothing is written. With `check` (default) it generates the engines involved and returns `results` per edit and engine (`applied`, `conflict` + `reason`, `locked`, `absent`) and `conflicts` as text; a conflict makes the call an error, but the edits are saved. |
+| `list_code_edits` *MCEdge* | `type?`, `id?`, `status?`, `engines?` | Elements with code edits, whether each still exists, and their edits; `status` adds `results` from fresh generation (nothing written), with `near` for vanished anchors. |
 
 ## Procedures and mob AI
 
@@ -127,7 +164,7 @@ locked class) and `tools/ui-test/locked-code.ts` test it.
 | `procedure_blocks` | `category?`, `query?` | Blocks with their inputs, fields, sides and per-engine generation. |
 | `procedure_triggers` | - | Global triggers and the dependencies they provide. |
 | `read_procedure` | `id`, `engine?`, `java?` | Settings, block program (IR JSON), needed dependencies, trigger dependencies, engine warnings, generated Java. |
-| `write_procedure` | `id`, `program`, `title?`, `globalTrigger?`, `returnType?` | Creates or replaces a procedure from IR JSON (`{ format: 1, variables, stacks: [{ x, y, blocks }] }`); returns its warnings. `java_code` blocks take `gen` (Minecraft version) and an optional `loader` (`any` default, `neoforge`, `forge`, `fabric`): the block is emitted only where both match, otherwise it is skipped with a "not generated" warning. Use `loader` for Java that imports one loader's classes. |
+| `write_procedure` | `id`, `program`, `title?`, `globalTrigger?`, `returnType?` | Creates or replaces a procedure from IR JSON (`{ format: 1, variables, stacks: [{ x, y, blocks }] }`); returns its warnings. `java_code` blocks take `gen` (Minecraft version) and an optional `loader` (`any` default, `neoforge`, `forge`, `fabric`): the block is emitted only where both match, otherwise it is skipped with a "not generated" warning. Use `loader` for Java that imports one loader's classes. `returnType: "vector"` makes a procedure return a vector (blocks `vector_create`, `vector_component`, `return_vector`): a particle's `rotationProvider` calls it for the rotation in degrees around x, y and z. The dependencies a `java_code` block lists in `deps` are parameters by name, also inside a `run_on_server` or `run_on_client` body (they travel in the packet). A procedure that runs on the server and has server-only blocks (a tick procedure of an entity, which the game also runs on the client world) returns at once on a client world. Farming blocks for vehicles: `entity_harvest_crops` (fields `replant`, `collect` = `rider` / `inventory` / `ground`, `tag` default `minecraft:crops`, `property` default `age`; inputs `entity`, `forward`, `width`, `depth`) breaks every ripe crop (the property at its highest value) in a rectangle in front of the entity, turned by its yaw; `entity_plant_seeds` (fields `from` = `rider` / `inventory`, `item`, empty = any crop seed; same area inputs, a negative `forward` is behind the entity) sows seeds on free farmland. The area is at the height of the entity's feet; `forward` is the distance of the first row, `depth` rows go on from there, `width` cells are centred on the entity. |
 | `write_ai_goals` | `entity`, `program` | A living entity's AI goals from IR JSON (goal blocks of category "ai"). |
 | `inspect_model` | `name` | What the 3D model preview draws for a project block model (`models/<name>.json`): the project parent chain, cube and rotated cube counts, bounds in 0-16 units, every texture variable and face texture with the project PNG it resolves to (or why it shows as missing), and the display contexts it defines. |
 | `entity_models` | - | Project entity models with their parts, texture size and animations. |
@@ -166,6 +203,37 @@ page, group Seat (see docs/ELEMENT-TYPES.md). `procedure_blocks` `category: "ent
 Block scale (Q297) is block fields too: `update_element` a block with `scaleX`, `scaleY`, `scaleZ` (0.0625 to 8, default 1;
 `scaleLinked` is the editor's lock) scales its project model, bounding boxes, seats and multi-block cells together
 (see docs/ELEMENT-TYPES.md).
+
+Vehicles (Q369, Q406) are living entity fields: `update_element` a `living_entity` with `ridable: true`, `vehicle: true`
+and `seats` (rows `x`, `y`, `z` in blocks from the feet, `exit` `auto`, `left`, `right`, `front` or `back`), the hull as
+`modelLength` (boxes of the hitbox's size along that length) or `hullBoxes` (rows `x`, `y` bottom, `z`, `width`,
+`height`), `showVehicleHealth`, `breaksIntoItem` (with `hasSpawnEgg`), `hideRidersInFirstPerson`; `element_type_schema`
+`living_entity` lists them with the other vehicle fields (see docs/ELEMENT-TYPES.md). No `java_code` is needed for
+the hull, seat slots, boarding or the exit sides. `procedure_blocks` `category: "entity"` lists `entity_seat_of`,
+`entity_vehicle_driver`, `entity_switch_seat` and `entity_board_seat` (seat numbers from 1, the driver's seat). In a
+scenario, `useEntity` with `at` clicks a point of the vehicle (it boards the seat nearest it). Check:
+`node tools/codegen-test/q406-vehicle-hull-check.ts [--run <engine>...]`.
+
+Driving (Q409) is fields too: `vehicleMovement` (`land`, `boat`, `plane`; an old `flight: true` loads as `plane`),
+`steering` (`look` or `keys`), `turnRate` (degrees a tick at full speed), `acceleration` and `braking` (seconds),
+`reverseSpeed` (% of top speed), `waterSpeed` (a boat's blocks a second), `maxWaterDepth` (deeper water floods the
+engine), `flightSpeed` and `stallSpeed` (plane), `bankAngle` (lean into turns, degrees). `element_type_schema` marks
+`movementSpeed`, `waterSpeed` and `flightSpeed` with `kmh` (the editor shows km/h). In a scenario, `player` with
+`rider: true` makes a player that can ride on Fabric too (the Fabric API fake player refuses to), and `input` holds the
+driver's keys. Check: `node tools/codegen-test/q409-vehicle-drive-check.ts [--run <engine>...]`.
+
+Fuel and HUD (Q410) are fields and blocks too: `fuelTank` (seconds; a right click loads fuel also with a bound GUI, a
+full tank refuses), `cameraDistance` (riders' third-person camera, blocks), `engineSound` (a sound id looped while
+driven, pitched by speed); a plane's default `trackingRange` 64 becomes 160. `procedure_blocks` `category: "entity"`
+lists `entity_vehicle_fuel` (`unit` percent/seconds/ticks), `entity_vehicle_fuel_step`, `entity_vehicle_has_fuel`,
+`entity_speed_kmh` and `entity_is_driver` (both sides: use them in overlay text and condition procedures with the
+player as entity). Check: `node tools/codegen-test/q410-vehicle-hud-check.ts [--run <engine>...]`.
+
+Towing (Q412) is fields and blocks too: `canTow` with `towHitchX/Y/Z` and `towableEntities` (types or #tags; empty: any
+towable vehicle), `canBeTowed` with `trailerHitchX/Y/Z`, `hitchItem` (a click on the trailer hitches it to the nearest
+free hitch in reach, again lets go) and `hitchReach`; a hitch Z of 0 is just past the hull's end. `procedure_blocks`
+`category: "entity"` lists `entity_hitch_trailer` (entity = trailer, tower), `entity_unhitch`, `entity_trailer_of` and
+`entity_tower_of`. Check: `node tools/codegen-test/q412-vehicle-tow-check.ts [--run <engine>...]`.
 
 Radial menus (Q227) are ordinary elements of type `radial_menu`: `create_element` / `update_element` / `read_element` with
 the fields of `element_type_schema` `radial_menu` (tabs with slices, see docs/ELEMENT-TYPES.md). `procedure_blocks`
@@ -217,6 +285,7 @@ Colours are `#rrggbb`, `#rrggbbaa` or `transparent`; reads return `#rrggbbaa`.
 | `list_textures` | - | Project PNGs with their size. |
 | `create_texture` | `path`, `width`, `height`, `fill?` | New PNG under `textures/`, transparent or filled; never overwrites. |
 | `read_texture` | `path`, `x?`, `y?`, `width?`, `height?`, `frame?` | Pixels as rows of colours, top row first; `frame` reads one frame of an animated strip (Q271). |
+| `texture_uv_maps` | `path` | Q391: the named UV regions of the models that draw a texture (the texture editor's reference layer): per user (entity, block, item) its model, texture size and regions `part`/`face` (head front, right_leg left, block north/up, ...) with x, y, width, height, mirror, rotation. The first map is the one the editor shows; no maps when no element draws the texture. |
 | `write_texture_pixels` | `path`, `pixels?`, `rects?`, `rows?`, `frame?` | Single pixels, filled rectangles and whole rows, applied in that order; with `frame`, coordinates are inside that frame (also on `draw_texture_shapes`). |
 | `resize_texture` | `path`, `width`, `height` | Nearest-neighbour scale (16 to 32 doubles every pixel). |
 | `edit_texture_region` | `path`, `action` (`copy`, `move`, `clear`), `rect` {x, y, width, height}, `to?` {x, y}, `toPath?` | The texture editor's selection: copy a rectangle to another place (or into another texture), move it (the old place becomes transparent) or clear it. |
@@ -286,11 +355,12 @@ Design help on top of the layout tools. `gui_design_guide` is the guidance (conf
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `list_resources` | - | Sounds, models, structures and fonts (with their fonts.json settings, Q359) with the id elements use (`<modid>:<name>` or the model name); models also give their kind (`json`, `obj`, `java`, `bbmodel`) and the element fields using them (`block/ruby_lamp.customModelName`). Assign a model with `update_element` on a `model` field whose `modelKinds` lists that kind; `coverage` shows what each engine generates. Every project structure is packed into the mod, and procedures read its blocks one by one with the `structure_*` blocks (`procedure_blocks` with query `structure_`). |
-| `import_resources` | `kind` (`sound`, `model`, `structure`, `font`), `files` (absolute) | Copies .ogg / .json .java .obj .mtl / .nbt / .ttf .otf .png (bitmap font, 16 x 16 cells) files; a Blockbench `.bbmodel` becomes a JSON block model with its textures in `textures/block`. |
+| `import_resources` | `kind` (`sound`, `model`, `structure`, `font`), `files` (absolute), `entity` (optional, kind `model`) | Copies .ogg / .json .java .obj .mtl / .nbt / .ttf .otf .png (bitmap font, 16 x 16 cells) files; a Blockbench `.bbmodel` becomes a JSON block model with its textures in `textures/block`. `entity: true` keeps a `.bbmodel` as an entity model instead (`models/<name>.bbmodel`, textures in `textures/entity`, the first as `<name>.png`; same as Resources > Import entity model). |
 | `minecraft_ids` | `kind?`, `query?` | Tools > Minecraft data lists: the game ids the editor knows by kind; without kind the kinds and counts. |
 | `list_common_tags` | - | Tags > Common tags: common tags with the elements of this mod each suggests; add one with `set_tag`. |
 | `clear_gradle_caches` | - | Build & run > Clear Gradle caches: removes out/<engine>/build and .gradle. |
 | `import_workspace_zip` | `zip`, `parent` (absolute) | File > Import project from ZIP: extracts a workspace export into a new folder under parent. |
+| `import_mcreator_workspace` | `file`, `parent` (absolute), `language?` | File > Import MCreator workspace: items, blocks, recipes, tools, armor, plants, fluids and loot tables of a workspace (.mcreator file), plus its tags, sounds and global variables, as a new project in `<parent>/<mod id>`; procedures are not imported; returns the app's report (`dir`, `imported` per type with `tags`, `sounds` and `variables`, `textures`, `procedures` (names), `leftOut` per element, `report`: mcreator-import.md in the project). The workspace is only read. |
 | `create_pack` | `kind` (`ore`, `tool`, `armor`, `wood`, `material`), `name`, `id?`, `color` (#rrggbb), `look?` (`ingot`, `gem`), `preview?` | Tools > Create pack: elements with tinted textures and recipes from one name and colour; existing ones are kept; `preview` only lists them. |
 | `list_sound_events` | - | Sound events (Resources > Sounds): one per `sounds/<name>.ogg`, or as `sound_events.json` lists them, with category, subtitle (lang key `subtitles.<modid>.<name>`) and files. |
 | `set_sound_event` | `name`, `category`, `subtitle`, `files`, `previous?` | Create, change or rename a sound event; the subtitle text goes to the base language, translate the key with `set_translations`. Generated as sounds.json entries on all 5 engines. |
@@ -301,7 +371,7 @@ Design help on top of the layout tools. `gui_design_guide` is the guidance (conf
 | `texture_folders` | `kind?` (textures, sounds, models, structures, fonts), `action?` (list, create, rename, remove, move, move_folder, color, icon), `path?`, `name?`, `items?` (or `textures?`), `folder?`, `color?`, `icon?`, `deleteContents?`, `dryRun?`, `full?` | Folders of the Resources lists (KUYRUK 177, Q211; texture-folders.json: the Textures list at the top level as always, the other lists under `resources.<kind>`; they only organise a list, files, element fields and the mod do not change, so references stay valid). Items are texture paths, sound event names (as `list_sound_events`), or model and structure paths. Folders nest ("Gems/Red"). `list` gives counts, colour and icon; `create` (with parents), `rename`, `move_folder` (`path` into `folder`, "" = top), `color` ("#rrggbb", "" clears) and `icon` change a folder; `move` puts many `items` into `folder` at once ("" takes them out). `remove` deletes a folder: its items and subfolders go up to the parent, or with `deleteContents` its subfolders go and so do the items in it (items an element uses, and the logo for textures, are kept, moved up and reported as `kept`; a listed sound event is removed but its sound files stay; `dryRun` lists what would go). |
 | `delete_resource` | `path` | Refused while an element names it. |
 | `export_workspace` | `file` (absolute .zip) | Zips the project without `out/`, `build/`, `run/`, `.gradle`, `.git`. |
-| `coverage` | `type?` | Fields each engine does not generate (the "not generated" badges). |
+| `coverage` | `type?` | Fields each engine does not generate (the "not generated" badges). An entry reads "not in this version" (or "type not in this version") when the game version itself lacks the field or type (added in a later update, `config/version-unavailable.json`, Q392); "not generated" is a real generator gap. |
 
 ## Build, run, logs (Build & run, Tools)
 
@@ -315,13 +385,13 @@ MCEdge projects and is ignored for Gradle mods. Long runs are non-blocking: star
 | `export_jar` | MCEdge: `engines`, `folder` (absolute), `pattern?`; Gradle mod: `folder` | File > Export mod jar: builds each engine and copies its jar under the name pattern (`{modid}-{modversion}-{loader}-{mc}.jar`); a Gradle mod is built with its own wrapper and its jar copied. An MCEdge export in which every engine builds is remembered for `changelog`. |
 | `publish_mod` | `engines`, `folder` (absolute), `pattern?`, `platforms` (modrinth, curseforge), `release_type?` (release, beta, alpha), `changelog?`, `dry_run?` | File > Export with publishing (Q238): checks the projects in `mod.publish`, this computer's tokens ($MCEDGE_MODRINTH_TOKEN / $MCEDGE_CURSEFORGE_TOKEN or Preferences) and that `v<version>` is not tagged; exports every engine; each engine's dedicated server must start with the mod; then tags `v<version>` (own git repo only) and uploads each jar as version `<version>+<loader>-<mc>`. A failed step uploads nothing. `dry_run` runs builds and server tests only. |
 | `changelog` | - | The Export dialog's changelog draft (KUYRUK 168): commits since the last export in which every engine built (`.mcedge/last-export.json`), with `since`, `sinceMissing`, `truncated`, `uncommitted` and Markdown `text`. |
-| `run_client` / `client_log` / `stop_client` | `engine`, `username?`, `join_server?` / `username?`, `lines?`, `filter?` / `username?` | Minecraft client with the mod. Several clients run at once with different player names (`username`, default `Dev`; 3-16 letters, digits or `_`), each with its own log (`build/mcedge-run.log` for Dev, `build/mcedge-run-<name>.log` for the others) and stopped on its own (`stop_client` without `username` stops all). They share the engine's Gradle project and `run/` folder; only the first client of an engine regenerates the project. `join_server` connects straight to the test server of `run/server.properties` on this machine (quick play on 1.21.5 and 26.3, `--server`/`--port` on 1.16.5). On forge-1.16.5 the client's authlib services point at an address that refuses connections, so the game falls back to offline social interactions and its Multiplayer button works (the fake dev token otherwise gets no multiplayer privilege). Clients an agent starts (this, `debug_client`, `observe_run`) are silent: master volume 0 in `run/options.txt`, other options kept; `MCEDGE_TEST_SOUND=1` keeps the sound. The app's own runs are not muted. |
+| `run_client` / `client_log` / `stop_client` | `engine`, `username?`, `join_server?`, `profile?` / `username?`, `lines?`, `filter?` / `username?` | Minecraft client with the mod. Several clients run at once with different player names (`username`, default `Dev`; 3-16 letters, digits or `_`), each with its own log (`build/mcedge-run.log` for Dev, `build/mcedge-run-<name>.log` for the others) and stopped on its own (`stop_client` without `username` stops all). They share the engine's Gradle project and `run/` folder; only the first client of an engine regenerates the project. `join_server` connects straight to the test server of `run/server.properties` on this machine (quick play on 1.21.5 and 26.3, `--server`/`--port` on 1.16.5). On forge-1.16.5 the client's authlib services point at an address that refuses connections, so the game falls back to offline social interactions and its Multiplayer button works (the fake dev token otherwise gets no multiplayer privilege). Clients an agent starts (this, `debug_client`, `observe_run`) are silent: master volume 0 in `run/options.txt`, other options kept; `MCEDGE_TEST_SOUND=1` keeps the sound. The app's own runs are not muted. `profile` prepares the run for `profile_run`: exact stack samples and the frame counter (below). |
 | `debug_client` / `debug_log` / `stop_debug_client` | `engine` / `lines?`, `filter?` / - | Client with a JDWP agent on localhost:5005. |
-| `run_server` / `server_log` / `stop_server` | `engine` / `lines?`, `filter?` / - | Dedicated server (the local test server's EULA is accepted, `online-mode=false` is set so dev clients without a Mojang session can join, RCON is turned on in `run/server.properties` with a fresh port and password for `server_command`); ready when the log shows `Done (`. |
+| `run_server` / `server_log` / `stop_server` | `engine`, `profile?`, `debug?` / `lines?`, `filter?` / - | Dedicated server (the local test server's EULA is accepted, `online-mode=false` is set so dev clients without a Mojang session can join, RCON is turned on in `run/server.properties` with a fresh port and password for `server_command`); ready when the log shows `Done (`. `debug` adds a JDWP agent on localhost:5006 (the debug client has 5005; both listen on 127.0.0.1 only), `profile` exact stack samples for `profile_run`. |
 | `server_command` | `commands` | Runs commands on the server `run_server` started, over RCON as the console, and returns each reply. |
 | `log_problems` | `source` (`client`, `server`, `debug`), `username?` (client of that player, default Dev), `warnings?`, `modOnly?`, `limit?` | Errors and warnings of the running or last run, grouped: log4j ERROR/WARN/FATAL lines (Forge, NeoForge and Fabric formats), uncaught exceptions with their first stack lines, Gradle failures; repeats (same text once numbers are masked) count once, errors first. A stack frame in the mod's own code is pointed at its element and procedure block through the source map (`origin`). `modOnly` keeps problems that mention the mod id or package. |
 | `game_screenshot` | `username?` | The game window of the client `run_client` (of `username`; else Dev's or the first running) or `debug_client` started, as an image plus the saved PNG path (the window's own image, even behind other windows; Windows only). |
-| `editor_screenshot` | `screen?` | The running MCEdge editor window, plus what the user has open (as `collaborators`). With `screen` the app switches there first (KUYRUK 153): a section (`tags`), a resources tab (`resources/models`), an element editor (`item/ruby`), a dialog (`dialog/preferences`, `dialog/about`, `dialog/docs` (the user guide), `dialog/shortcuts`) or a bottom panel (`panel/agents`, `panel/problems`, `panel/build`, `panel/gradle`; `panel/activity` and `panel/tasks` open the Agents panel at the latest session or the tasks). The server writes `.mcedge/live/show.json`, the app switches and confirms in `presence-app.json`; an unknown screen or a missing element is an error. |
+| `editor_screenshot` | `screen?` | The running MCEdge editor window, plus what the user has open (as `collaborators`). With `screen` the app switches there first (KUYRUK 153): a section (`tags`), a resources tab (`resources/models`), an element editor (`item/ruby`), a dialog (`dialog/preferences`, `dialog/about`, `dialog/docs` (the user guide), `dialog/shortcuts`) or a panel (`panel/problems`, `panel/build`, `panel/gradle` at the bottom; `panel/agents` the Agents side panel at the right edge, Q428; `panel/activity` and `panel/tasks` open it at the latest session or the tasks). The server writes `.mcedge/live/show.json`, the app switches and confirms in `presence-app.json`; an unknown screen or a missing element is an error. |
 | `observe_run` | `side`, `engine`, `commands?`, `waitSeconds?`, `timeoutSeconds?`, `screenshot?`, `username?`, `joinServer?`, `keepRunning?`, `warnings?`, `modOnly?`, `limit?` | A whole test run: starts the client or server unless it runs, waits for ready (server `Done (`, client title screen) or a crash, runs the server `commands`, waits, returns the replies, the grouped problems (as `log_problems`), a client screenshot if asked, and stops the run unless `keepRunning`. `tools/mcp-test/observe.ts` tests these. |
 | `gradle_task` | `engine`, `tasks`, `lines?` | Any Gradle tasks (Tools > Gradle console); `["help"]` is Reload Gradle project. Waits and returns the exit code and log tail. |
 
@@ -330,16 +400,38 @@ MCEdge projects and is ignored for Gradle mods. Long runs are non-blocking: star
 Two tools run the project on a dedicated server of one engine with a test probe, wait for the answer and stop the
 server. The probe is generated into that run's `out/<engine>` only (`<package>.probe.<Mod>ModProbe`, plus `...ProbeGame`
 for the vanilla calls): never by `build`, `run_server`, `run_client` or `export_jar`, so an exported jar has none (the CLI
-has `build <dir> --target <engine> --probe` or `--profile` for a check build). A later normal run regenerates the sources
+has `build <dir> --target <engine> --probe` or `--profile` for a check build, `--frames` for the frame counter). A later normal run regenerates the sources
 without it. The scenario goes to `out/<engine>/run/mcedge-probe/scenario.json`, the probe answers in `result.json`. A
 running `run_server` must be stopped first.
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `run_scenario` | `engine`, `scenario` or `file` (absolute or project-relative JSON), `timeoutSeconds?` | Runs the scenario and returns `{ ok, passed, failed, errors, steps }`: per step its `value`, `pass` and `expected` when it has `expect`, an `error`, the `messages` the fake players received during it (Forge 1.16.5 and NeoForge), the server `tick` and `ms`. A malformed scenario is refused before any build. |
+| `run_scenario` | `engine`, `scenario` or `file` (absolute or project-relative JSON), `timeoutSeconds?` | Runs the scenario and returns `{ ok, passed, failed, errors, steps }`: per step its `value`, `pass` and `expected` when it has `expect`, an `error`, the `messages` the fake players received during it (chat and action bar, every engine; Q423), the server `tick` and `ms`. A malformed scenario is refused before any build. A run never uses an old jar: it generates the project again and Gradle compiles it before the server starts (an unchanged project is not compiled again), so a change made after `build` is in the run. (Q400) The server listens on a free loopback port for the run and run/server.properties is put back afterwards, so parallel runs and a server already on 25565 do not clash. (Q427) |
 | `tick_profile` | `engine`, `seconds?` (30), `warmupSeconds?` (5), `players?` (1), `top?` (10), `all?`, `timeoutSeconds?` | A profile build (every procedure times its calls) runs `players` ticking fake players for `seconds`; the answer lists the tick-triggered procedures (global player, world and server ticks, and element fields with a server tick trigger: block, item inventory and effect ticks) by `usPerTick`, with `calls`, `callsPerTick`, `usPerCall`, `totalMs` and the `triggers` that run each. Times include procedures a procedure calls; `all` also lists procedures no tick trigger runs. |
 | `list_scenarios` | none | The project's scenario files, `scenarios/*.json` (the folder the app's Scenarios panel uses): `{ file, name, steps, problems }` each, `problems` from the same check `run_scenario` makes. Run one with `run_scenario` `file`. (Q241) |
 | `reload_data` | `engine` | Reload without a restart on the server started by `run_server`: generates the project again into the engine's folder, copies its data and assets into the server's resources and runs `/reload` over RCON. Returns the server's reply. Java code (procedures) still needs a restart; a client's integrated server has no command channel (restart it), assets of a running client reload with F3+T in the game. (Q241) |
+
+### Profiler and debugging (Q384)
+
+These measure a client or server `run_client` / `run_server` started, without adding anything to the mod: Java Flight
+Recorder is attached to the running game with the `jcmd` of the game's own JDK, and its stack samples are pointed at
+elements and procedure blocks through the engine's source map. Tick times come over RCON (`tick query` on 1.20.3+, the
+loader's `tps` command on Forge 1.16.5). Frame times need a client started with `profile: true`: its dev build gets a
+small frame counter (`<Mod>FrameProbe`, never in an exported jar) that writes `run/mcedge-probe/frames-<player>.txt`;
+NeoForge and Forge count every frame, Fabric only frames with the in-game HUD (none on menus). GPU time is not measured. Stack samples see Java code only: on a menu a client mostly waits for the next frame in native code and gives few samples, so measure a client in a world.
+Reports are saved in `out/profiles/` (the newest 30 are kept, `config/profile.json`), so `compare_profiles` can show
+what a change did. The app's Profiler panel (bottom panel, Advanced mode) does the same for the app's own runs.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `profile_run` | `side` (`client`, `server`), `seconds?` (30), `username?`, `keepRecording?` | Measures for `seconds` and returns the report: `samples` of the main thread (Server thread / Render thread), `modPct` (share of them with the mod on the stack), `elements` (`pct`, `selfPct`), `blocks`, `methods`, `calls` (game methods the mod calls into), `hot`, `threads`, `gc`, `heapMb`, `allocation` (MB/s, by element and class), `cpu`, `waits` (lock contention), `ticks` (mspt, tps, worst, p95/p99) on a server, `frames` (fps, 1 % low, p99, stutters) on a profile client, and `hints`. `keepRecording` keeps the `.jfr` for JDK Mission Control. JDK 17+ samples every millisecond; Java 8 (Forge 1.16.5) gives far fewer samples. |
+| `thread_dump` | `side`, `username?` | What a running game does now, for a hang or a stutter: a deadlock if any, the main thread's stack and every thread inside the mod's code, each with the element and block it is in (`origin`). |
+| `profile_reports` / `read_profile` | - / `file` | The saved reports, newest first, and one in full. |
+| `compare_profiles` | `before`, `after` | Tick and frame times, mod share, allocation, GC, heap and CPU of both, and each element's share in both, biggest change first. |
+| `optimization_hints` | none | Hints from the project's files alone: procedures that search for entities or run commands every tick or frame (with the trigger and block), very large tick procedures, oversized textures and the textures' memory. Thresholds in `config/profile.json`. |
+
+Each hint has an `id` (the app's text is `profile.hint.<id>`), a `level` (`high`, `medium`, `low`), the element to open
+(`target`) and block, and its `values`.
 
 A scenario is `{ "name"?, "steps": [ ... ] }`. Every step has an `op` and may have a `label` and an `expect`: a plain value
 (numbers compare as numbers) or `{ "contains": "x" }`, `{ "matches": "regex" }`, `{ "min": 1, "max": 5 }`, `{ "not": ... }`.
@@ -348,13 +440,13 @@ Steps run in order, each on the server thread; a failing step does not stop the 
 
 | `op` | Keys | Value |
 | --- | --- | --- |
-| `player` | `name`, `pos?`, `dimension?`, `ticking?` | Creates a fake player. `ticking` makes it run its player tick once per server tick during `wait` steps (tick events and tick procedures). |
+| `player` | `name`, `pos?`, `dimension?`, `ticking?`, `rider?` | Creates a fake player. `ticking` makes it run its player tick once per server tick during `wait` steps (tick events and tick procedures). `rider` (Fabric) makes a plain server player on the Fabric API's fake connection, which can ride and drive vehicles; elsewhere fake players ride anyway. |
 | `removePlayer` | `name` | |
 | `setblock` | `pos`, `block` (`id[state]`) | The block there afterwards (the chunk is loaded and kept loaded). |
 | `command` | `command`, `player?` | The command's result; as the player when given. Also the way to `summon`, `fill`, set a game rule... |
 | `give` | `item`, `count?`, `name?`, `hold?`, `player?` | How many of the item the player has. `hold` puts it in the main hand. |
 | `setSlot` / `closeMenu` | `slot`, `item?` (empty clears), `count?`, `player?` / `player?` | Sets a slot of the player's open menu / closes it. |
-| `useBlock` / `useItem` / `useEntity` | `pos`, `face?`, `hit?`, `hand?`, `sneak?` / `hand?` / `target`, `hand?`, `sneak?` | Right-click as the fake player through the game's interaction path (loader events fire). `hit` is the clicked point inside the block (default `[0.5, 0.5, 0.5]`). `target` is another fake player's name or `{ type, pos, radius? }` for the nearest entity. The result name (SUCCESS, PASS, ...). |
+| `useBlock` / `useItem` / `useEntity` | `pos`, `face?`, `hit?`, `hand?`, `sneak?` / `hand?` / `target`, `hand?`, `sneak?`, `at?` | Right-click as the fake player through the game's interaction path (loader events fire). `hit` is the clicked point inside the block (default `[0.5, 0.5, 0.5]`). `target` is another fake player's name or `{ type, pos, radius? }` for the nearest entity. `at` is the clicked point in the world, `[x, y, z]` (a vehicle boards the seat nearest it); the entity gets it relative to itself as a client sends it. The result name (SUCCESS, PASS, ...). |
 | `input` | `forward?`, `backward?`, `left?`, `right?`, `yaw?`, `pitch?`, `player?` | The movement keys the player holds from now on and where it looks (drives a ridden entity). |
 | `call` | `procedure`, `args?`, `pos?`, `dimension?`, `player?` | Calls a procedure by element id. `args` are by dependency name: `world` (dimension), `x`, `y`, `z` (default the player's or `pos`), `entity`, `sourceentity` (fake player names; the single player by default), numbers, text, `logic`. The procedure's return value. |
 | `set` | `name`, `value`, `player?`, `dimension?` | Writes a project variable (player, world or global). Needs a project with procedures (the variables class is generated with them). |
@@ -366,7 +458,7 @@ Steps run in order, each on the server thread; a failing step does not stop the 
 `docs/scenarios/` has examples: `hello.json` (the example project: block, item, inventory) and the ETR probes as scenarios,
 `etr-takas.json` (trade offer, pairing, third player, shared slots, swap, status bubbles), `etr-upvend.json` (the upgraded
 vending machine: lock, open and close, sale) and `etr-jobslot.json` (builder slot items). Menus open for NeoForge and
-Forge 1.16.5 fake players; the Fabric API fake player has no client, so `messages` stay empty there. `tools/mcp-test/scenario.ts`
+Forge 1.16.5 fake players; `messages` holds the chat and action-bar messages on every engine (Q423). `tools/mcp-test/scenario.ts`
 and `tick-profile.ts` run both tools end to end, `scenario-run.ts <project> <engine> <file>` runs one file.
 
 Seeing another player (KUYRUK 221): a player's own name tag never shows, so anything drawn over a player's head (a bubble
@@ -472,12 +564,17 @@ How it works:
   step ends when the agent moves from a change to another target or pauses for 30 seconds. One MCP server run is one
   session.
 - The app shows it in the Agents panel (KUYRUK 195; it replaced the Agent activity and Agent tasks panels, and
-  `panel/activity` and `panel/tasks` still open it at the latest session or the tasks). On its left are the tasks and
-  a folder per agent, by how the agent introduced itself: the client name first, else the model it named (Claude for
+  `panel/activity` and `panel/tasks` still open it at the latest session or the tasks). Since Q428 it is a side panel
+  docked at the right edge (the status bar's agent item, Window > Agents or the close button toggle it; it takes width,
+  never the workspace's height) with the tabs Activity, Tasks and the AI assistant. A call the server has started and
+  not finished is written to `.mcedge/live/running-<session>.json` (removed when it returns; a line older than 15
+  minutes is a dead server and ignored) and shows as a turning indicator; finished calls show a check, a cross (failed)
+  or an eye (read), and what a call touched as a chip with picture, name and type that opens the element or texture.
+  Activity has a session bar that drops down a folder per agent, by how the agent introduced itself: the client name first, else the model it named (Claude for
   `claude-code`/`claude-ai`/Claude models, OpenAI Codex for `codex`/OpenAI/GPT, Gemini, Antigravity, DeepSeek, Cursor,
   Kiro, everything else under Other agents). In a folder the sessions are grouped by their last call: Today,
-  Yesterday, This week (from Monday), then by month; folders stay open or closed per project. On the right is the
-  selected session: the tasks it held, its steps and calls (reads too, with Show reads), each
+  Yesterday, This week (from Monday), then by month; folders stay open or closed per project. Below it is the
+  selected session: the tasks it held, its steps and calls (reads too, with Show reads), and for the selected step each
   change with its fields' before and after. The element the agent works on is marked in the element list ("Agent
   here") and the fields it works on in the open editor. Undo step and Undo session take the selected step or the whole
   session back, newest call first, all or nothing: when a field the agent wrote holds another value now (the user, or

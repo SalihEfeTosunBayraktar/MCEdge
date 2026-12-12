@@ -23,7 +23,7 @@ const shot = async (path: string, name: string, extra: Record<string, unknown> =
 };
 try {
   for (const t of ["pixel_art_guide", "preview_texture", "texture_palette", "color_ramp", "snap_texture_to_palette", "fill_texture", "gradient_texture",
-    "outline_texture", "edit_texture_frames", "pack_texture_atlas", "slice_texture_atlas", "check_pixel_art"]) assert(mcp.tools.includes(t), `tool ${t} is listed`);
+    "outline_texture", "edit_texture_frames", "pack_texture_atlas", "slice_texture_atlas", "check_pixel_art", "texture_uv_maps"]) assert(mcp.tools.includes(t), `tool ${t} is listed`);
 
   // Guidance.
   const guide = await mcp.call("pixel_art_guide");
@@ -137,6 +137,25 @@ try {
   assert(kinds(seam).includes("tiling_seam"), `seam found: ${JSON.stringify(kinds(seam))}`);
   const tiled = await shot(tile, "seam-tiled", { tile: true, scale: 8 });
   assert(tiled.width === 16 * 3 * 8, `tiled preview 3x wide: ${tiled.width}`);
+  // Q391: named UV regions of the models that draw a texture, the same maps the texture editor gets. A block: the six cube faces.
+  const blockMaps = await mcp.call("texture_uv_maps", { path: "textures/ruby_block.png" });
+  const cube = blockMaps.maps.find((m: { source: string }) => m.source === "block/ruby_block");
+  assert(cube && ["north", "south", "east", "west", "up", "down"].every((f) => cube.regions.some((r: { face: string }) => r.face === f)), `block cube faces: ${JSON.stringify(cube?.regions.map((r: { face: string }) => r.face))}`);
+  const up = cube.regions.find((r: { face: string }) => r.face === "up");
+  assert(up.width === 16 && up.height === 16 && cube.texWidth === 16, `cube face covers the 16x16 texture: ${JSON.stringify(up)}`);
+  // An entity: a Biped mob has named head and leg regions in the 64x64 box layout.
+  const mob = "textures/entity/zomb.png";
+  await mcp.call("create_texture", { path: mob, width: 64, height: 64 });
+  await mcp.call("create_element", { type: "living_entity", id: "zomb", values: { name: "Zomb", mobModelTexture: mob, mobModelName: "Biped" } });
+  const mobMaps = await mcp.call("texture_uv_maps", { path: mob });
+  const biped = mobMaps.maps[0];
+  assert(biped.source === "living_entity/zomb" && biped.texWidth === 64 && biped.texHeight === 64, `entity map: ${biped.source} ${biped.texWidth}x${biped.texHeight}`);
+  const head = biped.regions.find((r: { part: string; face: string }) => r.part === "head" && r.face === "front");
+  assert(head && head.x === 8 && head.y === 8 && head.width === 8 && head.height === 8, `head front region: ${JSON.stringify(head)}`);
+  assert(biped.regions.some((r: { part: string }) => /leg/.test(r.part)), `leg parts named: ${[...new Set(biped.regions.map((r: { part: string }) => r.part))].join(", ")}`);
+  const unused = await mcp.call("texture_uv_maps", { path: "textures/item/gem.png" });
+  assert(unused.maps.length === 0, "a texture no element draws has no maps");
+
   const ruby = await mcp.call("check_pixel_art", { path: "textures/ruby.png" });
   console.log("ruby.png check:", JSON.stringify(kinds(ruby)));
   console.log(`previews in ${out}`);

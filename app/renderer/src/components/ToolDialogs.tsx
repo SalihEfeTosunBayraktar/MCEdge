@@ -162,7 +162,7 @@ export function ImportMcreatorDialog({ language, onOpen, onClose }: { language: 
         {done ? (
           <div className="mcreator-report" data-testid="mcreator-report">
             <FormGroup title={t("mcreator.imported")}>
-              <p>{Object.entries(done.imported).map(([type, count]) => `${elementTypes().find((e) => e.id === type)?.name ?? type}: ${count}`).concat(`${t("mcreator.textures")}: ${done.textures}`).join(", ")}</p>
+              <p>{Object.entries(done.imported).map(([type, count]) => `${elementTypes().find((e) => e.id === type)?.name ?? t(`mcreator.kind.${type}` as StringKey)}: ${count}`).concat(`${t("mcreator.textures")}: ${done.textures}`).join(", ")}</p>
             </FormGroup>
             <FormGroup title={t("mcreator.leftOut")}>
               {done.leftOut.length === 0 && <p>{t("mcreator.nothing")}</p>}

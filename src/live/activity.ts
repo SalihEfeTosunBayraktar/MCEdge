@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -7,6 +7,7 @@ import { join } from "node:path";
  *   activity.jsonl         one line per MCP call of an agent (time, session, step, tool, target, field diff), newest last
  *   changes.jsonl          before/after of every file a call changed, for undo (src/live/timeline.ts), size-bounded
  *   notes.json             notes the user leaves for the agent (src/live/notes.ts)
+ *   running-<session>.json calls of a session that are running now (Q428); deleted when none is
  *   presence-<who>.json    a heartbeat: the app writes what the user has open, the MCP server who its client is
  */
 export const LIVE_DIR = join(".mcedge", "live");
@@ -47,6 +48,18 @@ export interface ActivityEntry {
   undoes?: string[];
   /** The task (.mcedge/tasks) the agent had claimed when it made the call. */
   task?: string;
+}
+
+/** A call that has started and not returned yet (Q428): the app shows it as working. */
+export interface RunningCall {
+  /** Call id, the same the finished call's activity line gets. */
+  call: string;
+  session: string;
+  client?: string;
+  tool: string;
+  target?: string;
+  /** ISO time the call started. */
+  at: string;
 }
 
 export interface FileChange {
@@ -116,4 +129,26 @@ export function readPresence(dir: string, who: Presence["who"]): Presence | unde
   } catch {
     return undefined;
   }
+}
+
+const runningFile = (dir: string, session: string) => join(dir, LIVE_DIR, `running-${session}.json`);
+
+/** Writes the calls one session has running; no calls removes the file. One writer per file: a session is one server run. */
+export function writeRunning(dir: string, session: string, calls: RunningCall[]): void {
+  if (!calls.length) return rmSync(runningFile(dir, session), { force: true });
+  liveDir(dir);
+  writeFileSync(runningFile(dir, session), JSON.stringify(calls) + "\n");
+}
+
+/** Calls running now in any session of the project; a call older than `staleMs` is a server that died, not a working one. */
+export function readRunning(dir: string, now = Date.now(), staleMs = 15 * 60_000): RunningCall[] {
+  const folder = join(dir, LIVE_DIR);
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).filter((f) => /^running-.+\.json$/.test(f)).flatMap((f) => {
+    try {
+      return (JSON.parse(readFileSync(join(folder, f), "utf8")) as RunningCall[]).filter((c) => now - Date.parse(c.at) < staleMs);
+    } catch {
+      return [];
+    }
+  });
 }

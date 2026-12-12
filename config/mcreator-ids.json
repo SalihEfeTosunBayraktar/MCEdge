@@ -233,5 +233,32 @@
   "Items.CHORUS_FRUIT_POPPED": "minecraft:popped_chorus_fruit",
   "Items.WOODEN_DOOR": "minecraft:oak_door",
   "Items.OAK_DOOR": "minecraft:oak_door"
- }
+ },
+ "$commentOther": "Workspace vocabulary the importer maps (src/import/mcreator.ts): tag lists by type, variable scopes, armor piece suffixes of \"CUSTOM:Armor.helmet\", and texture values that mean no texture.",
+ "tagTypes": {
+  "ITEMS": "item",
+  "BLOCKS": "block",
+  "ENTITIES": "entity_type",
+  "BIOMES": "biome",
+  "FUNCTIONS": "function",
+  "DAMAGE_TYPES": "damage_type",
+  "ENCHANTMENTS": "enchantment",
+  "GAME_EVENTS": "game_event"
+ },
+ "variableScopes": {
+  "session": "global_session",
+  "world": "global_world",
+  "map": "global_map",
+  "player_lifetime": "player_lifetime",
+  "player_persistent": "player_persistent"
+ },
+ "armorPieces": {
+  "helmet": "helmet",
+  "body": "chestplate",
+  "legs": "leggings",
+  "boots": "boots"
+ },
+ "noTexture": [
+  "From armor"
+ ]
 }

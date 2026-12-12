@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { typeFields, visibility, type Element, type ElementType, type OptionValue } from "../elements/model.ts";
 import { layerDirs, type Engine } from "./registry.ts";
+import UNAVAILABLE from "../../config/version-unavailable.json" with { type: "json" };
 
 /**
  * What an engine actually generates, by element type and field. Each template layer that generates element
@@ -82,6 +83,38 @@ export function unsupportedReason(type: ElementType, element: Element, coverage:
     }
   }
   return undefined;
+}
+
+/** Element type id -> field keys the game version does not have; "*" stands for the whole type. */
+export type Unavailable = Record<string, string[]>;
+export const WHOLE_TYPE = "*";
+
+/**
+ * Types and fields the engine's Minecraft version cannot have (config/version-unavailable.json, keyed by version):
+ * the game added them in a later update, so the editor says "not in this version" instead of "not generated".
+ * A field the game has but MCEdge does not generate yet stays out of this list and keeps the "not generated" badge.
+ */
+export function versionUnavailable(engine: Pick<Engine, "minecraft">): Unavailable {
+  return (UNAVAILABLE as Record<string, Unavailable>)[engine.minecraft] ?? {};
+}
+
+/** Problems in the version list: unknown types or fields, or a field the engine claims to generate. */
+export function unknownUnavailable(unavailable: Unavailable, coverage: Coverage, types: ReadonlyMap<string, ElementType>): string[] {
+  const problems: string[] = [];
+  for (const [typeId, keys] of Object.entries(unavailable)) {
+    const type = types.get(typeId);
+    if (!type) {
+      problems.push(`unknown type "${typeId}"`);
+      continue;
+    }
+    for (const key of keys) {
+      if (key === WHOLE_TYPE) {
+        if (coverage[typeId]) problems.push(`${typeId}: type is generated but listed as not in this version`);
+      } else if (!typeFields(type).some((f) => f.key === key)) problems.push(`${typeId}: unknown field "${key}"`);
+      else if (coverage[typeId]?.[key]) problems.push(`${typeId}: field "${key}" is generated but listed as not in this version`);
+    }
+  }
+  return problems;
 }
 
 /** Coverage entries that name a type or field the registry does not know (typos in layer.json). */

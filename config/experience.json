@@ -7,10 +7,10 @@
   ],
   "simple": {
     "sections": ["variables", "git"],
-    "panels": ["gradle", "scenarios"],
+    "panels": ["gradle", "scenarios", "profiler"],
     "menu": [
       "menu.importZip", "menu.importMcreator", "menu.exportWorkspace", "menu.runAnotherClient", "menu.joinServer", "top.buildAll", "menu.regenerate",
-      "menu.debugClient", "menu.runServer", "menu.stopServer", "menu.runGradleTask", "menu.cancelTask", "menu.clearCaches",
+      "menu.debugClient", "menu.debugServer", "menu.runServer", "menu.stopServer", "menu.runGradleTask", "menu.cancelTask", "menu.clearCaches",
       "menu.gradleConsole", "menu.reloadGradle", "menu.developerDocs", "menu.connectAgent"
     ],
     "pages": [

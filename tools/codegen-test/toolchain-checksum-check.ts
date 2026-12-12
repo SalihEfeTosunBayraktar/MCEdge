@@ -24,5 +24,5 @@ for (const kind of ["jdk", "gradle", "jdtls"] as const) {
     if (kind === "jdk") assert.ok(asked.at(-1)!.includes(encodeURIComponent(entry.release)), `${kind} ${version}: the pinned release is asked for`);
   }
 }
-assert.deepEqual(readdirSync(dir), [], "nothing is extracted");
+assert.deepEqual(readdirSync(dir).filter((n) => n !== ".locks"), [], "nothing is extracted");
 console.log(`toolchain-checksum-check OK (${asked.length} toolchains)`);

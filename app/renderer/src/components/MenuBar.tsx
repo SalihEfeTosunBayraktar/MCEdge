@@ -81,6 +81,7 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         { ...k("menu.createTexture"), onClick: when(p, cmd.createTexture) },
         { ...k("menu.importSounds"), onClick: when(p, () => cmd.importResources("sound")) },
         { ...k("menu.importModel"), onClick: when(p, () => cmd.importResources("model")) },
+        { ...k("menu.importEntityModel"), onClick: when(p, () => cmd.importResources("model", true)) },
         { ...k("menu.importStructure"), onClick: when(p, () => cmd.importResources("structure")) },
         { ...k("menu.importFont"), onClick: when(p, () => cmd.importResources("font")) },
       ],
@@ -103,6 +104,7 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         cmd.serverRunning
           ? { ...k("menu.stopServer"), onClick: cmd.stopServer }
           : { ...k("menu.runServer"), onClick: when(p && !cmd.building, cmd.runServer) },
+        { ...k("menu.debugServer"), onClick: when(p && !cmd.building && !cmd.serverRunning, cmd.debugServer) },
         sep,
         { ...k("menu.runGradleTask"), onClick: when(p && !cmd.building, cmd.runGradleTask) },
         { ...k("menu.cancelTask"), onClick: when(p && cmd.building, cmd.cancelTask) },
@@ -129,6 +131,7 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         sep,
         { ...k("panel.build"), onClick: when(p, () => cmd.showPanel("build")) },
         { ...k("panel.problems"), onClick: when(p, () => cmd.showPanel("problems")) },
+        { ...k("panel.agents"), onClick: when(p, () => cmd.showPanel("agents")) },
         { ...k("menu.aiPanel"), shortcut: "Ctrl+Shift+A", onClick: when(p, cmd.openAiPanel) },
       ],
     },

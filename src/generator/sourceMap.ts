@@ -17,7 +17,7 @@ export interface SourceMap {
   version: 1;
   engine: string;
   /** Path relative to the engine folder ("src/main/java/com/x/procedures/FooProcedure.java"). */
-  files: Record<string, { element: string; blocks?: [from: number, to: number, path: string][]; locked?: boolean }>;
+  files: Record<string, { element: string; blocks?: [from: number, to: number, path: string][]; locked?: boolean; edited?: boolean }>;
 }
 
 const MARK = "//@mcedge-block ";
@@ -80,7 +80,7 @@ function javaFiles(dir: string): string[] {
 }
 
 /** Writes the source map of a generated engine folder. */
-export function writeSourceMap(env: GenEnv, outDir: string, lockedPaths: readonly string[] = []): SourceMap {
+export function writeSourceMap(env: GenEnv, outDir: string, lockedPaths: readonly string[] = [], editedPaths: readonly string[] = []): SourceMap {
   const build = procedureBuild(env);
   const procedureClasses = new Map<string, { id: string; client: boolean }>();
   for (const unit of build.scope.procedures.values()) {
@@ -117,6 +117,8 @@ export function writeSourceMap(env: GenEnv, outDir: string, lockedPaths: readonl
   }
   // A locked file holds the user's code: its element stays, but generated lines no longer match blocks.
   for (const path of lockedPaths) if (files[path]) files[path] = { element: files[path].element, locked: true };
+  // A file with code edits (Q411) is generated but changed: its lines no longer match blocks either.
+  for (const path of editedPaths) if (files[path] && !files[path].locked) files[path] = { element: files[path].element, edited: true };
   const map: SourceMap = { version: 1, engine: env.engine.id, files };
   writeFileSync(join(outDir, SOURCE_MAP_FILE), JSON.stringify(map) + "\n");
   return map;

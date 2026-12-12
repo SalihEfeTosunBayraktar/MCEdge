@@ -164,9 +164,9 @@ function element(block: Element, env: GenEnv): ElementContext {
   // A Java model (type 4) is drawn by a block entity renderer, so the block gets a block entity (without slots when it
   // has no inventory); a missing model falls back to the cube.
   if (render === 4 && !(base === "" && javaBlockModel(env, block, `${env.modId}:textures/block/${block.id}.png`))) render = 10;
-  // Energy and tanks live in the block entity as well.
-  if ((render === 4 || isHologramSign(block) || block.hasEnergyStorage === true || block.isFluidTank === true) && block.hasInventory !== true) {
-    block = { ...block, hasInventory: true, inventorySize: 0, guiBoundTo: "", openGUIOnRightClick: false, inventoryInSlotIDs: [], inventoryOutSlotIDs: [] };
+  // Energy, tanks and the vibration listener (Q395) live in the block entity as well.
+  if ((render === 4 || isHologramSign(block) || block.hasEnergyStorage === true || block.isFluidTank === true || (block.sensitiveToVibration === true && !legacy)) && block.hasInventory !== true) {
+    block = { ...block, hasInventory: true, inventorySize: 0, guiBoundTo: "", openGUIOnRightClick: false, inventoryInSlotIDs: [], inventoryOutSlotIDs: [], noItemContainer: true };
   }
   const javaItem = render === 4 && !str(block.itemTexture) ? javaItemModel(env, block.id, str(block.customModelName), `${env.modId}:textures/block/${block.id}.png`) : undefined;
   const setType = SET_BASES.includes(base) ? str(block.blockSetType) : "";
@@ -656,6 +656,13 @@ ${facings("ceiling")}
   const hooks = fabricBlockHooks(env, block, blockRef);
   members.push(...hooks.members);
   tags.push(...hooks.tags);
+  // Game events a vibration-sensing block listens to (its block entity's listenable tag).
+  if (!legacy && block.sensitiveToVibration === true) {
+    for (const row of list<Record<string, unknown>>(block.vibrationalEvents)) {
+      const event = str(row.event);
+      if (event) tags.push({ registry: "game_event", tag: `${env.modId}:${id}_can_listen`, value: qualify(env, event) });
+    }
+  }
   client.setup.push(...hooks.clientSetup);
   if (signParts) client.setup.push(...signParts.setup);
   const layer = renderLayer(block, base, render);
@@ -686,6 +693,7 @@ ${facings("ceiling")}
     ...(hasItem ? itemForm(env, id, block.creativeTabs) : { tabItems: [], vanillaTab: "" }),
     hasItem,
     hasInventory: block.hasInventory === true,
+    noItemContainer: block.noItemContainer === true,
     itemConstant: derivedConstant(pascalConst(block), "Item"),
     wallConstant: derivedConstant(pascalConst(block), "Wall"),
     superClass: classes[base],

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Preferences } from "../../shared/api.ts";
 import { setMode } from "./experience.ts";
+import { layoutOf } from "./layouts.ts";
 import { setLanguage } from "./strings.ts";
 
 /** Text sizes as window zoom factors. */
@@ -58,11 +59,15 @@ export function applyPreferences(preferences: Preferences): void {
   setMode(preferences.mode ?? "advanced");
   const root = document.documentElement;
   root.dataset.theme = preferences.theme;
+  root.dataset.look = preferences.look ?? "workbench";
+  root.dataset.layout = layoutOf(preferences);
   root.dataset.contrast = preferences.highContrast ? "high" : "normal";
   root.dataset.palette = preferences.colorBlind ? "cb" : "default";
   motion = preferences.reducedMotion ?? "system";
   applyMotion();
   applyPerformance(preferences.performance);
-  root.style.setProperty("--font", `"${preferences.uiFont}", "Segoe UI", sans-serif`);
+  // The modern look has its own system font in CSS; the stored default (the Workbench's) must not cover it, a font the user picked does.
+  if (preferences.look === "modern" && (!preferences.uiFont || preferences.uiFont === UI_FONTS[0])) root.style.removeProperty("--font");
+  else root.style.setProperty("--font", `"${preferences.uiFont}", "Segoe UI", sans-serif`);
   root.style.setProperty("--mono", `"${preferences.codeFont}", Consolas, monospace`);
 }

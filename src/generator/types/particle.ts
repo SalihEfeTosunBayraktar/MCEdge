@@ -3,15 +3,15 @@ import { resolve } from "node:path";
 import type { Element } from "../../elements/model.ts";
 import { jfloat, pascal, str } from "../java.ts";
 import { readPng } from "../png.ts";
-import { procedureCall } from "../procedures.ts";
+import { procedureCall, procedureCallById } from "../procedures.ts";
 import { registryClass } from "../registries.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
 
 /**
  * Particles: a simple particle type registered in <Mod>ParticleTypes plus a client particle class and its
  * provider, registered on the physical client. A texture taller than wide in whole squares is a strip of frames,
- * split into one sprite per frame. The rotation provider needs a vector-returning procedure, which procedures
- * cannot return yet, so it is not generated.
+ * split into one sprite per frame. The rotation provider is a procedure returning a vector: the rotation of the
+ * quad in degrees around x, y and z (applied in that order); without one the particle faces the camera.
  */
 
 const REG = "ParticleTypes";
@@ -47,6 +47,36 @@ function names(env: GenEnv): Names {
   };
 }
 
+/** The override turning the quad by the vector the rotation provider returns (degrees around x, then y, then z). */
+function rotationMember(env: GenEnv, call: string): string {
+  if (env.mc === "1.16.5") {
+    const M = "net.minecraft.util.math.vector";
+    // The renderer builds the quad from the camera's own quaternion: swap it for the turn while super draws, then put it back.
+    return `    @Override
+    public void render(com.mojang.blaze3d.vertex.IVertexBuilder buffer, net.minecraft.client.renderer.ActiveRenderInfo camera, float partialTicks) {
+        ${M}.Vector3d turn = ${call};
+        ${M}.Quaternion rotation = new ${M}.Quaternion(${M}.Vector3f.XP, (float) turn.x, true);
+        rotation.mul(new ${M}.Quaternion(${M}.Vector3f.YP, (float) turn.y, true));
+        rotation.mul(new ${M}.Quaternion(${M}.Vector3f.ZP, (float) turn.z, true));
+        ${M}.Quaternion facing = camera.rotation();
+        ${M}.Quaternion saved = facing.copy();
+        facing.set(rotation.i(), rotation.j(), rotation.k(), rotation.r());
+        try {
+            super.render(buffer, camera, partialTicks);
+        } finally {
+            facing.set(saved.i(), saved.j(), saved.k(), saved.r());
+        }
+    }`;
+  }
+  return `    @Override
+    public net.minecraft.client.particle.SingleQuadParticle.FacingCameraMode getFacingCameraMode() {
+        return (rotation, camera, partialTicks) -> {
+            net.minecraft.world.phys.Vec3 turn = ${call};
+            rotation.identity().rotateX((float) Math.toRadians(turn.x)).rotateY((float) Math.toRadians(turn.y)).rotateZ((float) Math.toRadians(turn.z));
+        };
+    }`;
+}
+
 function element(particle: Element, env: GenEnv): ElementContext {
   const n = names(env);
   const pkg = env.project.mod.package;
@@ -67,6 +97,10 @@ function element(particle: Element, env: GenEnv): ElementContext {
   const scaleCall = procedureCall(env, "particle", particle, "scaleProcedure", deps);
   const expiry = procedureCall(env, "particle", particle, "additionalExpiryCondition", deps);
   const speed = Number(particle.speedFactor);
+  const rotationCall = procedureCallById(env, particle.rotationProvider, {
+    ...deps, speedX: "this.xd", speedY: "this.yd", speedZ: "this.zd", age: "this.age",
+    angularVelocity: angular ? "this.angularVelocity" : "0.0", angularAcceleration: angular ? "this.angularAcceleration" : "0.0",
+  }, `particle/${particle.id}: rotation provider`, "vector");
   const ctor = [
     `this.setSize(${jfloat(particle.width)}, ${jfloat(particle.height)});`,
     ...(!scaleCall && (scale !== 1 || fixed) ? [`this.quadSize ${fixed ? `= 0.15F *` : "*="} ${jfloat(scale)};`] : []),
@@ -90,6 +124,8 @@ function element(particle: Element, env: GenEnv): ElementContext {
     ? `    @Override\n    public ${n.base}.Layer getLayer() {\n        return ${n.base}.Layer.${renderType};\n    }`
     : `    @Override\n    public ${n.renderType} getRenderType() {\n        return ${n.renderType}.PARTICLE_SHEET_${renderType};\n    }`);
   if (scaleCall) members.push(`    @Override\n    public float getQuadSize(float partialTick) {\n        return ${fixed ? "0.15F" : "super.getQuadSize(partialTick)"} * (float) ${scaleCall};\n    }`);
+
+  if (rotationCall) members.push(rotationMember(env, rotationCall));
 
   const superCall = env.mc === "26.3" ? "super(world, x, y, z, spriteSet.first());" : "super(world, x, y, z);";
   const code = `package ${pkg}.client.particle;

@@ -2117,6 +2117,185 @@ ${j.Block}.dropResources(world.getBlockState(pos), (${j.Level}) world, pos);
 world.destroyBlock(pos, false);
 }`),
   },
+  // ---- crops in front of an entity (G7) ----
+  // The block cells of a rectangle in front of an entity, turned by its yaw: `forward` is the distance of its first row (negative:
+  // behind), `depth` rows go on from there, `width` cells across are centred on the entity. At the height of its feet; no cell twice.
+  frontCells: {
+    uses: ["pos", "yaw"],
+    code: all((j) => `static java.util.List<${j.BlockPos}> frontCells(${j.Entity} entity, double forward, double width, double depth) {
+java.util.List<${j.BlockPos}> cells = new java.util.ArrayList<>();
+if (entity == null) return cells;
+double angle = Math.toRadians(yaw(entity));
+double fx = -Math.sin(angle), fz = Math.cos(angle);
+int rows = Math.max(1, (int) Math.round(depth)), cols = Math.max(1, (int) Math.round(width));
+int y = (int) Math.floor(entity.getY() + 0.5);
+java.util.Set<Long> seen = new java.util.HashSet<>();
+for (int d = 0; d < rows; d++) {
+for (int s = 0; s < cols; s++) {
+double along = forward + d, across = s - (cols - 1) / 2.0;
+int x = (int) Math.floor(entity.getX() + fx * along + fz * across + 1.0E-6);
+int z = (int) Math.floor(entity.getZ() + fz * along - fx * across + 1.0E-6);
+${j.BlockPos} cell = pos(x, y, z);
+if (seen.add(cell.asLong())) cells.add(cell);
+}
+}
+return cells;
+}`),
+  },
+  // The first player riding the entity.
+  riderPlayer: {
+    code: all((j) => `static ${j.Player} riderPlayer(${j.Entity} entity) {
+if (entity == null) return null;
+for (${j.Entity} passenger : entity.getPassengers()) if (passenger instanceof ${j.Player}) return (${j.Player}) passenger;
+return null;
+}`),
+  },
+  // The item list of a living entity's own inventory (its bound GUI's slots); empty when it has none.
+  ownItems: {
+    code: all((j) => `@SuppressWarnings("unchecked")
+static java.util.List<${j.ItemStack}> ownItems(${j.Entity} entity) {
+try {
+Object inventory = entity.getClass().getField("inventory").get(entity);
+return (java.util.List<${j.ItemStack}>) inventory.getClass().getField("items").get(inventory);
+} catch (ReflectiveOperationException | RuntimeException e) {
+return java.util.Collections.emptyList();
+}
+}`),
+  },
+  // Puts a stack into a list of slots (merging into equal stacks first); returns what did not fit.
+  storeStack: {
+    code: legacyModern(
+      (j) => `static ${j.ItemStack} storeStack(java.util.List<${j.ItemStack}> slots, ${j.ItemStack} stack) {
+${j.ItemStack} rest = stack.copy();
+for (int i = 0; i < slots.size() && !rest.isEmpty(); i++) {
+${j.ItemStack} slot = slots.get(i);
+if (slot.isEmpty() || !${j.ItemStack}.isSame(slot, rest) || !${j.ItemStack}.tagMatches(slot, rest)) continue;
+int moved = Math.min(rest.getCount(), slot.getMaxStackSize() - slot.getCount());
+if (moved > 0) {
+slot.grow(moved);
+rest.shrink(moved);
+}
+}
+for (int i = 0; i < slots.size() && !rest.isEmpty(); i++) {
+if (!slots.get(i).isEmpty()) continue;
+slots.set(i, rest.copy());
+rest.setCount(0);
+}
+return rest;
+}`,
+      (j) => `static ${j.ItemStack} storeStack(java.util.List<${j.ItemStack}> slots, ${j.ItemStack} stack) {
+${j.ItemStack} rest = stack.copy();
+for (int i = 0; i < slots.size() && !rest.isEmpty(); i++) {
+${j.ItemStack} slot = slots.get(i);
+if (slot.isEmpty() || !${j.ItemStack}.isSameItemSameComponents(slot, rest)) continue;
+int moved = Math.min(rest.getCount(), slot.getMaxStackSize() - slot.getCount());
+if (moved > 0) {
+slot.grow(moved);
+rest.shrink(moved);
+}
+}
+for (int i = 0; i < slots.size() && !rest.isEmpty(); i++) {
+if (!slots.get(i).isEmpty()) continue;
+slots.set(i, rest.copy());
+rest.setCount(0);
+}
+return rest;
+}`),
+  },
+  // Breaks every ripe crop (a block in `tag` whose integer `property` is at its highest value) in the cells in front of the
+  // entity and sends its loot where `collect` says: "ground", "rider" (the riding player's inventory, the rest at their feet)
+  // or "inventory" (the entity's own slots, the rest on the ground). A replanted crop goes back to its lowest age and takes one
+  // seed (the crop's own item) out of the loot.
+  harvestCrops: {
+    uses: ["frontCells", "entityLevel", "blockInTag", "dropItem", "giveItem", "riderPlayer", "ownItems", "storeStack"],
+    code: all((j) => `static void harvestCrops(${j.Entity} entity, double forward, double width, double depth, boolean replant, String collect, String tag, String property) {
+${j.Level} level = entityLevel(entity);
+if (level == null || level.isClientSide()) return;
+${j.Player} rider = collect.equals("rider") ? riderPlayer(entity) : null;
+java.util.List<${j.ItemStack}> own = collect.equals("inventory") ? ownItems(entity) : java.util.Collections.emptyList();
+for (${j.BlockPos} cell : frontCells(entity, forward, width, depth)) {
+${j.BlockState} state = level.getBlockState(cell);
+if (!blockInTag(state, tag)) continue;
+${j.IntegerProperty} age = null;
+for (${j.Property}<?> candidate : state.getProperties()) {
+if (candidate.getName().equals(property) && candidate instanceof ${j.IntegerProperty}) age = (${j.IntegerProperty}) candidate;
+}
+if (age == null || state.getValue(age) < java.util.Collections.max(age.getPossibleValues())) continue;
+java.util.List<${j.ItemStack}> loot = new java.util.ArrayList<>(${j.Block}.getDrops(state, (${j.ServerLevel}) level, cell, level.getBlockEntity(cell)));
+if (replant) {
+${j.Item} seed = state.getBlock().asItem();
+for (${j.ItemStack} stack : loot) {
+if (stack.getItem() != seed) continue;
+stack.shrink(1);
+break;
+}
+level.setBlock(cell, state.setValue(age, java.util.Collections.min(age.getPossibleValues())), 3);
+} else {
+level.destroyBlock(cell, false);
+}
+for (${j.ItemStack} stack : loot) {
+if (stack.isEmpty()) continue;
+if (rider != null) giveItem(rider, stack);
+else dropItem(level, cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5, own.isEmpty() ? stack : storeStack(own, stack));
+}
+}
+}`),
+  },
+  // Plants one seed per free farmland cell in the cells in front of the entity, taking it from the riding player's inventory
+  // ("rider") or the entity's own slots ("inventory"). A seed is an item that places a crop (a block item whose block is in
+  // minecraft:crops); `seed` names one item, empty takes any.
+  plantSeeds: {
+    uses: ["frontCells", "entityLevel", "blockInTag", "riderPlayer", "ownItems", "item"],
+    code: legacyModern(
+      (j) => `static void plantSeeds(${j.Entity} entity, double forward, double width, double depth, String from, String seed) {
+${j.Level} level = entityLevel(entity);
+if (level == null || level.isClientSide()) return;
+${j.Player} rider = from.equals("rider") ? riderPlayer(entity) : null;
+java.util.List<${j.ItemStack}> slots = new java.util.ArrayList<>();
+if (rider != null) {
+for (int i = 0; i < rider.inventory.getContainerSize(); i++) slots.add(rider.inventory.getItem(i));
+} else if (from.equals("inventory")) {
+slots.addAll(ownItems(entity));
+}
+${j.Item} wanted = seed.isEmpty() ? null : item(seed);
+for (${j.BlockPos} cell : frontCells(entity, forward, width, depth)) {
+if (!level.getBlockState(cell).isAir() || !level.getBlockState(cell.below()).is(${j.Blocks}.FARMLAND)) continue;
+for (${j.ItemStack} stack : slots) {
+if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.item.BlockItem)) continue;
+if (wanted != null ? stack.getItem() != wanted : !blockInTag(((net.minecraft.item.BlockItem) stack.getItem()).getBlock().defaultBlockState(), "minecraft:crops")) continue;
+${j.BlockState} crop = ((net.minecraft.item.BlockItem) stack.getItem()).getBlock().defaultBlockState();
+if (!crop.canSurvive(level, cell)) continue;
+level.setBlock(cell, crop, 3);
+stack.shrink(1);
+break;
+}
+}
+}`,
+      (j) => `static void plantSeeds(${j.Entity} entity, double forward, double width, double depth, String from, String seed) {
+${j.Level} level = entityLevel(entity);
+if (level == null || level.isClientSide()) return;
+${j.Player} rider = from.equals("rider") ? riderPlayer(entity) : null;
+java.util.List<${j.ItemStack}> slots = new java.util.ArrayList<>();
+if (rider != null) {
+for (int i = 0; i < rider.getInventory().getContainerSize(); i++) slots.add(rider.getInventory().getItem(i));
+} else if (from.equals("inventory")) {
+slots.addAll(ownItems(entity));
+}
+${j.Item} wanted = seed.isEmpty() ? null : item(seed);
+for (${j.BlockPos} cell : frontCells(entity, forward, width, depth)) {
+if (!level.getBlockState(cell).isAir() || !level.getBlockState(cell.below()).is(${j.Blocks}.FARMLAND)) continue;
+for (${j.ItemStack} stack : slots) {
+if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.world.item.BlockItem)) continue;
+if (wanted != null ? stack.getItem() != wanted : !blockInTag(((net.minecraft.world.item.BlockItem) stack.getItem()).getBlock().defaultBlockState(), "minecraft:crops")) continue;
+${j.BlockState} crop = ((net.minecraft.world.item.BlockItem) stack.getItem()).getBlock().defaultBlockState();
+if (!crop.canSurvive(level, cell)) continue;
+level.setBlock(cell, crop, 3);
+stack.shrink(1);
+break;
+}
+}
+}`),
+  },
   // ---- looking, nearby entities ----
   // The block a ray from the entity's eyes along its view, `distance` blocks long, ends in (X, Y or Z of its position).
   lookBlock: {
@@ -2196,10 +2375,18 @@ level.addFreshEntity(entity);
   },
   // ---- energy (block energy storage is generated for 1.16.5 only) ----
   // Energy of a block: the Forge and NeoForge capabilities reach any mod's block; Fabric API has no energy, so Fabric
-  // reaches blocks of this mod. 26.3 moves energy inside transactions.
+  // reaches blocks of this mod. 26.3 moves energy inside transactions. Every engine has an energyHandler, so the blocks
+  // using it count as generated there (Q401: 1.16.5 and Fabric reported them as not generated).
   energyHandler: {
     uses: ["pos", "level"],
     code: {
+      "1.16.5": (j) => `static net.minecraftforge.energy.IEnergyStorage energyHandler(${j.LevelAccessor} world, double x, double y, double z) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity == null ? null : entity.getCapability(net.minecraftforge.energy.CapabilityEnergy.ENERGY, null).orElse(null);
+}`,
+      fabric: (j) => `static BlockDataHolder energyHandler(${j.LevelAccessor} world, double x, double y, double z) {
+return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? holder : null;
+}`,
       "neoforge-1.21.5": (j) => `static net.neoforged.neoforge.energy.IEnergyStorage energyHandler(${j.LevelAccessor} world, double x, double y, double z) {
 ${j.Level} level = level(world);
 return level == null ? null : level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, pos(x, y, z), null);
@@ -2312,6 +2499,52 @@ left -= moved;
 return;
 }
 holder.receiveEnergy((int) amount);
+}`,
+    },
+  },
+  // Moves up to an amount of energy from one block to another, within both storages' limits; returns what moved (Q401).
+  // Both sides are asked first without moving anything, so nothing is lost when the target takes less.
+  moveEnergy: {
+    uses: ["energyHandler"],
+    code: {
+      "1.16.5": (j) => `static double moveEnergy(${j.LevelAccessor} world, double x, double y, double z, double x2, double y2, double z2, double amount) {
+net.minecraftforge.energy.IEnergyStorage from = energyHandler(world, x, y, z);
+net.minecraftforge.energy.IEnergyStorage to = energyHandler(world, x2, y2, z2);
+if (from == null || to == null || amount <= 0) return 0;
+int moved = to.receiveEnergy(from.extractEnergy((int) amount, true), true);
+return moved > 0 ? to.receiveEnergy(from.extractEnergy(moved, false), false) : 0;
+}`,
+      "neoforge-1.21.5": (j) => `static double moveEnergy(${j.LevelAccessor} world, double x, double y, double z, double x2, double y2, double z2, double amount) {
+var from = energyHandler(world, x, y, z);
+var to = energyHandler(world, x2, y2, z2);
+if (from == null || to == null || amount <= 0) return 0;
+int moved = to.receiveEnergy(from.extractEnergy((int) amount, true), true);
+return moved > 0 ? to.receiveEnergy(from.extractEnergy(moved, false), false) : 0;
+}`,
+      "neoforge-26.3": (j) => `static double moveEnergy(${j.LevelAccessor} world, double x, double y, double z, double x2, double y2, double z2, double amount) {
+var from = energyHandler(world, x, y, z);
+var to = energyHandler(world, x2, y2, z2);
+if (from == null || to == null || amount <= 0) return 0;
+int moved;
+try (var simulation = net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+int out = from.extract((int) amount, simulation);
+moved = out > 0 ? to.insert(out, simulation) : 0;
+}
+if (moved <= 0) return 0;
+try (var transaction = net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+int out = from.extract(moved, transaction);
+if (out != moved || to.insert(out, transaction) != out) return 0;
+transaction.commit();
+return out;
+}
+}`,
+      // BlockDataHolder: the simulated receive and extract of this mod's block entities (Team Reborn Energy inside).
+      fabric: (j) => `static double moveEnergy(${j.LevelAccessor} world, double x, double y, double z, double x2, double y2, double z2, double amount) {
+var from = energyHandler(world, x, y, z);
+var to = energyHandler(world, x2, y2, z2);
+if (from == null || to == null || amount <= 0) return 0;
+int moved = to.receiveEnergy(from.extractEnergy((int) amount, true), true);
+return moved > 0 ? to.receiveEnergy(from.extractEnergy(moved, false), false) : 0;
 }`,
     },
   },

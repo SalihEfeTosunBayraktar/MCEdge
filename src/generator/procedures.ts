@@ -295,7 +295,7 @@ export function procedureCall(env: GenEnv, typeId: string, element: Element, fie
  * Call expression of a procedure named outside an element field (a block field of an embedded program, a list row):
  * undefined when empty, not generated, or not returning `returns` (each reported as a build warning under `where`).
  */
-export function procedureCallById(env: GenEnv, procedureId: unknown, deps: Partial<Record<Dependency, string>>, where: string, returns?: "logic" | "number"): string | undefined {
+export function procedureCallById(env: GenEnv, procedureId: unknown, deps: Partial<Record<Dependency, string>>, where: string, returns?: "logic" | "number" | "vector"): string | undefined {
   if (typeof procedureId !== "string" || !procedureId) return undefined;
   return callIn(procedureBuild(env), procedureId, deps, where, returns);
 }
@@ -308,7 +308,7 @@ export function procedureReturnType(env: GenEnv, procedureId: unknown): string |
 }
 
 /** procedureCallById within a build, also while it is being made. */
-function callIn(build: Pick<ProcedureBuild, "env" | "compiled" | "scope" | "warnings">, procedureId: string, deps: Partial<Record<Dependency, string>>, where: string, returns?: "logic" | "number"): string | undefined {
+function callIn(build: Pick<ProcedureBuild, "env" | "compiled" | "scope" | "warnings">, procedureId: string, deps: Partial<Record<Dependency, string>>, where: string, returns?: "logic" | "number" | "vector"): string | undefined {
   const unit = build.compiled.has(procedureId) ? build.scope.procedures.get(procedureId) : undefined;
   if (!unit) {
     build.warnings.push(`${where} uses procedure "${procedureId}", which is not generated`);

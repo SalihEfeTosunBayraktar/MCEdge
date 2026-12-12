@@ -8,11 +8,11 @@
  * and the baseline are in docs/audit/ (tools/audit/report.ts), and a threshold that is exceeded fails the run.
  *
  *   npm run build:app
- *   npm run audit:resources -- [--cycles=12] [--switches=40] [--label=run] [--update-baseline]
+ *   npm run audit:resources -- [--cycles=25] [--switches=40] [--label=run] [--update-baseline]
  *
  * Nothing shows on screen (cdp.ts's hidden window). Skipped while C:/BrainOS/.ingame exists.
  */
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { copyProject, expandFolders, launchApp, type App } from "./cdp.ts";
 import { makeTempDir } from "../test-temp.ts";
@@ -22,7 +22,8 @@ stopIfInGame();
 const args = process.argv.slice(2);
 const option = (name: string, fallback: number) => Number(args.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? fallback);
 const label = args.find((a) => a.startsWith("--label="))?.split("=")[1] ?? "run";
-const CYCLES = option("cycles", 12);
+// The default is the length of the committed baseline (25): slopes of a shorter run include the one-off steps (Q414).
+const CYCLES = option("cycles", 25);
 const SWITCHES = option("switches", 40);
 const SOURCE = process.env.PERF_PROJECT ?? "C:/MyProjects/AI-Assisted/ETREconomy-MCEdge";
 // Q377 bisect variants: --only=<step>[,<step>] runs only those steps of the cycle; --close-editors closes every open
@@ -405,6 +406,13 @@ try {
   await app.close();
 }
 
+const baselineFile = join(import.meta.dirname, "../../docs/audit/baseline-app.json");
+const baselineCycles = existsSync(baselineFile) ? (JSON.parse(readFileSync(baselineFile, "utf8")).options?.cycles as number | undefined) : undefined;
+if (baselineCycles !== undefined && baselineCycles !== CYCLES) {
+  const warning = `WARNING: this run has ${CYCLES} cycles, the baseline was recorded at ${baselineCycles}; slopes of a different length are not comparable (a one-off step weighs more in a short run)`;
+  console.warn(warning);
+  notes.push(warning);
+}
 const load = Math.max(loadBefore, machineCpuPct());
 if (load > 50) notes.push(`machine CPU load was ${load}% around the run (other sessions' UI tests): times and CPU are noisy; memory and counts are not affected`);
 const series: Record<string, number[]> = {};

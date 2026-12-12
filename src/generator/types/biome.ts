@@ -1,15 +1,46 @@
 import type { Element } from "../../elements/model.ts";
-import { blockExpr, list, qualify, str } from "../java.ts";
+import { blockExpr, idClass, list, qualify, str } from "../java.ts";
 import { modClassName } from "../registries.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
 
 /**
  * Biomes: a worldgen biome file (1.16.5: with its own configured surface builder) with climate, colors, sounds,
  * particles, mob spawns, the chosen vanilla features and structures, and a tree feature (vanilla shapes or the
- * custom stem/leaves blocks). Biomes appear in this mod's dimensions, which also read their ground blocks and
- * generation parameters. Adding biomes to the vanilla overworld, caves or nether needs the noise-settings injection
- * MCreator uses and is not generated; custom tree vines and fruits need tree decorator classes and are not either.
+ * custom stem/leaves blocks, with hanging vines and fruits). Biomes appear in this mod's dimensions, which also read
+ * their ground blocks and generation parameters.
+ *
+ * Overworld placement (Q396, spawnBiome, spawnInCaves, the gen* climate ranges): vanilla's overworld preset is
+ * hardcoded Java (MultiNoiseBiomeSourceParameterList.Preset) that no datapack can extend, and a datapack override of
+ * the overworld dimension would have to copy the whole vanilla list and replace it for every other mod. So the 4
+ * modern engines get a small mixin that appends this mod's climate points to the preset's list (Fabric natively,
+ * NeoForge through its mixin support), and 1.16.5 uses Forge's BiomeManager with a registered biome. The biome's
+ * ground blocks are only read by this mod's dimensions: vanilla's overworld surface rules still decide the surface.
+ * Nether placement (spawnBiomeNether) is not generated.
  */
+
+/** Hanging tree decorations (probability per leaf, blocks that must be free in the hanging direction). */
+const VINES = { probability: 0.25, free: 2 };
+const FRUITS = { probability: 0.1, free: 1 };
+
+/** A min/max range field as [min, max] in order, with a fallback when it is not stored. */
+function range(value: unknown, fallback: [number, number]): [number, number] {
+  const r = (value ?? {}) as { min?: unknown; max?: unknown };
+  const a = Number(r.min ?? fallback[0]), b = Number(r.max ?? fallback[1]);
+  return Number.isFinite(a) && Number.isFinite(b) ? [Math.min(a, b), Math.max(a, b)] : fallback;
+}
+
+/**
+ * Climate rows of the biome's Overworld placement, each [temperature, humidity, continentalness, erosion, weirdness]
+ * as min/max pairs followed by the depth min/max (vanilla's surface biomes sit at depth 0 and 1; a cave biome spans genDepth).
+ */
+export function overworldRows(biome: Record<string, unknown>): number[][] {
+  const climate = [range(biome.genTemperature, [-0.5, 0.5]), range(biome.genHumidity, [-0.5, 0.5]), range(biome.genContinentalness, [0.3, 1]),
+    range(biome.genErosion, [-0.5, 0.5]), range(biome.genWeirdness, [-1, 1])].flat();
+  const rows: number[][] = [];
+  if (biome.spawnBiome !== false) rows.push([...climate, 0, 0], [...climate, 1, 1]);
+  if (biome.spawnInCaves === true) rows.push([...climate, ...range(biome.genDepth, [0.2, 0.9])]);
+  return rows;
+}
 
 type Row = Record<string, unknown>;
 type Json = Record<string, unknown>;
@@ -147,6 +178,10 @@ function treeFeature(env: GenEnv, biome: Element): Json {
   const [foliageType, radius, offset, ...rest] = shape.foliage as [string, number, number, ...number[]];
   const log = custom ? qualify(env, str(biome.treeStem)) : shape.log;
   const leaves = custom ? qualify(env, str(biome.treeBranch)) : shape.leaves;
+  const hanging = (block: unknown, hang: typeof VINES): Json[] => (str(block) ? [{
+    type: "minecraft:attached_to_leaves", probability: hang.probability, exclusion_radius_xz: 1, exclusion_radius_y: 0,
+    block_provider: provider(env, qualify(env, str(block))), required_empty_blocks: hang.free, directions: ["down"],
+  }] : []);
   const logProps = custom ? undefined : { axis: "y" };
   const leafProps = custom ? undefined : { distance: "7", persistent: "false", waterlogged: "false" };
   const foliage: Json = { type: foliageType, radius, offset };
@@ -159,7 +194,8 @@ function treeFeature(env: GenEnv, biome: Element): Json {
     foliage_provider: provider(env, leaves, leafProps),
     trunk_placer: { type: trunkType, base_height: custom ? Math.min(Number(biome.minHeight), 32) : base, height_rand_a: a, height_rand_b: b },
     foliage_placer: foliage,
-    decorators: [],
+    // Custom vines and fruits hang below the leaves (vanilla's mangrove propagule decorator); no vanilla vine placer takes another block.
+    decorators: custom ? [...hanging(biome.treeVines, VINES), ...hanging(biome.treeFruits, FRUITS)] : [],
   };
   const dirt = qualify(env, str(biome.undergroundBlock) || "minecraft:dirt");
   if (env.mc === "26.3") {
@@ -301,8 +337,24 @@ function runtime1165(env: GenEnv, biomes: ElementContext[]): { sources: JavaSour
   const fields: string[] = [];
   const setup: string[] = [];
   const load: string[] = [];
+  const registered: string[] = [];
+  let decorators = false;
   for (const b of biomes) {
     const c = String(b.constant);
+    if (b.spawnBiome !== false) {
+      // Overworld placement: a code biome of the same id gives the biome layers an id (the layers read WorldGenRegistries.BIOME,
+      // the datapack file replaces its content), then Forge's BiomeManager lists it for its climate category.
+      const [t0, t1] = range(b.genTemperature, [-0.5, 0.5]);
+      const category = (t0 + t1) / 2 <= -0.45 ? "ICY" : (t0 + t1) / 2 < 0.2 ? "COOL" : (t0 + t1) / 2 < 0.55 ? "WARM" : "DESERT";
+      const key = `net.minecraft.util.RegistryKey.create(net.minecraft.util.registry.Registry.BIOME_REGISTRY, ${rl(`${env.modId}:${b.id}`)})`;
+      registered.push(`event.getRegistry().register(new net.minecraft.world.biome.Biome.Builder().precipitation(net.minecraft.world.biome.Biome.RainType.NONE).biomeCategory(net.minecraft.world.biome.Biome.Category.NONE)
+                .depth(0.1F).scale(0.2F).temperature(0.8F).downfall(0.4F)
+                .specialEffects(new net.minecraft.world.biome.BiomeAmbience.Builder().waterColor(4159204).waterFogColor(329011).fogColor(12638463).skyColor(7972607).build())
+                .mobSpawnSettings(net.minecraft.world.biome.MobSpawnInfo.EMPTY).generationSettings(net.minecraft.world.biome.BiomeGenerationSettings.EMPTY).build()
+                .setRegistryName(${rl(`${env.modId}:${b.id}`)}));`);
+      setup.push(`net.minecraftforge.common.BiomeManager.addBiome(net.minecraftforge.common.BiomeManager.BiomeType.${category}, new net.minecraftforge.common.BiomeManager.BiomeEntry(${key}, 10));
+            net.minecraftforge.common.BiomeDictionary.addTypes(${key}, net.minecraftforge.common.BiomeDictionary.Type.OVERWORLD);`);
+    }
     const nether = b.spawnBiomeNether === true;
     fields.push(`    private static net.minecraft.world.gen.surfacebuilders.ConfiguredSurfaceBuilder<?> ${c}_SURFACE;`);
     setup.push(`${c}_SURFACE = net.minecraft.util.registry.Registry.register(net.minecraft.util.registry.WorldGenRegistries.CONFIGURED_SURFACE_BUILDER, ${rl(`${env.modId}:${b.id}`)},
@@ -312,9 +364,12 @@ function runtime1165(env: GenEnv, biomes: ElementContext[]): { sources: JavaSour
     if (trees > 0 && Number(b.treeType) === 1) {
       fields.push(`    private static net.minecraft.world.gen.feature.ConfiguredFeature<?, ?> ${c}_TREE;`);
       const g = "net.minecraft.world.gen";
+      const hanging = [[b.treeVines, VINES], [b.treeFruits, FRUITS]].filter(([block]) => str(block))
+        .map(([block, hang]) => `new Hanging(${state(block, "minecraft:vine")}, ${(hang as typeof VINES).probability}F, ${(hang as typeof VINES).free})`);
+      decorators ||= hanging.length > 0;
       setup.push(`${c}_TREE = net.minecraft.util.registry.Registry.register(net.minecraft.util.registry.WorldGenRegistries.CONFIGURED_FEATURE, ${rl(`${env.modId}:${b.id}_tree`)},
                     ${g}.feature.Feature.TREE.configured(new ${g}.feature.BaseTreeFeatureConfig.Builder(new ${g}.blockstateprovider.SimpleBlockStateProvider(${state(b.treeStem, "minecraft:oak_log")}), new ${g}.blockstateprovider.SimpleBlockStateProvider(${state(b.treeBranch, "minecraft:oak_leaves")}),
-                            new ${g}.foliageplacer.BlobFoliagePlacer(${g}.feature.FeatureSpread.fixed(2), ${g}.feature.FeatureSpread.fixed(0), 3), new ${g}.trunkplacer.StraightTrunkPlacer(${Math.min(Number(b.minHeight), 32)}, 2, 0), new ${g}.feature.TwoLayerFeature(1, 0, 1)).ignoreVines().build())
+                            new ${g}.foliageplacer.BlobFoliagePlacer(${g}.feature.FeatureSpread.fixed(2), ${g}.feature.FeatureSpread.fixed(0), 3), new ${g}.trunkplacer.StraightTrunkPlacer(${Math.min(Number(b.minHeight), 32)}, 2, 0), new ${g}.feature.TwoLayerFeature(1, 0, 1)).ignoreVines()${hanging.length ? `.decorators(com.google.common.collect.ImmutableList.of(${hanging.join(", ")}))` : ""}.build())
                             .decorated(${g}.feature.Features.Placements.HEIGHTMAP_SQUARE).count(${trees}));`);
       body.push(`event.getGeneration().addFeature(${g}.GenerationStage.Decoration.VEGETAL_DECORATION, ${c}_TREE);`);
     }
@@ -339,15 +394,131 @@ ${fields.join("\n")}
     public static void load(net.minecraftforge.event.world.BiomeLoadingEvent event) {
         ${load.join("\n        ")}
     }
-}
+${registered.length ? `
+    /** Placeholders of the Overworld biomes: the biome layers read their ids from the registry, the datapack files replace the content. */
+    public static void registerBiomes(net.minecraftforge.event.RegistryEvent.Register<net.minecraft.world.biome.Biome> event) {
+        ${registered.join("\n        ")}
+    }
+` : ""}${decorators ? `
+    /** A custom block hanging below tree leaves (tree vines and fruits): vanilla's vine decorators only place vines. */
+    public static final class Hanging extends net.minecraft.world.gen.treedecorator.TreeDecorator {
+        public static final com.mojang.serialization.Codec<Hanging> CODEC = com.mojang.serialization.codecs.RecordCodecBuilder.create((instance) -> instance.group(
+                net.minecraft.block.BlockState.CODEC.fieldOf("state").forGetter((d) -> d.state),
+                com.mojang.serialization.Codec.FLOAT.fieldOf("probability").forGetter((d) -> d.probability),
+                com.mojang.serialization.Codec.INT.fieldOf("free").forGetter((d) -> d.free)).apply(instance, Hanging::new));
+        public static final net.minecraft.world.gen.treedecorator.TreeDecoratorType<Hanging> TYPE = new net.minecraft.world.gen.treedecorator.TreeDecoratorType<>(CODEC);
+        private final net.minecraft.block.BlockState state;
+        private final float probability;
+        private final int free;
+
+        public Hanging(net.minecraft.block.BlockState state, float probability, int free) {
+            this.state = state;
+            this.probability = probability;
+            this.free = free;
+        }
+
+        @Override
+        protected net.minecraft.world.gen.treedecorator.TreeDecoratorType<?> type() {
+            return TYPE;
+        }
+
+        @Override
+        public void place(net.minecraft.world.ISeedReader world, java.util.Random random, java.util.List<net.minecraft.util.math.BlockPos> logs, java.util.List<net.minecraft.util.math.BlockPos> leaves,
+                          java.util.Set<net.minecraft.util.math.BlockPos> changed, net.minecraft.util.math.MutableBoundingBox box) {
+            for (net.minecraft.util.math.BlockPos leaf : leaves) {
+                if (random.nextFloat() >= this.probability) continue;
+                boolean open = true;
+                for (int i = 1; i <= this.free && open; i++) open = net.minecraft.world.gen.feature.Feature.isAir(world, leaf.below(i));
+                if (open) this.setBlock(world, leaf.below(), this.state, changed, box);
+            }
+        }
+    }
+
+    /** The decorator's type must be in the registry: the tree's codec looks it up when the feature is encoded. */
+    public static void registerDecorators(net.minecraftforge.event.RegistryEvent.Register<net.minecraft.world.gen.treedecorator.TreeDecoratorType<?>> event) {
+        event.getRegistry().register(Hanging.TYPE.setRegistryName(${rl(`${env.modId}:hanging`)}));
+    }
+` : ""}}
 `;
   return {
     sources: [{ path: `${pkg.replaceAll(".", "/")}/init/${cls}.java`, code }],
-    init: [`modBus.addListener(${pkg}.init.${cls}::setup);`, `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(${pkg}.init.${cls}::load);`],
+    init: [`modBus.addListener(${pkg}.init.${cls}::setup);`, `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(${pkg}.init.${cls}::load);`,
+      ...(registered.length ? [`modBus.addGenericListener(net.minecraft.world.biome.Biome.class, ${pkg}.init.${cls}::registerBiomes);`] : []),
+      ...(decorators ? [`modBus.addGenericListener(net.minecraft.world.gen.treedecorator.TreeDecoratorType.class, ${pkg}.init.${cls}::registerDecorators);`] : [])],
+  };
+}
+
+/** Modern engines: the mixin that appends the mod's biomes to the Overworld preset's climate list (see the header comment). */
+function placementMixin(env: GenEnv, biomes: ElementContext[]): { sources: JavaSourceFile[]; mixins: { id: string; code: string }[] } {
+  const placed = biomes.map((b) => ({ id: `${env.modId}:${b.id}`, rows: overworldRows(b) })).filter((b) => b.rows.length);
+  if (!placed.length) return { sources: [], mixins: [] };
+  const guard = `${env.project.mod.package}.init.${modClassName(env)}BiomePlacement`;
+  const M = "org.spongepowered.asm.mixin";
+  const float = (n: number) => `${n}F`;
+  const biome = "net.minecraft.world.level.biome";
+  const code = `package ${env.project.mod.package}.mixin;
+
+/** Generated by MCEdge: adds this mod's biomes to the Overworld's multi-noise preset, so they generate in a new world. */
+@${M}.Mixin(${biome}.MultiNoiseBiomeSourceParameterList.Preset.class)
+public abstract class BiomePlacementMixin {
+    @${M}.injection.Inject(method = "generateOverworldBiomes", at = @${M}.injection.At("RETURN"), cancellable = true)
+    private static <T> void mcedge$biomes(java.util.function.Function<net.minecraft.resources.ResourceKey<${biome}.Biome>, T> mapper, ${M}.injection.callback.CallbackInfoReturnable<${biome}.Climate.ParameterList<T>> info) {
+        String[] ids = { ${placed.map((b) => JSON.stringify(b.id)).join(", ")} };
+        // Per biome: temperature, humidity, continentalness, erosion, weirdness and depth, each as min and max.
+        float[][][] placements = {
+${placed.map((b) => `            { ${b.rows.map((row) => `{ ${row.map(float).join(", ")} }`).join(", ")} }`).join(",\n")}
+        };
+        // Vanilla's built-in registries (VanillaRegistries, checked at startup) never hold a mod biome: asking for it there fails the build.
+        if (${guard}.VANILLA_BOOTSTRAP.get()) return;
+        java.util.List<com.mojang.datafixers.util.Pair<${biome}.Climate.ParameterPoint, T>> values = new java.util.ArrayList<>(info.getReturnValue().values());
+        for (int i = 0; i < ids.length; i++) {
+            T value;
+            try {
+                value = mapper.apply(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME, ${idClass(env)}.parse(ids[i])));
+            } catch (RuntimeException e) {
+                continue; // The biome is not in the registry (datapack removed): the preset keeps working without it.
+            }
+            for (float[] r : placements[i]) {
+                values.add(com.mojang.datafixers.util.Pair.of(${biome}.Climate.parameters(${biome}.Climate.Parameter.span(r[0], r[1]), ${biome}.Climate.Parameter.span(r[2], r[3]), ${biome}.Climate.Parameter.span(r[4], r[5]),
+                    ${biome}.Climate.Parameter.span(r[6], r[7]), ${biome}.Climate.Parameter.span(r[10], r[11]), ${biome}.Climate.Parameter.span(r[8], r[9]), 0.0F), value));
+            }
+        }
+        info.setReturnValue(new ${biome}.Climate.ParameterList<>(values));
+    }
+}
+`;
+  const bootstrap = `package ${env.project.mod.package}.mixin;
+
+/** Generated by MCEdge: marks vanilla's built-in parameter lists, which BiomePlacementMixin leaves alone. */
+@${M}.Mixin(${biome}.MultiNoiseBiomeSourceParameterLists.class)
+public abstract class BiomePlacementBootstrapMixin {
+    @${M}.injection.Inject(method = "bootstrap", at = @${M}.injection.At("HEAD"))
+    private static void mcedge$enter(net.minecraft.data.worldgen.BootstrapContext<${biome}.MultiNoiseBiomeSourceParameterList> context, ${M}.injection.callback.CallbackInfo info) {
+        ${guard}.VANILLA_BOOTSTRAP.set(true);
+    }
+
+    @${M}.injection.Inject(method = "bootstrap", at = @${M}.injection.At("RETURN"))
+    private static void mcedge$leave(net.minecraft.data.worldgen.BootstrapContext<${biome}.MultiNoiseBiomeSourceParameterList> context, ${M}.injection.callback.CallbackInfo info) {
+        ${guard}.VANILLA_BOOTSTRAP.remove();
+    }
+}
+`;
+  const holder = `package ${env.project.mod.package}.init;
+
+/** Generated by MCEdge. Set while vanilla builds its built-in parameter lists (BiomePlacementBootstrapMixin). */
+public final class ${modClassName(env)}BiomePlacement {
+    private ${modClassName(env)}BiomePlacement() {}
+
+    public static final ThreadLocal<Boolean> VANILLA_BOOTSTRAP = ThreadLocal.withInitial(() -> false);
+}
+`;
+  return {
+    sources: [{ path: `${guard.replaceAll(".", "/")}.java`, code: holder }],
+    mixins: [{ id: "BiomePlacementMixin", code }, { id: "BiomePlacementBootstrapMixin", code: bootstrap }],
   };
 }
 
 export default {
   element,
-  runtime: (contexts: ElementContext[], env: GenEnv) => (env.mc === "1.16.5" ? runtime1165(env, contexts) : {}),
+  runtime: (contexts: ElementContext[], env: GenEnv) => (env.mc === "1.16.5" ? runtime1165(env, contexts) : placementMixin(env, contexts)),
 } satisfies TypeModule;

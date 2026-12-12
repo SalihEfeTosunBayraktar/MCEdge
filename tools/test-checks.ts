@@ -28,6 +28,8 @@ const EXCLUDED: Record<string, Record<string, string>> = {
     "scenario-run": "heavy tool: Gradle and a dedicated server",
     "scenario": "heavy: Gradle and a dedicated server",
     "tick-profile": "heavy: Gradle and a dedicated server",
+    "projectile-bounce": "heavy: Gradle and a dedicated server",
+    "profile": "heavy: Gradle, a dedicated server, and with --client a game client",
     "build-errors": "runs a real Gradle build",
     "build-explain": "runs real failing Gradle builds",
     "code-mode": "needs the ETREconomy-Legacy project and Gradle",

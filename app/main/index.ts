@@ -17,6 +17,7 @@ import { registerLive } from "./live.ts";
 import { registerGradleNotes } from "./gradleNotes.ts";
 import { registerTools } from "./tools.ts";
 import { registerScenarios } from "./scenarios.ts";
+import { registerProfile } from "./profile.ts";
 import { registerAddons } from "./addons.ts";
 import { startUpdater } from "./updater.ts";
 
@@ -25,6 +26,9 @@ const TITLE_BAR_HEIGHT = 34;
 const TITLE_BAR_THEMES = {
   dark: { color: "#1f1813", symbolColor: "#f4e8d6" },
   light: { color: "#e8dcc6", symbolColor: "#231a10" },
+  // The modern look (Q429): the colour of its menu bar (--plank in modern.css).
+  "modern-dark": { color: "#181b20", symbolColor: "#e7e9ee" },
+  "modern-light": { color: "#eceef2", symbolColor: "#1a1e26" },
 } as const;
 
 /** In development the window would show Electron's icon; packaged builds take the icon from the exe. */
@@ -115,6 +119,7 @@ app.whenReady().then(() => {
   registerGradleNotes();
   registerTools();
   registerScenarios();
+  registerProfile();
   registerCodeProject();
   registerJavaServer();
   registerGit();

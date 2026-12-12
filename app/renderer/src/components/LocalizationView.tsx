@@ -334,7 +334,7 @@ export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }:
 function KeyLabel({ name, typeId, typeName }: { name: string; typeId?: string; typeName: (typeId: string) => string }) {
   return (
     <span className="keylabel">
-      {typeId ? <span className="ktype" title={typeName(typeId)}><Sprite name={spriteFor(typeId)} size={12} /></span> : <span className="ktype" />}
+      {typeId ? <span className="ktype" title={typeName(typeId)}><Sprite name={spriteFor(typeId)} size={12} ui /></span> : <span className="ktype" />}
       <code>{name}</code>
       {typeId && <span className="ktypename">{typeName(typeId)}</span>}
     </span>
@@ -366,7 +366,7 @@ function Groups({ keys, group, onGroup, typeOfKey, typeName }: {
       {item({ kind: "all" }, t("localization.allKeys"), keys.length)}
       {types.size > 0 && <div className="lghead">{t("localization.fromElements")}</div>}
       {[...types].sort((a, b) => typeName(a[0]).localeCompare(typeName(b[0])))
-        .map(([id, n]) => item({ kind: "type", id }, <><Sprite name={spriteFor(id)} size={12} />{typeName(id)}</>, n))}
+        .map(([id, n]) => item({ kind: "type", id }, <><Sprite name={spriteFor(id)} size={12} ui />{typeName(id)}</>, n))}
       {prefixes.size > 0 && <div className="lghead">{t("localization.customKeys")}</div>}
       {[...prefixes].sort((a, b) => a[0].localeCompare(b[0])).map(([id, n]) => item({ kind: "prefix", id }, id ? <code>{id}.*</code> : t("localization.noPrefix"), n))}
     </PageNav>
@@ -530,7 +530,7 @@ function Detail({ current, element, typeName, onOpenElement, checks }: {
       <span className="dlabel">{t("localization.usedBy")}</span>
       {element ? (
         <span className="dused">
-          <Sprite name={spriteFor(element.typeId)} size={14} />{typeName(element.typeId)}: <code>{element.id}</code>
+          <Sprite name={spriteFor(element.typeId)} size={14} ui />{typeName(element.typeId)}: <code>{element.id}</code>
           <button type="button" className="linkbtn" onClick={() => onOpenElement({ typeId: element.typeId, id: element.id })}>{t("localization.openElement")}</button>
         </span>
       ) : <span>{t("localization.customKey")}</span>}

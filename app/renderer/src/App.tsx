@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { forgetFonts } from "./fonts/textFont.ts";
 import {
-  clientRunKey, clientRunPlayer, codeRunKey, isRunKey, runKey, type AgentTask, type ApprovalRequest, type ClientRunOptions, type CodeProjectInfo, type ApprovalChoice, type EngineInfo, type LiveState, type TaskSource, type Opened, type Preferences, type ProjectSnapshot, type ResourceKind, type StarterCard,
+  clientRunKey, clientRunPlayer, codeRunKey, isRunKey, runKey, type AgentTask, type ApprovalRequest, type ClientRunOptions, type CodeProjectInfo, type ApprovalChoice, type EngineInfo, type GradleMode, type LiveState, type TaskSource, type Opened, type Preferences, type ProjectSnapshot, type ResourceKind, type StarterCard,
 } from "../../shared/api.ts";
 import { api } from "./api.ts";
 import { mayLeave } from "./leaving.ts";
 import type { Commands } from "./commands.ts";
-import { BottomPanel, type PanelId } from "./components/BottomPanel.tsx";
+import { BottomPanel, isAgents, type AgentsPanelId, type PanelId } from "./components/BottomPanel.tsx";
+import { AgentsView } from "./components/AgentsView.tsx";
 import { ElementEditor } from "./components/ElementEditor.tsx";
 import { ExportDialog } from "./components/ExportDialog.tsx";
 import { NewTaskDialog } from "./components/AgentTasks.tsx";
@@ -23,6 +24,7 @@ import { VariablesView } from "./components/VariablesView.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { Workspace } from "./components/Workspace.tsx";
 import { elementName, findElement, type ElementRef, type EngineBuild } from "./model.ts";
+import { LAYOUTS, layoutOf, type LayoutId } from "./layouts.ts";
 import { applyPreferences, DEFAULT_PREFERENCES } from "./preferences.ts";
 import { agentFocus } from "./live/timeline.ts";
 import { useNow } from "./live/useNow.ts";
@@ -33,7 +35,7 @@ import { TourPanel } from "./components/TourPanel.tsx";
 import { hidden } from "./experience.ts";
 import { NewProjectDialog } from "./components/NewProjectDialog.tsx";
 import { StarterDialog } from "./components/StarterGallery.tsx";
-import { NamedByBar, SectionName } from "./components/ui.tsx";
+import { NamedByBar, PanelGrip, SectionName } from "./components/ui.tsx";
 import { setTypeCatalog } from "./types.ts";
 import { hasDraft, hasUnsaved, mountedSaver, restoreDrafts } from "./textures/drafts.ts";
 import { t } from "./strings.ts";
@@ -82,7 +84,11 @@ export function App() {
   const [selected, setSelected] = useState<ElementRef>();
   const [usage, setUsage] = useState<string>();
   const [section, setSection] = useState<Section>("elements");
-  const [panel, setPanel] = useState<PanelId>();
+  const [panel, setBottomPanel] = useState<PanelId>();
+  /** The Agents side panel (Q428): open when set; the name says where it starts (the latest session, the tasks). */
+  const [agentsPanel, setAgentsPanel] = useState<AgentsPanelId>();
+  /** The Agents names open the side panel, every other one a tab of the bottom panel. */
+  const setPanel = (next: PanelId | AgentsPanelId | undefined) => (isAgents(next) ? setAgentsPanel(next) : setBottomPanel(next));
   const unusedTranslations = useUnusedTranslations(snapshot, engineId, panel === "problems");
   /** The tab the status bar double click brings back (Q209); Problems until one was viewed. */
   const lastPanel = useRef<PanelId>("problems");
@@ -132,9 +138,20 @@ export function App() {
     applyPreferences(next);
     setPreferencesState(next);
     void api.setPreferences(next);
-    void api.setTitleBarTheme(next.theme);
+    void api.setTitleBarTheme(next.look === "modern" ? `modern-${next.theme}` : next.theme);
   };
   const theme = preferences?.theme ?? "dark";
+  // Choosing a layout preset (Q429) applies what CSS cannot: Focus collapses the left menu and closes the panels. The first value (loaded preferences) is not a choice.
+  const layout = preferences && layoutOf(preferences);
+  const seenLayout = useRef<LayoutId>(undefined);
+  useEffect(() => {
+    if (!layout) return;
+    if (seenLayout.current && seenLayout.current !== layout) {
+      if (LAYOUTS[layout].collapseRail) setRailWide(false);
+      if (LAYOUTS[layout].closePanels) (setBottomPanel(undefined), setAgentsPanel(undefined));
+    }
+    seenLayout.current = layout;
+  }, [layout]);
   const languageCode = preferences?.language;
 
   // A section or panel Simple mode hides (Q244), shown before the switch or asked for by an agent, falls back to one it keeps.
@@ -208,22 +225,23 @@ export function App() {
     if (clientRunPlayer(key)) void api.stopClient(key);
     void api.stopGradle(key);
   };
-  const gradle = (mode: "console" | "reload" | "debug" | "server", args: string[] = []) => {
+  const gradle = (mode: GradleMode, args: string[] = []) => {
     if (!snapshot) return;
-    const key = runKey(engineId, mode === "debug" ? "client" : mode === "server" ? "server" : "gradle");
+    const server = mode === "server" || mode === "debugServer";
+    const key = runKey(engineId, mode === "debug" ? "client" : server ? "server" : "gradle");
     resetBuildLog(key);
-    if (mode === "debug" || mode === "server") void api.setEngine(snapshot.dir, engineId, true);
+    if (mode === "debug" || server) void api.setEngine(snapshot.dir, engineId, true);
     setBuilds((all) => ({ ...all, [key]: { status: "waiting" } }));
     setPanel(mode === "console" || mode === "reload" ? "gradle" : "build");
     void api.runGradle(snapshot.dir, engineId, mode, args);
   };
-  const importResources = async (kind: ResourceKind) => {
+  const importResources = async (kind: ResourceKind, entity?: boolean) => {
     if (!snapshot) return;
     setOpen(undefined);
     setPainting(undefined);
     setSection("resources");
     setResourceTab(kind === "sound" ? "sounds" : kind === "model" ? "models" : kind === "font" ? "fonts" : "structures");
-    const result = await api.importResources(snapshot.dir, kind);
+    const result = await api.importResources(snapshot.dir, kind, entity);
     if (!result) return;
     // A font imported again under its old name is drawn anew (Q359).
     if (kind === "font") forgetFonts();
@@ -459,10 +477,11 @@ export function App() {
     joinServer: () => startClient({ player: nextPlayer(players), join: true }),
     debugClient: () => gradle("debug"),
     runServer: () => gradle("server"),
+    debugServer: () => gradle("debugServer"),
     stopServer: () => void api.stopGradle(runKey(engineId, "server")),
     gradleConsole: () => setPanel("gradle"),
     reloadGradle: () => gradle("reload"),
-    importResources: (kind) => void importResources(kind),
+    importResources: (kind, entity) => void importResources(kind, entity),
     exportWorkspace: async () => {
       if (!snapshot) return;
       const result = await api.exportWorkspace(snapshot.dir);
@@ -746,6 +765,16 @@ export function App() {
               </SectionName.Provider>
             )}
           </main>
+          {snapshot && agentsPanel && (
+            <aside className="agentsdock" aria-label={t("panel.agents")}>
+              <PanelGrip />
+              <AgentsView dir={snapshot.dir} snapshot={snapshot} live={live} now={now} panel={agentsPanel} onRouted={() => setAgentsPanel("agents")}
+                onOpenTarget={openTarget} show={timelineShow} onConnect={() => setDialog("connectAgent")} onClose={() => setAgentsPanel(undefined)}
+                ai={{ chat: ai, preferencesRev: preferences?.ai, onPreferences: () => { setPrefsSection("ai"); setDialog("preferences"); }, focusRequest: aiFocus, draft: aiDraft }}
+                tasks={{ dir: snapshot.dir, tasks, entries: live.entries, onNewTask: setNewTask, onOpenTarget: openTarget,
+                  onShowStep: (session, step) => (setTimelineShow({ session, step }), setAgentsPanel("activity")) }} />
+            </aside>
+          )}
         </div>
       )}
       {snapshot && newTask && (
@@ -769,12 +798,9 @@ export function App() {
           onProblemFix={snapshot && ((issue) => void api.removeUnusedTranslations(snapshot.dir, issue.path.replace(/^localization\./, ""), engineId || undefined).then(takeSnapshot))}
           onProblemAction={snapshot && ((action) => void api.updateProblems(snapshot.dir, action).then(takeSnapshot))} console={!!snapshot}
           scenariosDir={snapshot?.dir}
-          agent={snapshot && { dir: snapshot.dir, live, now, onOpenTarget: openTarget, show: timelineShow, onConnect: () => setDialog("connectAgent"),
-            ai: { chat: ai, preferencesRev: preferences?.ai, onPreferences: () => { setPrefsSection("ai"); setDialog("preferences"); }, focusRequest: aiFocus, draft: aiDraft } }}
-          tasks={snapshot && { dir: snapshot.dir, tasks, entries: live.entries, onNewTask: setNewTask, onOpenTarget: openTarget,
-            onShowStep: (session, step) => (setTimelineShow({ session, step }), setPanel("activity")) }}
+          profiler={snapshot && { dir: snapshot.dir, onOpen: openTarget, onRunClient: () => startClient({ profile: true }) }}
           onNewTask={snapshot ? setNewTask : undefined} builds={builds} engineId={engineId} onGradle={(args) => gradle("console", args)}
-          onStopGradle={() => void api.stopGradle(runKey(engineId, "gradle"))} onStopRun={code ? undefined : stopRun} onSelect={setPanel} onClose={() => setPanel(undefined)} onReport={() => setDialog("reportBug")}
+          onStopGradle={() => void api.stopGradle(runKey(engineId, "gradle"))} onStopRun={code ? undefined : stopRun} onSelect={setBottomPanel} onClose={() => setBottomPanel(undefined)} onReport={() => setDialog("reportBug")}
           explain={{ dir: snapshot?.dir ?? code!.dir, level: preferences?.level, mapped: !!snapshot,
             onOpen: (element, field) => { if (openTarget(element) && field) setFieldReveal({ target: element, field, n: Date.now() }); },
             onAsk: (text) => (setAiDraft({ text, n: Date.now() }), cmd.openAiPanel()) }} />

@@ -12,7 +12,10 @@ description={{descriptionJson}}
 {{/if}}{{#if mod.credits}}credits={{creditsJson}}
 {{/if}}{{#if logoFile}}{{logoKey}}="{{logoFile}}"
 {{/if}}{{#if enumExtensions}}enumExtensions="META-INF/enumextensions.json"
-{{/if}}
+{{/if}}{{#each mixinConfigs}}
+[[mixins]]
+config="{{id}}.mixins.json"
+{{/each}}
 [[dependencies.{{mod.id}}]]
     modId="minecraft"
     type="required"

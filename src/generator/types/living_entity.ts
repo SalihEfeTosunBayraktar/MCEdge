@@ -7,7 +7,8 @@ import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile, TypeModule }
 import { baseOf, dataEntries, entityClass, legacyOf, names, projectileClass, TYPES } from "../mob/entity.ts";
 import { modelOutputs } from "../mob/models.ts";
 import { layerTextures, rendererSource } from "../mob/renderer.ts";
-import { isPlane, isVehicle } from "../mob/vehicle.ts";
+import vehicleTexts from "../../../config/vehicle.json" with { type: "json" };
+import { canBeTowed, fuels, isPlane, isVehicle, movementOf, trackingRange } from "../mob/vehicle.ts";
 
 /**
  * Living entities: the entity class (src/generator/mob/entity.ts: base class or copied vanilla AI, AI goal blocks,
@@ -70,7 +71,16 @@ function element(e: Element, env: GenEnv): ElementContext {
   if (env.loader === "fabric" && e.spawnInDungeons === true) mixins.push({ id: "MonsterRoomMixin", code: dungeonMixin(env) });
   if (env.loader === "fabric" && baseOf(env, e).kind === "raider") mixins.push({ id: "RaidMixin", code: raidMixin(env) });
   return {
-    lang: { [`entity.${env.modId}.${id}`]: name, ...(egg ? { [`item.${env.modId}.${id}_spawn_egg`]: `${name} Spawn Egg` } : {}) },
+    lang: {
+      [`entity.${env.modId}.${id}`]: name,
+      ...(egg ? { [`item.${env.modId}.${id}_spawn_egg`]: `${name} Spawn Egg` } : {}),
+      // Q409: what the driver of a vehicle with a flooded engine is told.
+      ...(isVehicle(e) && movementOf(e) !== "boat" ? { [`vehicle.${env.modId}.flooded`]: vehicleTexts.flooded } : {}),
+      // Q410: what a player loading fuel into a full tank is told.
+      ...(fuels(e).length ? { [`vehicle.${env.modId}.tank_full`]: vehicleTexts.tankFull } : {}),
+      // Q412: what a player clicking a trailer with its hitch item is told.
+      ...(canBeTowed(e) ? { [`vehicle.${env.modId}.hitched`]: vehicleTexts.hitched, [`vehicle.${env.modId}.unhitched`]: vehicleTexts.unhitched, [`vehicle.${env.modId}.no_tower`]: vehicleTexts.noTower } : {}),
+    },
     textures,
     files,
     tags,
@@ -299,7 +309,7 @@ export default {
         category: category(env, ctx as unknown as Element),
         width: Number(ctx.modelWidth) || 0.6,
         height: Number(ctx.modelHeight) || 1.8,
-        trackingRange: Math.max(1, Math.ceil((Number(ctx.trackingRange) || 64) / 16)),
+        trackingRange: Math.max(1, Math.ceil(trackingRange(ctx as unknown as Element) / 16)),
         updateInterval: isPlane(ctx as unknown as Element) ? 1 : 3,
         fireImmune: ctx.immuneToFire === true,
       })),

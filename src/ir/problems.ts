@@ -32,6 +32,11 @@ export const DEFAULT_SEVERITY: Partial<Record<CheckCode, Severity>> = {
   guiImageTooBig: "warning",
   // A text in a font the project lacks is drawn in the default font (Q359).
   fontMissing: "warning",
+  // A sound, model, structure template or translation key the project lacks: the game falls back (built-in model, silence, the key as text) (Q399).
+  soundMissing: "warning",
+  modelMissing: "warning",
+  structureMissing: "warning",
+  translationKeyMissing: "warning",
   // Legal values past a field's soft limit (warnAbove/warnBelow).
   unusualHigh: "info",
   unusualLow: "info",

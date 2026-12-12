@@ -25,15 +25,18 @@ import { radialDataPath, radialOutputs } from "./radial.ts";
 import { usesHologramSigns } from "./hologramSigns.ts";
 import { displayOutputs } from "./blockDisplay.ts";
 import { seatOutputs } from "./seats.ts";
+import { vehicleOutputs } from "./vehicles.ts";
 import { readPng, remapTexture, writePng, type Rgba } from "./png.ts";
 import { vanillaMcmeta } from "../resources/textureAnimation.ts";
 import { applyImageFilter } from "../resources/imageFilter.ts";
 import { spriteAnimationOutputs } from "./textureAnimations.ts";
 import { render, type Context } from "./render.ts";
 import { writeSourceMap } from "./sourceMap.ts";
+import { applyCodeEdits, conflictWarning, type CodeEditResult } from "./codeEdits.ts";
 import { applyLockedCode } from "./lockedCode.ts";
 import { projectTags } from "./tags.ts";
 import { probeOutputs } from "./probe.ts";
+import { frameProbeOutputs } from "./frameProbe.ts";
 import { TYPE_MODULES, type ElementContext, type GenEnv, type JavaSourceFile, type ProbeOptions, type ResourceFile } from "./typeModule.ts";
 
 /**
@@ -54,10 +57,15 @@ export interface GenerateResult {
   skipped: { typeId: string; id: string; reason: string }[];
   /** Parts of generated elements the engine leaves out (procedure blocks and triggers it does not generate). */
   warnings: string[];
+  /** How each code edit applied (Q411); absent when the project has none. */
+  codeEdits?: CodeEditResult[];
 }
 
-/** `lockedCode: false` leaves out the locked files of elements (KUYRUK 131); lockedCode.ts uses it to see fresh output. */
-export function generateTarget(project: ModProject, projectDir: string, engine: Engine, outDir: string, options: { lockedCode?: boolean; probe?: ProbeOptions } = {}): GenerateResult {
+/**
+ * `lockedCode: false` leaves out the locked files of elements (KUYRUK 131) and `codeEdits: false` the code edits
+ * (Q411); lockedCode.ts and codeEdits.ts use them to see fresh output.
+ */
+export function generateTarget(project: ModProject, projectDir: string, engine: Engine, outDir: string, options: { lockedCode?: boolean; codeEdits?: boolean; probe?: ProbeOptions } = {}): GenerateResult {
   // Only generated sources are replaced; run/ (test worlds, options) and Gradle caches survive regeneration.
   rmSync(join(outDir, "src"), { recursive: true, force: true });
   const { generated, skipped } = generatedElements(project, engine);
@@ -68,7 +76,8 @@ export function generateTarget(project: ModProject, projectDir: string, engine: 
     for (const file of walk(layerDir)) {
       const path = relative(layerDir, file).replaceAll("\\", "/");
       if (path === LAYER_MANIFEST) continue;
-      emitTemplate(path, readFileSync(file, "utf8"), context, outDir);
+      // Layer files are read as LF: a Windows checkout turns them to CRLF, and the generated text spliced into them is LF.
+      emitTemplate(path, readFileSync(file, "utf8").replace(/\r\n/g, "\n"), context, outDir);
     }
   }
   copyTextures(project, elementContexts, projectDir, outDir);
@@ -124,13 +133,16 @@ export function generateTarget(project: ModProject, projectDir: string, engine: 
   writeProjectFonts(env, outDir);
   if (project.mod.logo) copyFileSync(resolve(projectDir, project.mod.logo), join(outDir, "src/main/resources", LOGO_FILE));
   copyDatapack(env, join(outDir, "src/main/resources/data"));
-  // Locked elements keep the files the user edited instead of fresh ones (KUYRUK 131).
+  // Code edits are re-applied to the fresh files (Q411); locked elements keep the files the user edited instead of
+  // fresh ones (KUYRUK 131).
+  const edits = options.codeEdits === false ? { edited: [], results: [] } : applyCodeEdits(projectDir, generated, engine, outDir);
   const locked = options.lockedCode === false ? [] : applyLockedCode(projectDir, generated, engine, outDir);
   const lockedTextures = copyLockedModelTextures(env, outDir, locked);
-  writeSourceMap(env, outDir, locked);
+  writeSourceMap(env, outDir, locked, edits.edited);
   const unresolved = dependencyGradle(project.mod.dependencies, engine).unresolved.filter((r) => r.required)
     .map((r) => `required mod ${r.modId} has no jar for dev runs on ${engine.id} (${r.message ?? r.status}); resolve_dependencies downloads it`);
-  return { skipped, warnings: [...procedureBuild(env).warnings, ...bubbles.problems, ...radial.problems, ...holograms.problems, ...toasts.problems, ...projectTags(env).skipped, ...lockedTextures, ...unresolved] };
+  return { skipped, warnings: [...procedureBuild(env).warnings, ...bubbles.problems, ...radial.problems, ...holograms.problems, ...toasts.problems, ...projectTags(env).skipped, ...lockedTextures, ...unresolved,
+    ...edits.results.filter((r) => r.status === "conflict").map(conflictWarning)], ...(edits.results.length ? { codeEdits: edits.results } : {}) };
 }
 
 export function genEnv(project: ModProject, projectDir: string, engine: Engine, generated: Record<string, Element[]>, probe?: ProbeOptions): GenEnv {
@@ -202,6 +214,7 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   const javaSources: JavaSourceFile[] = [];
   const runtimeInit: string[] = [];
   const clientInit: string[] = [];
+  const runtimeMixins: { id: string; code: string; client?: boolean }[] = [];
   // Types rendered as another type join that type's elements.
   const byType: Record<string, Element[]> = {};
   for (const [typeId, elements] of Object.entries(env.generated)) {
@@ -230,6 +243,7 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
     javaSources.push(...(runtime?.sources ?? []));
     runtimeInit.push(...(runtime?.init ?? []));
     clientInit.push(...(runtime?.clientInit ?? []));
+    runtimeMixins.push(...(runtime?.mixins ?? []));
   }
   // Project sounds (sounds/*.ogg): copied, listed in sounds.json and registered.
   const sounds = projectSounds(env);
@@ -242,6 +256,11 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   javaSources.push(...seats.sources);
   runtimeInit.push(...seats.init);
   clientInit.push(...seats.clientInit);
+  // Vehicles (Q406): seat slots, hulls and the seat procedure blocks, one shared helper.
+  const vehicles = vehicleOutputs(env);
+  javaSources.push(...vehicles.sources);
+  runtimeInit.push(...vehicles.init);
+  clientInit.push(...vehicles.clientInit);
   // Project block/item models the elements use (models/*.json, .obj): written once.
   const models = projectModelOutputs(env);
   resourceFiles.push(...models.files);
@@ -270,7 +289,10 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   const probe = probeOutputs(env);
   javaSources.push(...probe.sources);
   runtimeInit.push(...probe.init);
-  const allMixins = [...Object.values(elementContexts).flat().flatMap((ctx) => ctx.mixins ?? []), ...javaModels.mixins, ...itemProperties.mixins, ...seats.mixins, ...procedureBuild(env).mixins];
+  const frames = frameProbeOutputs(env);
+  javaSources.push(...frames.sources);
+  clientInit.push(...frames.clientInit);
+  const allMixins = [...Object.values(elementContexts).flat().flatMap((ctx) => ctx.mixins ?? []), ...javaModels.mixins, ...itemProperties.mixins, ...seats.mixins, ...vehicles.mixins, ...procedureBuild(env).mixins, ...runtimeMixins];
   // Every type's list exists so templates can loop over types the project does not use.
   for (const type of registry.types) perType[type.folder] ??= [];
 
@@ -335,6 +357,8 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
       mixins: [...new Map(allMixins.map((m) => [m.id, m])).values()],
       commonMixins: [...new Set(allMixins.filter((m) => !m.client).map((m) => m.id))].map((id) => ({ id })),
       clientMixins: [...new Set(allMixins.filter((m) => m.client).map((m) => m.id))].map((id) => ({ id })),
+      // One entry when the mod has mixins: NeoForge lists and writes its mixin config only then (Fabric always has one).
+      mixinConfigs: allMixins.length ? [{ id: mod.id }] : [],
       commonInit: [...Object.values(elementContexts).flat().flatMap((ctx) => ctx.init ?? []), ...runtimeInit].map((code) => ({ code })),
       clientInit: clientInit.map((code) => ({ code })),
       javaSources: [...new Map(javaSources.map((file) => [file.path, { ...file, id: file.path }])).values()],
@@ -476,7 +500,7 @@ function copyTexture(from: string, to: string): void {
   copyFileSync(from, to);
   if (!existsSync(`${from}.mcmeta`)) return;
   const text = readFileSync(`${from}.mcmeta`, "utf8");
-  if (!text.includes('"mcedge"')) return copyFileSync(`${from}.mcmeta`, `${to}.mcmeta`);
+  if (!text.includes('"mcedge"')) return writeFileSync(`${to}.mcmeta`, text.replace(/\r\n/g, "\n"));
   const png = readPng(readFileSync(from));
   writeFileSync(`${to}.mcmeta`, vanillaMcmeta(text, png.width, png.height));
 }

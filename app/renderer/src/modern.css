@@ -1,0 +1,123 @@
+/*
+ * Modern look (Q429): flat surfaces, 1 px hairline borders, soft radii, a system sans font and one calm blue accent.
+ * It is a token set on top of styles.css: the colour tokens per mode, then the look tokens (borders, shadows, radius) that
+ * the Workbench look defines as pixel bevels. A few rules below reshape what a token cannot (rail tabs, menus, checkboxes,
+ * scrollbars). `:root[data-look="modern"]` is set from the Look preference (preferences.ts); the Workbench is the default.
+ */
+:root[data-look="modern"][data-theme="dark"] {
+  --bg: #14161a;
+  --plank: #181b20;      /* chrome: menu bar, rail, status bar */
+  --plank-2: #20242b;    /* buttons and raised controls */
+  --surface: #1a1d22;
+  --slot: #101215;       /* input wells */
+  --hi: #2a2f38;         /* hover */
+  --lo: #0a0b0d;
+  --line: #2c313a;
+  --fg: #e7e9ee;
+  --fg-2: #b6bcc7;
+  --fg-3: #8e95a2;
+  --accent: #6aa3f8;
+  --accent-2: #8bb9fa;
+  --accent-3: #1f3f73;
+  --accent-fg: #07101f;
+  --sel: rgba(106, 163, 248, .13);
+  --sel-strong: rgba(106, 163, 248, .24);
+  --danger: #f2787b;
+  --ok: #6fcf97;
+  --warn: #e6b86a;
+  --pop: #1e2228;
+  --grain: transparent;
+  --zebra: rgba(255, 255, 255, .03);
+  --shadow: rgba(0, 0, 0, .5);
+}
+:root[data-look="modern"][data-theme="light"] {
+  --bg: #f7f8fa;
+  --plank: #eceef2;
+  --plank-2: #ffffff;
+  --surface: #ffffff;
+  --slot: #ffffff;
+  --hi: #e3e6ec;
+  --lo: #c4cad4;
+  --line: #d8dce3;
+  --fg: #1a1e26;
+  --fg-2: #424a57;
+  --fg-3: #5d6674;
+  --accent: #2a66d4;
+  --accent-2: #4a82e6;
+  --accent-3: #173f86;
+  --accent-fg: #ffffff;
+  --sel: rgba(42, 102, 212, .09);
+  --sel-strong: rgba(42, 102, 212, .17);
+  --danger: #c1362d;
+  --ok: #287a3c;
+  --warn: #8a5a00;
+  --pop: #ffffff;
+  --grain: transparent;
+  --zebra: rgba(20, 30, 50, .03);
+  --shadow: rgba(24, 32, 48, .16);
+}
+:root[data-look="modern"] {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --tex: none;
+  --bw: 1px;
+  --edge: var(--line);
+  --ring: 0 0 0 0 transparent;
+  --bevel: inset 0 0 0 1px var(--line);
+  --well: inset 0 0 0 1px var(--line);
+  --lit: inset 0 0 0 1px var(--accent);
+  --ridge: inset 0 0 0 1px var(--line);
+  --notch: none;
+  --drop: 0 8px 24px var(--shadow);
+  --drop-lg: 0 16px 44px var(--shadow);
+  --drop-sm: 0 4px 14px var(--shadow);
+  --drop-xs: 0 2px 8px var(--shadow);
+  --r: 6px;
+  --r-lg: 10px;
+}
+
+/* ---------- shape ---------- */
+:root[data-look="modern"] :is(.abtn, .fsel, .vbtn, .runbtn, .runmore, .ltab, .ptab, .search, .chip, .enginebtn, .procpicked, .pchip, .mbtn, .tile, .fgroup, .panel-empty, .ctab, .agtab, .dk-zoom) { border-radius: var(--r); }
+:root[data-look="modern"] :is(.menulist, .addpop, .dialog, .tour, .viewpop, .selbar, .dk-badgepop, .agtree) { border-radius: var(--r-lg); }
+:root[data-look="modern"] .fgroup { border-radius: var(--r-lg); }
+:root[data-look="modern"] .dialog { overflow: hidden; }
+:root[data-look="modern"] .backdrop { background: rgba(8, 10, 14, .55); }
+:root[data-look="modern"][data-theme="light"] .backdrop { background: rgba(30, 38, 52, .30); }
+:root[data-look="modern"] .wsdot { border-radius: 50%; }
+
+/* ---------- chrome ---------- */
+:root[data-look="modern"] .menu { border-radius: var(--r); height: 26px; padding: 0 10px; }
+:root[data-look="modern"] .menu.on { box-shadow: none; background: var(--sel-strong); }
+:root[data-look="modern"] .menulist { padding: 6px; }
+:root[data-look="modern"] .menulist button { border-radius: 5px; height: 28px; }
+:root[data-look="modern"] .menulist button:hover:not(:disabled) { background: var(--sel-strong); color: var(--fg); }
+:root[data-look="modern"] .msep { border-top: 1px solid var(--line); margin: 5px 4px; }
+:root[data-look="modern"] .rtab { width: calc(100% - 8px); margin: 0 4px 2px; border-radius: var(--r); }
+:root[data-look="modern"] .rtab.on { background: var(--sel-strong); color: var(--accent); box-shadow: none; }
+:root[data-look="modern"] .rtoggle { width: calc(100% - 8px); margin-inline: 4px; border-radius: var(--r); }
+:root[data-look="modern"] .abtn.primary { background: var(--accent); color: var(--accent-fg); box-shadow: none; font-weight: 600; }
+:root[data-look="modern"] .abtn.primary:hover:not(:disabled) { background: var(--accent-2); }
+:root[data-look="modern"] .runbtn.go { color: var(--accent); }
+:root[data-look="modern"] .abtn.pressed { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); font-weight: 600; }
+:root[data-look="modern"] .abtn.pressed:hover:not(:disabled) { background: var(--sel-strong); }
+:root[data-look="modern"] .panel { border-left: 1px solid var(--line); box-shadow: none; }
+
+/* ---------- surfaces ---------- */
+:root[data-look="modern"] .tile.sel { background: var(--sel); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-look="modern"] .tile:hover { background: var(--plank-2); box-shadow: inset 0 0 0 1px var(--lo); }
+:root[data-look="modern"] .tile.live { box-shadow: inset 0 0 0 1px #5fb8f0; }
+:root[data-look="modern"] .tile.agenthere { box-shadow: inset 0 0 0 1px #5fb8f0; }
+:root[data-look="modern"] .fgroup legend { font-weight: 600; }
+
+/* ---------- inputs ---------- */
+:root[data-look="modern"] input:not([type="checkbox"]):focus, :root[data-look="modern"] select:focus, :root[data-look="modern"] textarea:focus {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--sel-strong); }
+:root[data-look="modern"] input[type="checkbox"] { border-radius: 4px; display: grid; place-items: center; }
+:root[data-look="modern"] input[type="checkbox"]:checked { background: var(--accent); box-shadow: none; }
+:root[data-look="modern"] input[type="checkbox"]:checked::before {
+  content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid var(--accent-fg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* ---------- scrollbars ---------- */
+:root[data-look="modern"] ::-webkit-scrollbar { width: 12px; height: 12px; }
+:root[data-look="modern"] ::-webkit-scrollbar-track { background: transparent; }
+:root[data-look="modern"] ::-webkit-scrollbar-thumb { background: var(--hi); box-shadow: none; border: 3px solid transparent; background-clip: padding-box; border-radius: 8px; }
+:root[data-look="modern"] ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg-3) 55%, transparent); background-clip: padding-box; }

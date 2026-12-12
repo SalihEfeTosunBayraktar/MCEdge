@@ -9,14 +9,15 @@ import { parseJavacDiagnostics } from "../../src/build/javacErrors.ts";
 import { buildTarget, engineSetup, logPath, runGradle, type GradleRun } from "../../src/build/gradle.ts";
 import { listEngines, toolchainNeeds } from "../../src/engines/registry.ts";
 import { ensureToolchains } from "../../src/engines/toolchains.ts";
+import { codeEditElements, type CodeEdit } from "../../src/generator/codeEdits.ts";
 import { lockedElements } from "../../src/generator/lockedCode.ts";
 import { cachedModDependencies, resolveModDependencies, type DependencyResolution } from "../../src/build/modDependencies.ts";
 import { clientTasks, muteClient, testServerPort } from "../../src/build/runs.ts";
 import { clientLogName, DEFAULT_PLAYER, isPlayerName } from "../../src/build/players.ts";
 import { texturesInUse } from "../../src/ir/textureUse.ts";
 import { integrationInfo, loadIntegrations } from "../../src/elements/integrations.ts";
-import { localizeTypes, typeRegistry, type TypeLabels } from "../../src/elements/registry.ts";
-import { engineCoverage } from "../../src/engines/coverage.ts";
+import { localizeTypes, typeLabels, typeRegistry } from "../../src/elements/registry.ts";
+import { engineCoverage, versionUnavailable } from "../../src/engines/coverage.ts";
 import type { ProjectFolders } from "../../src/ir/folders.ts";
 import { exportTexture } from "../../src/resources/exportTexture.ts";
 import { vanillaAltFont, vanillaCatalog, vanillaIcons, type PickerKind } from "../../src/resources/vanillaAssets.ts";
@@ -43,11 +44,9 @@ import { importMcreatorWorkspace } from "../../src/import/mcreator.ts";
 import { importWorkspace, listResources } from "../../src/resources/files.ts";
 import { projectPngs } from "../../src/resources/projectPngs.ts";
 import { projectSoundFiles, soundEvents } from "../../src/resources/soundEvents.ts";
-import { loadModel, modelExists, projectAnimations } from "../../src/generator/mob/models.ts";
-import { biped, modelFaces, type UvMap } from "../../src/textures/uvFaces.ts";
-import { uvMapsFor } from "../../src/textures/uvBindings.ts";
-import type { BlockModelJson } from "../../src/resources/blockModel.ts";
-import type { GenEnv } from "../../src/generator/typeModule.ts";
+import { projectAnimations } from "../../src/generator/mob/models.ts";
+import type { UvMap } from "../../src/textures/uvFaces.ts";
+import { projectUvMaps } from "../../src/textures/projectUvMaps.ts";
 import { loadTags, saveTags, validateTags, type ElementTag } from "../../src/tags/tags.ts";
 import { exportFileName, exportNameClash } from "../shared/exportName.ts";
 import { changelogSinceExport, LAST_EXPORT, recordExport } from "../../src/vcs/changelog.ts";
@@ -85,13 +84,12 @@ import {
  * (generation, dependencies), so a second start of the same key is refused.
  */
 const clientRuns = new Map<string, GradleRun | undefined>();
+/** Gradle pids of the running clients by key, for the profiler (Q384). */
+export const clientRunPids = (): [string, number][] => [...clientRuns].flatMap(([key, run]) => (run?.pid ? [[key, run.pid] as [string, number]] : []));
 /** Clients the user stopped: they end "stopped", not crashed (KUYRUK 154). */
 const clientStopping = new Set<string>();
 /** Element files of each project as the app last read them, to tell "deleted outside" from "new". */
 const seenElements = new Map<string, Set<string>>();
-
-/** config/vanilla-block-models.json, read on the first UV map request (Q348). */
-let vanillaBlockModels: Record<string, BlockModelJson> | undefined;
 
 export function registerIpc(): void {
   ipcMain.handle("project:openDialog", async (event) => {
@@ -180,8 +178,10 @@ export function registerIpc(): void {
     // when this save left, is merged here instead of being overwritten with the editor's older copy (KUYRUK 159).
     let merged: ProjectSnapshot["merged"];
     if (base && existsSync(file)) {
-      const { $schema: _, ...disk } = JSON.parse(readFileSync(file, "utf8")) as Element & { $schema?: string };
-      if (!same(disk, base)) {
+      // Read as the editor got it (defaults filled, Q406: list rows saved before a column existed), so only real outside
+      // changes count.
+      const disk = loadElement(dir, typeId, element.id);
+      if (disk && !same(disk, base)) {
         const result = merge3(base, element, disk as Element);
         element = result.value;
         merged = { taken: result.taken, conflicts: result.conflicts };
@@ -215,21 +215,7 @@ export function registerIpc(): void {
     `data:image/png;base64,${(await readFile(insideProject(dir, path))).toString("base64")}`,
   );
   // Q348: the UV maps of the models that draw a texture (entities, blocks, items, tools); the first is the one the editor shows.
-  ipcMain.handle("texture:uvMaps", (_e, dir: string, path: string): Promise<UvMap[]> => {
-    const project = loadProject(dir);
-    const env = { projectDir: dir } as GenEnv;
-    const json = (name: string) => {
-      try { return JSON.parse(readFileSync(join(dir, "models", `${name}.json`), "utf8")) as BlockModelJson; } catch { return undefined; }
-    };
-    const entity = (name: string): UvMap | undefined => {
-      if (name === "Biped") return biped();
-      if (!modelExists(env, name)) return undefined;
-      const m = loadModel(env, name);
-      return { model: name, texW: m.texW, texH: m.texH, faces: modelFaces(m.parts) };
-    };
-    vanillaBlockModels ??= JSON.parse(readFileSync(join(ROOT, "config", "vanilla-block-models.json"), "utf8")) as Record<string, BlockModelJson>;
-    return uvMapsFor(project.elements as Record<string, Record<string, unknown>[]>, path, { modId: project.mod.id, json, entity, vanilla: vanillaBlockModels });
-  });
+  ipcMain.handle("texture:uvMaps", (_e, dir: string, path: string): Promise<UvMap[]> => projectUvMaps(dir, path));
   ipcMain.handle("vanilla:catalog", (_e, kind: PickerKind, minecraft?: string, language?: string) => vanillaCatalog(kind, minecraft, language));
   ipcMain.handle("vanilla:icons", (_e, kind: PickerKind, ids: string[], minecraft?: string) => vanillaIcons(kind, ids, minecraft));
   ipcMain.handle("vanilla:altFont", (_e, minecraft?: string) => vanillaAltFont(minecraft));
@@ -299,7 +285,7 @@ export function registerIpc(): void {
   ipcMain.handle("drafts:save", (_e, dir: string, path: string, text: string) => saveDraft(dir, path, text));
   ipcMain.handle("drafts:drop", (_e, dir: string, path: string) => saveDraft(dir, path, undefined));
   ipcMain.handle("engines:list", (): EngineInfo[] =>
-    listEngines().map((engine) => ({ id: engine.id, name: engine.name, minecraft: engine.minecraft, loader: engine.loader, coverage: engineCoverage(engine) })),
+    listEngines().map((engine) => ({ id: engine.id, name: engine.name, minecraft: engine.minecraft, loader: engine.loader, coverage: engineCoverage(engine), unavailable: versionUnavailable(engine) })),
   );
   ipcMain.handle("build:run", (event, dir: string, engineIds: string[]) => build(event.sender, dir, engineIds));
   // Q246: the errors of a failed build in plain words; an engine maps them back to elements (a code project has none).
@@ -314,6 +300,12 @@ export function registerIpc(): void {
     const result = await generator("unlock", dir, typeId, id, force).done;
     return { unlocked: result.unlocked, changes: result.changes.filter((c) => c.status !== "same"), ...(result.unlocked ? { snapshot: snapshot(dir) } : {}) };
   });
+  // Code edits of generated classes (Q411): generated in the generator process, which can take seconds.
+  ipcMain.handle("code:edits", async (_e, dir: string, typeId: string, id: string, engineId?: string) => generator("codeEdits", dir, typeId, id, engineId).done);
+  ipcMain.handle("code:saveEdits", async (_e, dir: string, typeId: string, id: string, engineId: string, file: string, text: string) =>
+    ({ view: await generator("saveCodeEdits", dir, typeId, id, engineId, file, text).done, snapshot: snapshot(dir) }));
+  ipcMain.handle("code:setEdits", async (_e, dir: string, typeId: string, id: string, edits: CodeEdit[], engineId?: string) =>
+    ({ view: await generator("setCodeEdits", dir, typeId, id, edits, engineId).done, snapshot: snapshot(dir) }));
   ipcMain.handle("code:regenerate", (event, dir: string, engineIds: string[]) => regenerate(event.sender, dir, engineIds));
   ipcMain.handle("deps:jars", async (_e, dir: string, options?: { resolve?: boolean; refresh?: boolean }) => {
     const deps = loadProject(dir).mod.dependencies;
@@ -440,17 +432,6 @@ function recentProjects(): RecentProject[] {
   }));
 }
 
-/** Optional per-language label overrides of element types (config/element-types/<language>.json). */
-function typeLabels(language: string): TypeLabels {
-  const file = join(ROOT, "config", "element-types", `${language}.json`);
-  if (!/^[a-z]{2,3}$/.test(language) || !existsSync(file)) return {};
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return {};
-  }
-}
-
 export function snapshot(dir: string): ProjectSnapshot {
   const project = loadProject(dir);
   const tags = loadTags(dir);
@@ -462,6 +443,7 @@ export function snapshot(dir: string): ProjectSnapshot {
     fonts: listResources(dir, "font"), fontSettings: Object.fromEntries(projectFonts(dir).map((f) => [f.name, f.settings])),
     soundEvents: soundEvents(dir, project.mod.id, projectSoundFiles(dir)), animations: projectAnimations(dir),
     locked: lockedElements(dir).map((l) => `${l.type}/${l.id}`),
+    codeEdits: codeEditElements(dir).map((e) => `${e.type}/${e.id}`),
   };
   lastSnapshots.set(dir, next);
   return next;
@@ -581,12 +563,16 @@ async function regenerate(sender: WebContents, dir: string, engineIds: string[])
         continue;
       }
       try {
-        const { skipped, warnings } = await generateInChild(dir, engine.id, join(dir, "out", engine.id)).done;
+        const { skipped, warnings, codeEdits } = await generateInChild(dir, engine.id, join(dir, "out", engine.id)).done;
         skipped.forEach((s) => send({ type: "line", engineId: engine.id, line: `[mcedge] skipped ${s.typeId}/${s.id}: ${s.reason}` }));
         warnings.forEach((w) => send({ type: "line", engineId: engine.id, line: `[mcedge] not generated: ${w}` }));
         for (const l of locked) {
           const files = l.engines.find((e) => e.engine === engine.id)?.files.length ?? 0;
           if (files) send({ type: "line", engineId: engine.id, line: `[mcedge] locked: ${l.type}/${l.id} keeps ${files} file(s)` });
+        }
+        for (const element of new Set((codeEdits ?? []).map((r) => r.element))) {
+          const mine = codeEdits!.filter((r) => r.element === element);
+          send({ type: "line", engineId: engine.id, line: `[mcedge] code edits: ${element} ${mine.filter((r) => r.status === "applied").length}/${mine.length} applied` });
         }
         send({ type: "line", engineId: engine.id, line: `[mcedge] regenerated out/${engine.id}` });
         send({ type: "done", engineId: engine.id, ok: true });
@@ -817,12 +803,13 @@ async function run(sender: WebContents, dir: string, engineId: string, options: 
         return;
       }
       await resolveModDependencies(loadModInfo(dir).dependencies, engine, { onLine: line });
-      await generateInChild(dir, engine.id, outDir).done;
+      // A profile client gets the frame counter of the profiler (Q384); only the first client of an engine generates.
+      await generateInChild(dir, engine.id, outDir, options.profile ? { probe: { frames: true } } : undefined).done;
     }
     // UI tests start the app with MCEDGE_MUTE_CLIENTS=1; the user's own runs keep their sound.
     if (process.env.MCEDGE_MUTE_CLIENTS === "1") muteClient(outDir);
     const setup = engineSetup(engine, outDir);
-    const tasks = clientTasks(setup, engine.minecraft, { player, join: options.join });
+    const tasks = clientTasks(setup, engine.minecraft, { player, join: options.join, profile: options.profile });
     line(`[mcedge] player ${player}${options.join ? `, joining the test server on port ${testServerPort(outDir)}` : ""}`);
     const gradle = runGradle(setup, tasks, logPath(setup, clientLogName(player)), line);
     clientRuns.set(key, gradle);

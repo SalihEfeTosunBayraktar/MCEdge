@@ -144,12 +144,13 @@ async function pass(lang: "en" | "tr", theme: "dark" | "light") {
       const m = await app.eval<{ content: number; panel: number; h: number }>(`(() => { const p = document.querySelector(".bottom-panel").getBoundingClientRect(); const c = document.querySelector(".view").getBoundingClientRect(); return { content: c.height, panel: p.height, h: innerHeight }; })()`);
       assert(m.content >= 150, `the content above the panel keeps room: ${JSON.stringify(m)}`);
     });
-    await app.eval(`[...document.querySelectorAll(".bottom-panel .ptab")].at(-1)?.click()`);
+    await app.eval(`document.querySelector(".status .sitem.agent, .status .sitem.agentspanel")?.click()`);
     await app.sleep(500);
     await shoot(app, "panel-agents", lang, theme, async () => {
       const m = await app.eval<{ content: number }>(`({ content: document.querySelector(".view").getBoundingClientRect().height })`);
       assert(m.content >= 150, `Agents leaves the content room at ${m.content}`);
     });
+    await app.eval(`document.querySelector(".agentsdock .aghead2 .vbtn:last-child")?.click()`);
     // Resize with the keyboard on the grip: the height changes and is remembered.
     await view(app, 1);
     const before = await app.eval<number>(`document.querySelector(".bottom-panel").getBoundingClientRect().height`);

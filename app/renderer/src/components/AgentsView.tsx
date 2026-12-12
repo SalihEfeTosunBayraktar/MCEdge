@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import type { AgentTask, LiveState } from "../../../shared/api.ts";
-import { agentFolders, type DateRange } from "../live/agents.ts";
+import type { AgentTask, LiveState, ProjectSnapshot } from "../../../shared/api.ts";
+import { agentFolders, providerOf, type DateRange } from "../live/agents.ts";
 import { groupTimeline, type Session } from "../live/timeline.ts";
 import { language, t } from "../strings.ts";
 import { AgentTasks, taskStatus } from "./AgentTasks.tsx";
 import { AiPanel } from "./AiPanel.tsx";
 import { AgentTimeline } from "./AgentTimeline.tsx";
 import { AgentMark, Icon } from "./Icon.tsx";
+import { TabList } from "./ui.tsx";
 
 interface Props {
   dir: string;
+  snapshot: ProjectSnapshot;
   live: LiveState;
   now: number;
   /** "activity" and "tasks" are the old panels' names (commands, editor_screenshot, links): they open the latest session or the tasks. */
@@ -22,8 +24,9 @@ interface Props {
   tasks: Omit<React.ComponentProps<typeof AgentTasks>, "show">;
   /** Opens Help > Connect an AI agent (Q201). */
   onConnect: () => void;
-  /** The in-app AI assistant (Q239): one more node of the tree, next to the outside agents. */
+  /** The in-app AI assistant (Q239): the third tab, next to the outside agents' activity. */
   ai?: Omit<React.ComponentProps<typeof AiPanel>, "dir" | "live">;
+  onClose: () => void;
 }
 
 type Node = { kind: "tasks" } | { kind: "ai" } | { kind: "session"; id: string };
@@ -32,15 +35,17 @@ type Node = { kind: "tasks" } | { kind: "ai" } | { kind: "session"; id: string }
 const ACTIVE_MS = 60_000;
 
 /**
- * The Agents panel (KUYRUK 195): one place for agent sessions and tasks. On the left, the tasks and a folder per agent
- * (how it introduced itself over MCP: Claude, Codex, Gemini, ...) with its sessions in date ranges; on the right, the
- * selected session's timeline with its tasks, or the task list. Folders stay open or closed per project.
+ * The Agents side panel (KUYRUK 195, Q428): docked at the right edge so the workspace keeps its height. Three tabs:
+ * the activity of the agents connected over MCP (the selected session's visual timeline; the sessions are picked from
+ * a folder per agent, by how it introduced itself: Claude, Codex, Gemini, ...), the tasks, and the AI assistant.
+ * Folders stay open or closed per project.
  */
-export function AgentsView({ dir, live, now, panel, onRouted, onOpenTarget, show, tasks, onConnect, ai }: Props) {
+export function AgentsView({ dir, snapshot, live, now, panel, onRouted, onOpenTarget, show, tasks, onConnect, ai, onClose }: Props) {
   const { sessions, undone } = useMemo(() => groupTimeline(live.entries), [live.entries]);
   const folders = useMemo(() => agentFolders(sessions, now), [sessions, now]);
   const [node, setNode] = useState<Node>();
   const [showTask, setShowTask] = useState<{ id: string }>();
+  const [picking, setPicking] = useState(false);
   const [open, setOpen] = useFolderState(dir);
   const latest = sessions[0];
 
@@ -65,84 +70,105 @@ export function AgentsView({ dir, live, now, panel, onRouted, onOpenTarget, show
   const toReview = tasks.tasks.filter((task) => task.status === "done").length;
   const isOpen = (id: string, initial: boolean) => open[id] ?? initial;
   const toggle = (id: string, initial: boolean) => setOpen({ ...open, [id]: !isOpen(id, initial) });
+  const pick = (next: Node) => (setNode(next), setPicking(false));
 
   return (
     <div className="agentsview">
-      <nav className="agtree" role="tree" aria-label={t("timeline.sessions")}>
-        <button role="treeitem" aria-selected={shown.kind === "tasks"} className={`agnode agtasks ${shown.kind === "tasks" ? "on" : ""}`}
-          onClick={() => setNode({ kind: "tasks" })}>
-          <Icon name="check" size={14} />
-          <span className="agname">{t("agents.tasks")}</span>
+      <header className="aghead2">
+        <h2>{t("panel.agents")}</h2>
+        <button className="vbtn agconnect" title={t("connect.title")} aria-label={t("agents.connect")} onClick={onConnect}><Icon name="plus" size={12} /></button>
+        <button className="vbtn" title={t("panel.close")} aria-label={t("panel.close")} onClick={onClose}><Icon name="close" size={12} /></button>
+      </header>
+      <TabList className="agtabs" label={t("panel.agents")}>
+        <button role="tab" aria-selected={shown.kind === "session"} className={`agtab ${shown.kind === "session" ? "on" : ""}`}
+          onClick={() => setNode(latest ? { kind: "session", id: latest.id } : { kind: "session", id: "" })}>
+          {t("agents.activity")}
+          {folders.some((f) => f.ranges.some((r) => r.sessions.some(working))) && <i className="liveled" title={t("live.activeHint")} />}
+        </button>
+        <button role="tab" aria-selected={shown.kind === "tasks"} className={`agtab agtasks ${shown.kind === "tasks" ? "on" : ""}`} onClick={() => setNode({ kind: "tasks" })}>
+          {t("agents.tasks")}
           {toReview > 0 && <span className="pcount" title={t("tasks.status.done")}>{toReview}</span>}
-          <span className="agcount">{tasks.tasks.length}</span>
         </button>
         {ai && (
-          <button role="treeitem" aria-selected={shown.kind === "ai"} className={`agnode agtasks ${shown.kind === "ai" ? "on" : ""}`} data-testid="agent-ai-node"
-            onClick={() => setNode({ kind: "ai" })}>
-            <Icon name="gem" size={14} />
-            <span className="agname">{t("ai.title")}</span>
+          <button role="tab" aria-selected={shown.kind === "ai"} className={`agtab ${shown.kind === "ai" ? "on" : ""}`} data-testid="agent-ai-node" onClick={() => setNode({ kind: "ai" })}>
+            {t("ai.title")}
             {ai.chat.running && <i className="liveled" />}
           </button>
         )}
-        {folders.length === 0 && <p className="dim agempty">{t("live.noActivity")}</p>}
-        {folders.map((folder) => {
-          const id = folder.provider;
-          const expanded = isOpen(id, true);
-          return (
-            <div key={id} className="agfolder" role="treeitem" aria-expanded={expanded} data-provider={id}>
-              <button className="agnode aghead" onClick={() => toggle(id, true)}>
-                <span className={`tchev ${expanded ? "open" : ""}`}><Icon name="chev" size={10} /></span>
-                <AgentMark name={id} size={16} />
-                <span className="agname">{t(`agents.provider.${id}`)}</span>
-                {folder.ranges.some((r) => r.sessions.some(working)) && <i className="liveled" title={t("live.activeHint")} />}
-                <span className="agcount">{folder.sessions}</span>
-              </button>
-              {expanded && (
-                <div role="group">
-                  {folder.ranges.map(({ range, sessions: inRange }) => {
-                    const rangeId = `${id}/${range}`;
-                    const rangeOpen = isOpen(rangeId, !range.startsWith("month:"));
-                    return (
-                      <div key={range} className="agrange" role="treeitem" aria-expanded={rangeOpen} data-range={range}>
-                        <button className="agnode agrangehead" onClick={() => toggle(rangeId, !range.startsWith("month:"))}>
-                          <span className={`tchev ${rangeOpen ? "open" : ""}`}><Icon name="chev" size={10} /></span>
-                          <span className="agname">{rangeLabel(range)}</span>
-                          <span className="agcount">{inRange.length}</span>
-                        </button>
-                        {rangeOpen && inRange.map((s) => (
-                          <button key={s.id} role="treeitem" aria-selected={s === session} className={`agnode agsession ${s === session ? "on" : ""}`}
-                            data-session={s.id} onClick={() => setNode({ kind: "session", id: s.id })} title={sessionTitle(s)}>
-                            <i className={`liveled ${working(s) ? "" : "off"}`} />
-                            <span className="agname">{s.id === "earlier" ? t("timeline.earlier") : s.model ?? s.client ?? t("live.agent")}</span>
-                            <span className="dim mono">{when(s.last, range)}</span>
-                            <span className="dim agcalls">{t("timeline.calls", { count: s.calls })}</span>
-                          </button>
-                        ))}
+      </TabList>
+      {shown.kind === "session" && (
+        <div className="agsessions">
+          <button className="agsessionbar" aria-expanded={picking} aria-label={t("timeline.sessions")} disabled={folders.length === 0} onClick={() => setPicking(!picking)}>
+            {session ? (
+              <>
+                <AgentMark name={providerOf(session.client, session.model)} size={16} />
+                <span className="agname">{sessionName(session)}</span>
+                <i className={`liveled ${working(session) ? "" : "off"}`} />
+              </>
+            ) : <span className="agname dim">{t("live.noActivity")}</span>}
+            <span className={`tchev ${picking ? "open" : ""}`}><Icon name="chev" size={10} /></span>
+          </button>
+          {picking && (
+            <nav className="agtree" role="tree" aria-label={t("timeline.sessions")}>
+              {folders.map((folder) => {
+                const id = folder.provider;
+                const expanded = isOpen(id, true);
+                return (
+                  <div key={id} className="agfolder" role="treeitem" aria-expanded={expanded} data-provider={id}>
+                    <button className="agnode aghead" onClick={() => toggle(id, true)}>
+                      <span className={`tchev ${expanded ? "open" : ""}`}><Icon name="chev" size={10} /></span>
+                      <AgentMark name={id} size={16} />
+                      <span className="agname">{t(`agents.provider.${id}`)}</span>
+                      {folder.ranges.some((r) => r.sessions.some(working)) && <i className="liveled" title={t("live.activeHint")} />}
+                      <span className="agcount">{folder.sessions}</span>
+                    </button>
+                    {expanded && (
+                      <div role="group">
+                        {folder.ranges.map(({ range, sessions: inRange }) => {
+                          const rangeId = `${id}/${range}`;
+                          const rangeOpen = isOpen(rangeId, !range.startsWith("month:"));
+                          return (
+                            <div key={range} className="agrange" role="treeitem" aria-expanded={rangeOpen} data-range={range}>
+                              <button className="agnode agrangehead" onClick={() => toggle(rangeId, !range.startsWith("month:"))}>
+                                <span className={`tchev ${rangeOpen ? "open" : ""}`}><Icon name="chev" size={10} /></span>
+                                <span className="agname">{rangeLabel(range)}</span>
+                                <span className="agcount">{inRange.length}</span>
+                              </button>
+                              {rangeOpen && inRange.map((s) => (
+                                <button key={s.id} role="treeitem" aria-selected={s === session} className={`agnode agsession ${s === session ? "on" : ""}`}
+                                  data-session={s.id} onClick={() => pick({ kind: "session", id: s.id })} title={sessionTitle(s)}>
+                                  <i className={`liveled ${working(s) ? "" : "off"}`} />
+                                  <span className="agname">{sessionName(s)}</span>
+                                  <span className="dim mono">{when(s.last, range)}</span>
+                                  <span className="dim agcalls">{t("timeline.calls", { count: s.calls })}</span>
+                                </button>
+                              ))}
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        <button className="agnode agconnect" onClick={onConnect} title={t("connect.title")}>
-          <Icon name="plus" size={14} />
-          <span className="agname">{t("agents.connect")}</span>
-        </button>
-      </nav>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+          )}
+        </div>
+      )}
       {shown.kind === "ai" && ai ? (
         <AiPanel dir={dir} live={live} {...ai} />
       ) : shown.kind === "tasks" ? (
         <AgentTasks {...tasks} show={showTask} />
       ) : (
-        <AgentTimeline key={session?.id} dir={dir} live={live} now={now} session={session} undone={undone} latest={!!session && session === latest}
+        <AgentTimeline key={session?.id} dir={dir} snapshot={snapshot} live={live} now={now} session={session} undone={undone} latest={!!session && session === latest}
           onOpenTarget={onOpenTarget} show={show}
           header={session && <SessionTasks session={session} tasks={tasks.tasks} onShow={(id) => (setShowTask({ id }), setNode({ kind: "tasks" }))} />} />
       )}
     </div>
   );
 }
+
+const sessionName = (s: Session) => (s.id === "earlier" ? t("timeline.earlier") : s.model ?? s.client ?? t("live.agent"));
 
 /** Tasks the session held: claimed by it, or named by its calls. */
 function SessionTasks({ session, tasks, onShow }: { session: Session; tasks: AgentTask[]; onShow: (id: string) => void }) {

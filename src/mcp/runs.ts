@@ -6,16 +6,20 @@ import { enableRcon, type RconConfig } from "../build/rcon.ts";
 import { clientLogName, DEFAULT_PLAYER, isPlayerName, nextPlayer } from "../build/players.ts";
 import type { ProbeOptions } from "../generator/typeModule.ts";
 import type { EngineRun } from "../build/engineBusy.ts";
-import { clientTasks, DEBUG_PORT, muteClient, serverTasks, testServerPort } from "../build/runs.ts";
+import { clientTasks, DEBUG_PORT, DEBUG_SERVER_PORT, muteClient, serverTasks, testServerPort } from "../build/runs.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Guard = (fn: () => Promise<Text> | Text) => Promise<Text>;
 const text = (value: string, isError = false): Text => ({ content: [{ type: "text", text: value }], ...(isError ? { isError } : {}) });
 const LOG_LINES_KEPT = 4000;
+/** The line a server or client prints once it can be played; a run remembers it, since the kept log drops old lines (Q384). */
+export const READY = { server: /Done \(\d/, client: /Sound engine started|Created: \d+x\d+x\d+ minecraft:textures\/atlas/ };
 
 /** A long-running Gradle task the agent starts and polls: the client, the server, the debug client, a console command. */
 export class Run {
   log: string[] = [];
+  /** Which ready lines (READY) the current run printed. */
+  ready = new Set<keyof typeof READY>();
   run?: GradleRun;
   /** Engine of the current or last run (undefined for Gradle mods). */
   engine?: string;
@@ -32,6 +36,7 @@ export class Run {
   start(setup: GradleSetup, tasks: string[], logName: string, engine?: string) {
     this.assertFree();
     this.log.length = 0;
+    this.ready.clear();
     this.engine = engine;
     this.exitCode = undefined;
     this.logFile = logPath(setup, logName);
@@ -48,6 +53,7 @@ export class Run {
     return run;
   }
   push(line: string) {
+    for (const side of ["server", "client"] as const) if (READY[side].test(line)) this.ready.add(side);
     this.log.push(line);
     if (this.log.length > LOG_LINES_KEPT) this.log.shift();
   }
@@ -69,11 +75,17 @@ export interface Runs {
   running(): EngineRun[];
   /** What runs now, with an engine or not (a Gradle mod's runs have none), in words. */
   names(): string[];
-  /** Starts the client or the server the way run_client / run_server do; `probe` builds the server with the test probe (run_scenario, tick_profile). */
-  start(kind: "client" | "server", engine?: string, options?: { player?: string; join?: boolean; probe?: ProbeOptions }): Promise<Run>;
+  /**
+   * Starts the client or the server the way run_client / run_server do; `probe` builds the server with the test probe (run_scenario, tick_profile);
+   * `profile` adds the profiler's JVM flags and, on a client, its frame counter (Q384); `debug` a server's JDWP agent.
+   */
+  start(kind: "client" | "server", engine?: string, options?: RunOptions): Promise<Run>;
 }
 
+export interface RunOptions { player?: string; join?: boolean; probe?: ProbeOptions; profile?: boolean; debug?: boolean }
+
 const engineArg = { engine: z.string().optional().describe("Engine id; required for MCEdge projects, ignored for Gradle mods") };
+const profileArg = z.boolean().optional().describe("Prepare the run for profile_run (Q384): exact stack samples, and on a client the frame time counter (dev build only)");
 const logArgs = { lines: z.number().int().positive().max(LOG_LINES_KEPT).optional(), filter: z.string().optional() };
 /** Player name argument of the client tools (KUYRUK 190). */
 export const playerArg = z.string().regex(/^[A-Za-z0-9_]{3,16}$/).optional();
@@ -99,7 +111,7 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
     ...(gradle.run && gradle.engine ? [{ engine: gradle.engine, kind: "gradle" } as EngineRun] : []),
   ];
 
-  const start = async (kind: "client" | "server", engine?: string, options: { player?: string; join?: boolean; probe?: ProbeOptions } = {}): Promise<Run> => {
+  const start = async (kind: "client" | "server", engine?: string, options: RunOptions = {}): Promise<Run> => {
     if (kind === "client") {
       const player = options.player ?? DEFAULT_PLAYER;
       if (!isPlayerName(player)) throw new Error(`bad player name "${player}": 3 to 16 letters, digits or _`);
@@ -108,19 +120,20 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
       // A client, server or debug client of the engine already runs from the generated project: start from it as it is,
       // so the running game's build is not changed under it (a build or Gradle task in the way is refused by setupFor).
       const generate = !running().some((r) => r.engine === engine && r.kind !== "gradle");
-      const setup = await setupFor(engine, { generate });
+      const setup = await setupFor(engine, { generate, ...(options.profile ? { probe: { frames: true } } : {}) });
       // Clients an agent starts are silent (MCEDGE_TEST_SOUND=1 keeps the sound).
       muteClient(setup.projectDir);
       // Gradle mods have no engine: their client gets the player name and joins with quick play.
       const minecraft = listEngines().find((e) => e.id === engine)?.minecraft ?? "";
-      run.start(setup, clientTasks(setup, minecraft, { player, join: options.join }), clientLogName(player), engine);
+      run.start(setup, clientTasks(setup, minecraft, { player, join: options.join, profile: options.profile }), clientLogName(player), engine);
       if (options.join) run.push(`[mcedge] ${player} joins the test server on port ${testServerPort(setup.projectDir)}`);
       return run;
     }
     srv.assertFree();
     const setup = await setupFor(engine, { probe: options.probe });
     srv.assertFree();
-    const tasks = serverTasks(setup);
+    const tasks = serverTasks(setup, { debug: options.debug, profile: options.profile });
+    if (options.debug) srv.push(`[mcedge] debug server: attach a Java debugger to localhost:${DEBUG_SERVER_PORT}`);
     // RCON on a fresh port and password, so server_command can reach this server.
     srv.rcon = await enableRcon(setup.projectDir);
     srv.start(setup, tasks, "mcedge-server.log", engine);
@@ -137,11 +150,12 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
         ...engineArg,
         username: playerArg.describe(`Player name (3-16 letters, digits, _); default ${DEFAULT_PLAYER}. A second client needs another name, e.g. Dev2`),
         join_server: z.boolean().optional().describe("Connect to the local test server (run_server) on start"),
+        profile: profileArg,
       },
     },
-    ({ engine, username, join_server }) => guard(async () => {
+    ({ engine, username, join_server, profile }) => guard(async () => {
       const player = username ?? DEFAULT_PLAYER;
-      await start("client", engine, { player, join: join_server });
+      await start("client", engine, { player, join: join_server, profile });
       return text(`client of ${player} starting${join_server ? ", joining the test server" : ""}; poll client_log${player === DEFAULT_PLAYER ? "" : ` with username "${player}"`}`);
     }),
   );
@@ -158,8 +172,12 @@ export function registerRunTools(server: McpServer, setupFor: (engine?: string, 
     }),
   );
 
-  server.registerTool("run_server", { description: "Start a dedicated Minecraft server with the mod (non-blocking; the EULA of the local test server is accepted, it runs with online-mode=false so dev clients can join, RCON is turned on for server_command). Poll server_log for \"Done (\".", inputSchema: engineArg },
-    ({ engine }) => guard(async () => (await start("server", engine), text("server starting; poll server_log"))));
+  server.registerTool("run_server", {
+    description: "Start a dedicated Minecraft server with the mod (non-blocking; the EULA of the local test server is accepted, it runs with online-mode=false so dev clients can join, RCON is turned on for server_command). Poll server_log for \"Done (\". "
+      + `debug adds a JDWP agent on localhost:${DEBUG_SERVER_PORT} for a Java debugger.`,
+    inputSchema: { ...engineArg, profile: profileArg, debug: z.boolean().optional().describe(`JDWP agent on localhost:${DEBUG_SERVER_PORT}`) },
+  },
+    ({ engine, profile, debug }) => guard(async () => (await start("server", engine, { profile, debug }), text(`server starting${debug ? `, debugger port localhost:${DEBUG_SERVER_PORT}` : ""}; poll server_log`))));
   server.registerTool("server_log", { description: "Last lines of the running (or last) server's output, optionally filtered by a regex.", inputSchema: logArgs },
     ({ lines, filter }) => guard(() => text(srv.tail(lines, filter))));
   server.registerTool("stop_server", { description: "Stop the running server." },

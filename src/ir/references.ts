@@ -1,4 +1,4 @@
-import { REGISTRY_FIELD_TYPES, REGISTRY_PROVIDERS, typeFields, type Element, type ElementType, type FieldDef, type RegistryKind } from "../elements/model.ts";
+import { GUI_WIDGET_PROCEDURES, REGISTRY_FIELD_TYPES, REGISTRY_PROVIDERS, typeFields, type Element, type ElementType, type FieldDef, type RegistryKind } from "../elements/model.ts";
 import { BLOCKS_BY_ID } from "../procedures/blocks/index.ts";
 import { walkNodes, type ProcedureIR } from "../procedures/model.ts";
 import { pascal } from "../procedures/project.ts";
@@ -73,11 +73,10 @@ export const CLASS_SUFFIXES = [
 ];
 
 /** Procedure block registries that name something besides vanilla ids; the rest use REGISTRY_PROVIDERS. */
-const PROGRAM_REGISTRIES: Record<string, readonly string[]> = {
+export const PROGRAM_REGISTRIES: Record<string, readonly string[]> = {
   ...REGISTRY_PROVIDERS, fluid: ["fluid"], gui: ["gui"], advancement: ["advancement"], bubble_element: ["bubble"], hologram_element: ["hologram"], toast_element: ["toast"], radial_menu_element: ["radial_menu"],
 };
 
-const WIDGET_PROCEDURES = ["procedure", "textProcedure", "condition", "lockCondition", "stateProcedure"];
 const LOCAL_ID = /^[a-z0-9_]+$/;
 
 export interface Hit extends Reference {
@@ -231,7 +230,7 @@ export function scan(input: ScanInput): Hit[] {
       else if (field.type === "gui_layout" && Array.isArray(value)) {
         value.forEach((widget, i) => {
           if (!widget || typeof widget !== "object") return;
-          for (const key of WIDGET_PROCEDURES) idSlot(from, `${path}[${i}].${key}`, { holder: widget as Record<string, unknown>, key }, ["procedure"], "procedure_field");
+          for (const key of GUI_WIDGET_PROCEDURES) idSlot(from, `${path}[${i}].${key}`, { holder: widget as Record<string, unknown>, key }, ["procedure"], "procedure_field");
           // A state image's states have their own conditions (KUYRUK 186).
           const states = (widget as Record<string, unknown>).states;
           if (Array.isArray(states)) states.forEach((state, k) => state && typeof state === "object"

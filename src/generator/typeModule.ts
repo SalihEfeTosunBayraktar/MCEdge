@@ -25,8 +25,11 @@ export interface TypeModule {
   global?(elements: ElementContext[], env: GenEnv): Context;
   /** Resource files built from all generated elements of the type (one data map listing them all, ...). */
   files?(elements: ElementContext[], env: GenEnv): ResourceFile[];
-  /** Java sources and initialisation built from all generated elements of the type (procedure runtime). */
-  runtime?(elements: ElementContext[], env: GenEnv): { sources?: JavaSourceFile[]; init?: string[]; clientInit?: string[] };
+  /**
+   * Java sources and initialisation built from all generated elements of the type (procedure runtime). `mixins`
+   * are mixin classes built from all of them at once (see ElementContext.mixins).
+   */
+  runtime?(elements: ElementContext[], env: GenEnv): { sources?: JavaSourceFile[]; init?: string[]; clientInit?: string[]; mixins?: { id: string; code: string; client?: boolean }[] };
 }
 
 /** A generated Java source: `path` is relative to src/main/java. */
@@ -89,6 +92,8 @@ export interface TagEntry {
  */
 export interface ProbeOptions {
   profile?: boolean;
+  /** Q384: a profile client counts its frame times (src/generator/frameProbe.ts); only that, no test probe. */
+  frames?: boolean;
 }
 
 export interface GenEnv {

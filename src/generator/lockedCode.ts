@@ -74,11 +74,11 @@ export function lockedElements(dir: string): LockedElement[] {
 
 export const isLocked = (dir: string, type: string, id: string) => existsSync(lockRoot(dir, type, id));
 
-/** A project's generated files for one engine, generated into a temporary folder (locked code left out). */
-function generateFresh(project: ModProject, dir: string, engine: Engine): Map<string, Buffer> {
+/** A project's generated files for one engine, generated into a temporary folder (locked code and code edits left out). */
+export function generateFresh(project: ModProject, dir: string, engine: Engine): Map<string, Buffer> {
   const out = mkdtempSync(join(tmpdir(), "mcedge-lock-"));
   try {
-    generateTarget(project, dir, engine, out, { lockedCode: false });
+    generateTarget(project, dir, engine, out, { lockedCode: false, codeEdits: false });
     return new Map(walk(join(out, "src")).map((f) => [relative(out, f).replaceAll("\\", "/"), readFileSync(f)]));
   } finally {
     rmSync(out, { recursive: true, force: true });

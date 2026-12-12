@@ -16,6 +16,7 @@ import { Icon, type IconName } from "./Icon.tsx";
 import { NewElementPopup } from "./NewElementPopup.tsx";
 import { ReferencesDialog } from "./ReferencesDialog.tsx";
 import { RenameDialog } from "./RenameDialog.tsx";
+import { CodeEditsDialog } from "./CodeEditsDialog.tsx";
 import { UnlockCodeDialog } from "./LockedCodeDialog.tsx";
 import type { LockedFileChange } from "../../../../src/generator/lockedCode.ts";
 import { FOLDER_COLORS, COLOR_VALUE } from "../folderColors.ts";
@@ -103,6 +104,8 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
   const [renaming, setRenaming] = useState<ElementRef>();
   /** Unlock of an element whose locked files were edited: waits for the user to confirm (KUYRUK 131). */
   const [unlocking, setUnlocking] = useState<{ ref: ElementRef; changes: LockedFileChange[] }>();
+  /** The element whose generated code is being edited in place (Q411). */
+  const [editingCode, setEditingCode] = useState<ElementRef>();
   /** Keys of the elements selected with Ctrl or Shift (the primary selection is always among them). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [unused, setUnused] = useViewState<Set<string> | undefined>(snapshot.dir, "unused", undefined);
@@ -325,6 +328,7 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
       current && !several && isLocked(current)
         ? { label: t("lock.unlock"), onClick: () => void unlockCode(current) }
         : { label: t("lock.lock"), onClick: current && !several ? () => void lockCode(current) : undefined },
+      { label: t("codeEdits.menu"), onClick: current && !several ? () => setEditingCode(current) : undefined },
       { label: t("folders.move"), keepOpen: true, onClick: state.folders.length ? sub("move") : undefined },
       { label: t("newTask.menu"), onClick: current && !several && onNewTask ? () => onNewTask({ kind: "element", target: `${current.typeId}/${current.id}` }) : undefined },
       { label: "", separator: true },
@@ -498,7 +502,7 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
                   const ref = { typeId, id: element.id };
                   return (
                     <ElementTile key={`${typeId}:${element.id}`} snapshot={snapshot} typeId={typeId} element={element}
-                      noCode={typeGenerated(coverage, typeId) === "no"} locked={isLocked(ref)} live={live?.has(`${typeId}/${element.id}`)} agentHere={agentOn === `${typeId}/${element.id}`}
+                      noCode={typeGenerated(coverage, typeId) === "no"} locked={isLocked(ref)} codeEdits={snapshot.codeEdits?.includes(`${typeId}/${element.id}`)} live={live?.has(`${typeId}/${element.id}`)} agentHere={agentOn === `${typeId}/${element.id}`}
                       selected={chosen.includes(elementKey(typeId, element.id))} onSelect={(event) => choose(ref, event)} onOpen={() => onOpen(ref)}
                       position={{ index: i + 1, size: tiles.length }}
                       onDelete={remove}
@@ -544,6 +548,10 @@ export function Workspace({ snapshot, coverage, engineName, engineId, selected, 
         {unlocking && (
           <UnlockCodeDialog name={elementName(unlocking.ref.typeId, findElement(snapshot, unlocking.ref)!)} changes={unlocking.changes}
             onUnlock={() => void unlockCode(unlocking.ref, true)} onCancel={() => setUnlocking(undefined)} />
+        )}
+        {editingCode && findElement(snapshot, editingCode) && (
+          <CodeEditsDialog dir={snapshot.dir} target={editingCode} name={elementName(editingCode.typeId, findElement(snapshot, editingCode)!)}
+            onChanged={onChanged} onClose={() => setEditingCode(undefined)} />
         )}
         {deleting && (
           <DeleteElementDialog snapshot={snapshot} target={deleting} engineId={engineId} onDone={(next) => (setDeleting(undefined), next && (onChanged(next), onSelect(undefined)))} />

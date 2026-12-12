@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AiConfig, ExperienceLevel, Preferences, UiMode } from "../../../shared/api.ts";
 import { api } from "../api.ts";
+import { LAYOUT_IDS, layoutOf, type LayoutId } from "../layouts.ts";
 import { CODE_FONTS, TEXT_SIZES, UI_FONTS } from "../preferences.ts";
 import { LEVELS } from "../experience.ts";
 import { LANGUAGES, t, type StringKey } from "../strings.ts";
@@ -51,10 +52,21 @@ export function PreferencesForm({ preferences, onChange, openSection }: Props) {
         <p className="hint">{t("prefs.modeHint")}</p>
       </FormGroup>
       <FormGroup title={t("prefs.appearance")} collapsible>
+        <FormRow label={t("prefs.look")}>
+          <select value={preferences.look ?? "workbench"} data-testid="pref-look" onChange={(e) => set({ look: e.target.value === "modern" ? "modern" : undefined })}>
+            <option value="workbench">{t("prefs.look.workbench")}</option>
+            <option value="modern">{t("prefs.look.modern")}</option>
+          </select>
+        </FormRow>
         <FormRow label={t("prefs.theme")}>
-          <select value={preferences.theme} onChange={(e) => set({ theme: e.target.value as Preferences["theme"] })}>
+          <select data-testid="pref-theme" value={preferences.theme} onChange={(e) => set({ theme: e.target.value as Preferences["theme"] })}>
             <option value="dark">{t("top.dark")}</option>
             <option value="light">{t("top.light")}</option>
+          </select>
+        </FormRow>
+        <FormRow label={t("prefs.layout")}>
+          <select value={layoutOf(preferences)} data-testid="pref-layout" onChange={(e) => set({ layout: e.target.value === "default" ? undefined : e.target.value as LayoutId })}>
+            {LAYOUT_IDS.map((id) => <option key={id} value={id}>{t(`prefs.layout.${id}` as StringKey)}</option>)}
           </select>
         </FormRow>
         <FormRow label={t("prefs.textSize")}>

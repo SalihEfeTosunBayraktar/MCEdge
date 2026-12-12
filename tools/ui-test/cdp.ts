@@ -35,6 +35,9 @@ export interface LaunchOptions {
   kind?: "code";
   language?: string;
   theme?: "dark" | "light";
+  /** Q429: the look and the layout preset the app starts with (unset: the Workbench look and the default layout). */
+  look?: "workbench" | "modern";
+  layout?: "default" | "compact" | "focus";
   width?: number;
   height?: number;
   /** Reuse this user data folder (keeps it on close), to restart the app on the same state. */
@@ -153,7 +156,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<App> {
   const userData = options.userData ?? makeTempDir("mcedge-ui-data-");
   // Answered setup and Advanced mode unless a test asks for a first start (level: null) or a level (Q244).
   const setup = options.level === null ? {} : { level: options.level ?? "java", mode: options.mode ?? "advanced" };
-  const preferences = { language: options.language ?? "en", theme: options.theme ?? "dark", fontScale: 1, uiFont: "", codeFont: "", ...setup };
+  const preferences = { language: options.language ?? "en", theme: options.theme ?? "dark", fontScale: 1, uiFont: "", codeFont: "", ...(options.look ? { look: options.look } : {}), ...(options.layout ? { layout: options.layout } : {}), ...setup };
   const recent = options.project ? [{ dir: options.project, name: "UI test", openedAt: new Date().toISOString(), ...(options.kind ? { kind: options.kind } : {}) }] : [];
   if (!options.userData || !existsSync(join(userData, "app-state.json"))) writeFileSync(join(userData, "app-state.json"), JSON.stringify({ exportFolders: {}, recent, preferences }, null, 2));
 

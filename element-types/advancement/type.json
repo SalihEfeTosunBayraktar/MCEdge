@@ -198,12 +198,151 @@
           "title": "Trigger",
           "fields": [
             {
-              "key": "triggerxml",
-              "type": "blockly",
+              "key": "trigger",
+              "type": "select",
               "label": "Trigger",
-              "help": "Blocks describing what completes the advancement (JSON trigger editor).",
-              "default": "<xml xmlns=\"https://developers.google.com/blockly/xml\"><block type=\"advancement_trigger\" deletable=\"false\" x=\"40\" y=\"80\"><next><shadow type=\"custom_trigger\"></shadow></next></block></xml>",
-              "mcreator": "triggerxml"
+              "help": "What completes the advancement. \"Custom\" is only granted by commands and procedures.",
+              "default": "custom",
+              "options": [
+                {
+                  "value": "custom",
+                  "label": "Custom (commands and procedures)"
+                },
+                {
+                  "value": "tick",
+                  "label": "Every tick (as soon as possible)"
+                },
+                {
+                  "value": "inventory_changed",
+                  "label": "Inventory changed"
+                },
+                {
+                  "value": "consume_item",
+                  "label": "Consumed an item"
+                },
+                {
+                  "value": "enchanted_item",
+                  "label": "Enchanted an item"
+                },
+                {
+                  "value": "player_killed_entity",
+                  "label": "Killed an entity"
+                },
+                {
+                  "value": "summoned_entity",
+                  "label": "Summoned an entity"
+                },
+                {
+                  "value": "location",
+                  "label": "Reached a biome"
+                },
+                {
+                  "value": "changed_dimension",
+                  "label": "Entered a dimension"
+                },
+                {
+                  "value": "placed_block",
+                  "label": "Placed a block"
+                },
+                {
+                  "value": "slept_in_bed",
+                  "label": "Slept in a bed"
+                },
+                {
+                  "value": "bred_animals",
+                  "label": "Bred animals"
+                },
+                {
+                  "value": "tame_animal",
+                  "label": "Tamed an animal"
+                },
+                {
+                  "value": "brewed_potion",
+                  "label": "Took a brewed potion"
+                }
+              ]
+            },
+            {
+              "key": "triggerItem",
+              "type": "item",
+              "label": "Item",
+              "help": "Item or #tag the trigger needs. Leave empty for any item.",
+              "default": "",
+              "allowTags": true,
+              "showIf": {
+                "key": "trigger",
+                "in": [
+                  "inventory_changed",
+                  "consume_item",
+                  "enchanted_item"
+                ]
+              }
+            },
+            {
+              "key": "triggerCount",
+              "type": "integer",
+              "label": "Minimum count",
+              "help": "Stack size of the item that must be in the inventory.",
+              "default": 1,
+              "min": 1,
+              "max": 64,
+              "step": 1,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "trigger",
+                    "equals": "inventory_changed"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "triggerEntity",
+              "type": "entity",
+              "label": "Entity",
+              "help": "Entity type or #tag the trigger needs. Leave empty for any entity.",
+              "default": "",
+              "allowTags": true,
+              "showIf": {
+                "key": "trigger",
+                "in": [
+                  "player_killed_entity",
+                  "summoned_entity"
+                ]
+              }
+            },
+            {
+              "key": "triggerBiome",
+              "type": "biome",
+              "label": "Biome",
+              "help": "Biome the player must be in. Leave empty for anywhere.",
+              "default": "",
+              "showIf": {
+                "key": "trigger",
+                "equals": "location"
+              }
+            },
+            {
+              "key": "triggerDimension",
+              "type": "dimension",
+              "label": "Dimension",
+              "help": "Dimension the player arrives in. Leave empty for any dimension.",
+              "default": "",
+              "showIf": {
+                "key": "trigger",
+                "equals": "changed_dimension"
+              }
+            },
+            {
+              "key": "triggerBlock",
+              "type": "block",
+              "label": "Block",
+              "help": "Block that must be placed. Leave empty for any block.",
+              "default": "",
+              "showIf": {
+                "key": "trigger",
+                "equals": "placed_block"
+              }
             }
           ]
         }

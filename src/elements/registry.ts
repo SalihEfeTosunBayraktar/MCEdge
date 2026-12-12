@@ -126,6 +126,17 @@ export type TypeLabels = Record<string, {
   fields?: Record<string, FieldLabels>;
 }>;
 
+/** Optional per-language label overrides of element types (config/element-types/<language>.json). */
+export function typeLabels(language: string): TypeLabels {
+  const file = join(ROOT, "config", "element-types", `${language}.json`);
+  if (!/^[a-z]{2,3}$/.test(language) || !existsSync(file)) return {};
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
 export function localizeTypes(types: ElementType[], labels: TypeLabels): ElementType[] {
   if (!Object.keys(labels).length) return types;
   return types.map((type) => {

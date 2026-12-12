@@ -3,6 +3,8 @@ import { z } from "zod";
 import { createProject, PROJECT_TEMPLATES, suggestPackage } from "../ir/createProject.ts";
 import { loadProject } from "../ir/storage.ts";
 import { importWorkspace } from "../resources/files.ts";
+import { importMcreatorWorkspace } from "../import/mcreator.ts";
+import { localizeTypes, typeLabels, typeRegistry } from "../elements/registry.ts";
 import { isAbsolute } from "node:path";
 
 /** File > New project for agents (KUYRUK 126). */
@@ -47,6 +49,25 @@ export function registerCreateProjectTool(server: McpServer, guard: Guard): void
       if (!isAbsolute(zip) || !isAbsolute(parent)) throw new Error("zip and parent must be absolute paths");
       const dir = importWorkspace(zip, parent);
       return json({ dir, mod: loadProject(dir).mod });
+    }),
+  );
+  server.registerTool(
+    "import_mcreator_workspace",
+    {
+      description: "File > Import MCreator workspace (Q313, Q390): the items, blocks, recipes, tools, armor, plants, fluids and loot tables of an MCreator workspace (its .mcreator file), "
+        + "with its tags, sounds and global variables, as a new MCEdge project in <parent>/<mod id>, with their textures, references and translations. Procedures are not imported; "
+        + "their names are in the report. Returns the report the app shows: the project folder, the elements, tags, sounds and variables imported per type, the textures copied, "
+        + "the procedure names, what was left out per workspace element, and the report file name (mcreator-import.md, written in the new project). The workspace is only read. "
+        + "This server stays on its own project (open_project moves it).",
+      inputSchema: {
+        file: z.string().describe("Absolute path of the workspace's .mcreator file"),
+        parent: z.string().describe("Absolute folder the project folder is made in"),
+        language: z.string().default("en").describe("Language of the report (en, tr)"),
+      },
+    },
+    ({ file, parent, language }) => guard(() => {
+      if (!isAbsolute(file) || !isAbsolute(parent)) throw new Error("file and parent must be absolute paths");
+      return json(importMcreatorWorkspace(file, parent, language, localizeTypes(typeRegistry().types, typeLabels(language))));
     }),
   );
 }

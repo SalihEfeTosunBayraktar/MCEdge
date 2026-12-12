@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { typeFields } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
-import { engineCoverage } from "../engines/coverage.ts";
+import { engineCoverage, versionUnavailable } from "../engines/coverage.ts";
 import { listEngines } from "../engines/registry.ts";
 import { loadModel, type Part } from "../generator/mob/models.ts";
 import type { GenEnv } from "../generator/typeModule.ts";
@@ -28,13 +28,14 @@ export function registerGeneratorTools(server: McpServer, root: string, guard: (
   server.registerTool(
     "coverage",
     {
-      description: "Fields each engine does not generate (the editor's \"not generated\" badges): per element type, field -> engines that skip it, or the only values they generate. Empty for a type means every engine generates all its fields.",
+      description: "Fields each engine does not generate (the editor's \"not generated\" badges): per element type, field -> engines that skip it, or the only values they generate. Empty for a type means every engine generates all its fields. \"not in this version\" means the engine's Minecraft version cannot have the field (the game added it later); \"not generated\" is a real gap.",
       inputSchema: { type: z.string().optional().describe("Element type id, e.g. living_entity; all types when omitted") },
     },
     ({ type }) =>
       guard(() => {
         const engines = listEngines();
         const coverage = new Map(engines.map((e) => [e.id, engineCoverage(e)]));
+        const unavailable = new Map(engines.map((e) => [e.id, versionUnavailable(e)]));
         const out: Record<string, Record<string, Record<string, string>>> = {};
         for (const t of typeRegistry().byId.values()) {
           if (type && t.id !== type) continue;
@@ -45,7 +46,9 @@ export function registerGeneratorTools(server: McpServer, root: string, guard: (
               const c = coverage.get(e.id)![t.id];
               const v = c?.[key];
               if (v === true) continue;
-              (rows[key] ??= {})[e.id] = !c ? "type not generated" : v ? `only ${v.join(", ")}` : "not generated";
+              const gone = unavailable.get(e.id)![t.id];
+              (rows[key] ??= {})[e.id] = !c ? (gone?.includes("*") ? "type not in this version" : "type not generated")
+                : v ? `only ${v.join(", ")}` : gone?.includes(key) ? "not in this version" : "not generated";
             }
           }
           out[t.id] = rows;

@@ -20,6 +20,8 @@ interface Props {
   noCode: boolean;
   /** Its generated code is locked (KUYRUK 131). */
   locked?: boolean;
+  /** It has code edits of its generated classes (Q411). */
+  codeEdits?: boolean;
   /** An AI agent changed it moments ago (live co-editing). */
   live?: boolean;
   /** The AI agent works on it right now (its latest MCP call). */
@@ -38,7 +40,7 @@ interface Props {
 let modifierPress = false;
 
 /** Notched plate: square texture slot, big name, one-line type description. Click selects, double-click/Enter opens. */
-export function ElementTile({ snapshot, typeId, element, selected, noCode, locked, live, agentHere, onSelect, onOpen, onDelete, position, onMenu }: Props) {
+export function ElementTile({ snapshot, typeId, element, selected, noCode, locked, codeEdits, live, agentHere, onSelect, onOpen, onDelete, position, onMenu }: Props) {
   const hasIssues = issuesFor(snapshot, { typeId, id: element.id }).length > 0;
   const texture = elementTexture(snapshot, typeId, element);
   // A JSON model is drawn once into a picture and cached (KUYRUK 176); the texture shows until it is ready.
@@ -69,6 +71,7 @@ export function ElementTile({ snapshot, typeId, element, selected, noCode, locke
       {agentHere ? <span className="tlive here" title={t("timeline.agentHereHint")}>{t("timeline.agentHere")}</span>
         : live && <span className="tlive" title={t("live.tileHint")}>{t("live.agent")}</span>}
       {locked && <span className="flagl" data-testid="tile-locked" title={t("lock.tileHint")}><Icon name="lock" size={12} /></span>}
+      {codeEdits && <span className={`flage${locked ? " withlock" : ""}`} data-testid="tile-code-edits" title={t("codeEdits.tileHint")}><Icon name="edit" size={12} /></span>}
       {hasIssues && <span className="flagi" title={t("workspace.hasProblems")}><Icon name="warn" size={12} /></span>}
     </button>
   );

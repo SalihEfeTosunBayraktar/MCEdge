@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
-import type { ActivityEntry, LiveState, UndoResult } from "../../../shared/api.ts";
+import { useEffect, useRef, useState } from "react";
+import type { ActivityEntry, LiveState, ProjectSnapshot, UndoResult } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { agentFocus, type Session, type Step } from "../live/timeline.ts";
 import { t } from "../strings.ts";
+import { CallStatus, type CallState } from "./CallStatus.tsx";
+import { ElementChip } from "./ElementChip.tsx";
 import { Modal } from "./HelpDialogs.tsx";
 import { Icon } from "./Icon.tsx";
 import { ManualPath } from "./ManualPath.tsx";
@@ -10,6 +12,8 @@ import { ActionBar, ActionButton, FindBar, Separator } from "./ui.tsx";
 
 interface Props {
   dir: string;
+  /** The open project, to show what a call touched as chips with pictures (Q428). */
+  snapshot: ProjectSnapshot;
   live: LiveState;
   now: number;
   /** The session shown, picked in the Agents panel's tree (KUYRUK 195). */
@@ -28,12 +32,17 @@ interface Props {
 
 const time = (at: string) => new Date(at).toLocaleTimeString();
 
+/** What a call touched: one target, or several paths the call joined with ", ". */
+const targetsOf = (target?: string) => (target ? target.split(", ").filter(Boolean) : []);
+
+const callState = (c: ActivityEntry): CallState => (c.error ? "failed" : c.read ? "read" : "done");
+
 /**
  * The agent timeline (KUYRUK 144) of one session of an agent connected over MCP: its calls grouped into steps with a
  * field-level diff of each change, undo of a step or the session (refused with the conflicts when the user changed
  * the same fields since), and notes for the agent.
  */
-export function AgentTimeline({ dir, live, now, session, undone, latest, onOpenTarget, show, header }: Props) {
+export function AgentTimeline({ dir, snapshot, live, now, session, undone, latest, onOpenTarget, show, header }: Props) {
   const [stepKey, setStepKey] = useState<string>();
   const [query, setQuery] = useState("");
   const [reads, setReads] = useState(true);
@@ -54,11 +63,19 @@ export function AgentTimeline({ dir, live, now, session, undone, latest, onOpenT
   const undo = async (calls: string[]) => setResult(await api.liveUndo(dir, calls));
   const undoable = (s?: Step) => !!s && s.open.length > 0;
   const sessionOpen = session?.steps.flatMap((s) => s.open) ?? [];
+  const running = (live.running ?? []).filter((r) => r.session === session?.id);
+  // New calls scroll into view while the user is at the end of the list; scrolling up keeps the place.
+  const list = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useEffect(() => {
+    const el = list.current;
+    // Block body on purpose: Chromium's scrollTo returns a Promise, which React would treat as a cleanup.
+    if (el && atEnd.current) el.scrollTo(0, el.scrollHeight);
+  }, [session?.calls, running.length]);
 
   return (
     <div className="timeline">
-      <FindBar query={query} onQuery={setQuery} placeholder={t("timeline.search")} disabled={!session}
-        meta={session ? t("timeline.calls", { count: session.calls }) : undefined} />
+      <FindBar query={query} onQuery={setQuery} placeholder={t("timeline.search")} disabled={!session} />
       <ActionBar>
         <ActionButton icon="undo" label={t("timeline.undoStep")} disabled={!undoable(step)} onClick={() => step && void undo(step.open)}
           title={step?.partial ? t("timeline.partial") : undefined} />
@@ -67,7 +84,7 @@ export function AgentTimeline({ dir, live, now, session, undone, latest, onOpenT
         <ActionButton icon="eye" label={t("timeline.showReads")} pressed={reads} onClick={() => setReads(!reads)} />
       </ActionBar>
       <div className="tlbody">
-        <div className="tlsteps">
+        <div ref={list} className="tlsteps" onScroll={(e) => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 24)}>
           {!session && <p className="dim">{t("live.noActivity")}</p>}
           {header}
           {session && focus && latest && (
@@ -88,33 +105,48 @@ export function AgentTimeline({ dir, live, now, session, undone, latest, onOpenT
                   <span className="dim mono">{time(s.calls[0].at)}</span>
                 </button>
                 <ul className="tlcalls">
-                  {calls.map((c, i) => (
-                    <li key={c.call ?? i} className={`${c.read ? "read" : ""} ${c.error ? "failed" : ""} ${c.call && undone.has(c.call) ? "undone" : ""}`}>
-                      <span className="dim mono">{time(c.at)}</span>
-                      <code className="tltool">{c.tool}</code>
-                      {c.target && <button className="linkbtn" onClick={() => onOpenTarget(c.target!)}>{c.target}</button>}
-                      {c.error && <span className="tlbadge bad">{t("timeline.failed")}</span>}
-                      {c.call && undone.has(c.call) && <span className="tlbadge">{t("timeline.undone")}</span>}
-                      {!c.read && !c.error && <ManualPath call={c} />}
-                      {c.changes?.map((ch) => (
-                        <div key={ch.path} className="tldiff">
-                          <span className={`tlkind ${ch.kind}`}>{t(`timeline.kind.${ch.kind}`)}</span> <code>{ch.path}</code>
-                          {ch.fields?.filter((f) => f.key !== "$schema").map((f) => (
-                            <div key={f.key} className="tlfield">
-                              <code>{f.key}</code>
-                              <span className="tlbefore">{f.before ?? t("timeline.absent")}</span>
-                              <span className="dim">{"->"}</span>
-                              <span className="tlafter">{f.after ?? t("timeline.absent")}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ))}
-                    </li>
-                  ))}
+                  {calls.map((c, i) => {
+                    const isUndone = !!c.call && undone.has(c.call);
+                    const state = callState(c);
+                    return (
+                      <li key={c.call ?? i} className={`tlcall ${state} ${isUndone ? "undone" : ""}`} data-call={c.call}>
+                        <CallStatus state={state} label={t(`timeline.call.${state}`)} />
+                        <code className="tltool">{c.tool}</code>
+                        {targetsOf(c.target).map((target) => <ElementChip key={target} snapshot={snapshot} target={target} onOpen={onOpenTarget} />)}
+                        {isUndone && <span className="tlbadge">{t("timeline.undone")}</span>}
+                        <span className="dim mono tltime">{time(c.at)}</span>
+                        {!c.read && !c.error && <ManualPath call={c} />}
+                        {s.key === stepKey && c.changes?.map((ch) => (
+                          <div key={ch.path} className="tldiff">
+                            <span className={`tlkind ${ch.kind}`}>{t(`timeline.kind.${ch.kind}`)}</span> <code>{ch.path}</code>
+                            {ch.fields?.filter((f) => f.key !== "$schema").map((f) => (
+                              <div key={f.key} className="tlfield">
+                                <code>{f.key}</code>
+                                <span className="tlbefore">{f.before ?? t("timeline.absent")}</span>
+                                <span className="dim">{"->"}</span>
+                                <span className="tlafter">{f.after ?? t("timeline.absent")}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             );
           })}
+          {running.length > 0 && (
+            <ul className="tlrunning" aria-label={t("timeline.call.running")}>
+              {running.map((r) => (
+                <li key={r.call} className="tlcall running" data-call={r.call}>
+                  <CallStatus state="running" label={t("timeline.call.running")} />
+                  <code className="tltool">{r.tool}</code>
+                  {targetsOf(r.target).map((target) => <ElementChip key={target} snapshot={snapshot} target={target} onOpen={onOpenTarget} />)}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <AgentNotes dir={dir} live={live} target={step?.targets[0] ?? focus?.target} />
       </div>

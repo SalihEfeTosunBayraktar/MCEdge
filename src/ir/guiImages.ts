@@ -23,7 +23,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const sizes = new Map<string, { mtimeMs: number; bytes: number; size?: { width: number; height: number } }>();
 
 /** Width and height from the PNG header (the first 24 bytes), without decoding the pixels. */
-function pngSize(file: string): { width: number; height: number } | undefined {
+export function pngSize(file: string): { width: number; height: number } | undefined {
   const stat = statSync(file);
   const cached = sizes.get(file);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.bytes === stat.size) return cached.size;

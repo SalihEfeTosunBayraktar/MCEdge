@@ -31,6 +31,7 @@ await run(async (app) => {
     await app.click(".sitem.agent");
     await app.waitFor(`document.querySelectorAll(".tlstep").length >= 1`, 10000);
     await app.click(".tlstep .tlstephead");
+    await app.click(".tlnotes .tlnoteshead");
     await app.setValue(".tlnoteform textarea", "Rengi biraz koyulaştır");
     await app.click(".tlnoteform .mbtn");
     await app.waitFor(`document.querySelector(".tlnotelist li.waiting")`);

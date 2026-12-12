@@ -279,6 +279,9 @@ function treeGrower(env: GenEnv, block: Element): string {
   return `new net.minecraft.world.level.block.grower.TreeGrower(${jstr(name)}, ${weighted(t1, t2)}, ${weighted(m1, m2)}, ${weighted(f1, f2)}, ${t1 ? key(t1) : "null"})`;
 }
 
+/** Placement style of a plant patch: a flower patch (vanilla flower_default) or a grass patch (vanilla patch_grass); a plant without the field is a flower. */
+const isGrassPatch = (block: Element) => block.generationType === "Grass";
+
 function patchBiomes(env: GenEnv, block: Element) {
   const biomes = list<Record<string, unknown>>(block.restrictionBiomes).map((r) => str(r.biome)).filter(Boolean).map((ref) => qualify(env, ref));
   return { biomes, biomeTag: biomes.find((b) => b.startsWith("#")) };
@@ -291,7 +294,7 @@ function patchFiles(env: GenEnv, block: Element): ResourceFile[] {
   const count = Math.max(1, Number(block.frequencyOnChunks) || 1);
   const height = block.generateAtAnyHeight === true
     ? { type: "minecraft:height_range", height: { type: "minecraft:uniform", min_inclusive: { above_bottom: 0 }, max_inclusive: { below_top: 0 } } }
-    : { type: "minecraft:heightmap", heightmap: env.mc === "26.3" ? "WORLD_SURFACE_WG" : "MOTION_BLOCKING" };
+    : { type: "minecraft:heightmap", heightmap: isGrassPatch(block) ? "WORLD_SURFACE_WG" : "MOTION_BLOCKING" };
   const json = (value: unknown) => JSON.stringify(value, null, 2);
   const dir = `data/${env.modId}/worldgen`;
   const name = `${block.id}_patch`;
@@ -308,7 +311,8 @@ function patchFiles(env: GenEnv, block: Element): ResourceFile[] {
       ] } },
     ];
   } else {
-    feature = { type: "minecraft:random_patch", config: {
+    // Vanilla: flower_default is a "flower" feature, patch_grass a "random_patch" one; the config is the same.
+    feature = { type: isGrassPatch(block) ? "minecraft:random_patch" : "minecraft:flower", config: {
       tries, xz_spread: 7, y_spread: 3,
       feature: {
         feature: { type: "minecraft:simple_block", config: { to_place: { type: "minecraft:simple_state_provider", state: { Name: id } } } },
@@ -351,9 +355,10 @@ function patch1165(env: GenEnv, block: Element): string {
       : b.startsWith("#") ? "false" : `${rl(b)}.equals(event.getName())`);
   const overworld = `!(${category("NETHER")} || ${category("THEEND")} || ${category("NONE")})`;
   const placer = block.blockBase === "DoublePlant" ? "net.minecraft.world.gen.blockplacer.DoublePlantBlockPlacer.INSTANCE" : "net.minecraft.world.gen.blockplacer.SimpleBlockPlacer.INSTANCE";
+  const grass = isGrassPatch(block);
   const placement = block.generateAtAnyHeight === true
     ? "net.minecraft.world.gen.placement.Placement.RANGE.configured(new net.minecraft.world.gen.placement.TopSolidRangeConfig(0, 0, 256)).squared()"
-    : "net.minecraft.world.gen.feature.Features.Placements.HEIGHTMAP_DOUBLE_SQUARE";
+    : grass ? "net.minecraft.world.gen.feature.Features.Placements.HEIGHTMAP_DOUBLE_SQUARE" : "net.minecraft.world.gen.feature.Features.Placements.HEIGHTMAP_SQUARE";
   return `
     /** Generates this plant in patches. */
     public static final class Patch {
@@ -361,7 +366,7 @@ function patch1165(env: GenEnv, block: Element): string {
 
         public static void register(net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent event) {
             event.enqueueWork(() -> {
-                feature = net.minecraft.world.gen.feature.Feature.RANDOM_PATCH.configured(new net.minecraft.world.gen.feature.BlockClusterFeatureConfig.Builder(
+                feature = net.minecraft.world.gen.feature.Feature.${grass ? "RANDOM_PATCH" : "FLOWER"}.configured(new net.minecraft.world.gen.feature.BlockClusterFeatureConfig.Builder(
                         new net.minecraft.world.gen.blockstateprovider.SimpleBlockStateProvider(${blockExpr(env, block.id)}.defaultBlockState()), ${placer})
                         .tries(${Math.max(1, Number(block.patchSize) || 1)}).build())
                         .decorated(${placement})

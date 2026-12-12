@@ -69,6 +69,13 @@
               "help": "When set, this procedure decides the value instead of the checkbox."
             },
             {
+              "key": "translucentRender",
+              "type": "boolean",
+              "label": "Translucent render (glass)",
+              "default": false,
+              "help": "Draws the model with a translucent render type, so semi-transparent pixels of the texture (glass) blend with what is behind instead of showing clear or opaque. Costs a little draw order accuracy between overlapping panes."
+            },
+            {
               "key": "isShakingCondition",
               "type": "boolean",
               "label": "Shaking (like zombie villager conversion)",
@@ -717,7 +724,8 @@
               "min": 0,
               "max": 50,
               "step": 0.1,
-              "mcreator": "movementSpeed"
+              "mcreator": "movementSpeed",
+              "kmh": "attribute"
             },
             {
               "key": "stepHeight",
@@ -747,7 +755,8 @@
               "min": 0,
               "max": 2048,
               "step": 1,
-              "mcreator": "trackingRange"
+              "mcreator": "trackingRange",
+              "help": "How far away (in blocks, rounded up to whole chunks) players see this entity. A vehicle that flies (Moves: Plane) with the default 64 is seen from 160 blocks, so it does not vanish from view in the sky; set another value to choose."
             },
             {
               "key": "attackStrength",
@@ -856,6 +865,35 @@
                   "min": -16,
                   "max": 16,
                   "step": 0.05
+                },
+                {
+                  "key": "exit",
+                  "type": "select",
+                  "label": "Gets out",
+                  "default": "auto",
+                  "help": "Where the rider of this seat stands after getting out: beside the seat on its own side (auto), on the left or right side, in front or behind. When that place is blocked, the opposite side.",
+                  "options": [
+                    {
+                      "value": "auto",
+                      "label": "Seat side"
+                    },
+                    {
+                      "value": "left",
+                      "label": "Left"
+                    },
+                    {
+                      "value": "right",
+                      "label": "Right"
+                    },
+                    {
+                      "value": "front",
+                      "label": "Front"
+                    },
+                    {
+                      "value": "back",
+                      "label": "Back"
+                    }
+                  ]
                 }
               ],
               "showIf": {
@@ -868,18 +906,21 @@
               "type": "boolean",
               "label": "Is a vehicle",
               "default": false,
-              "help": "Misc category instead of the spawn category (stays in Peaceful), no AI of its own, never despawns.",
+              "help": "Misc category instead of the spawn category (stays in Peaceful), no AI of its own, never despawns, and its riders cannot hurt it.",
               "showIf": {
                 "key": "ridable",
                 "equals": true
               }
             },
             {
-              "key": "flight",
-              "type": "boolean",
-              "label": "Flies like a plane",
-              "default": false,
-              "help": "The driver's forward and backward keys are the throttle, the look direction steers. Below the stall speed the plane sinks or rolls on the ground.",
+              "key": "modelLength",
+              "type": "number",
+              "label": "Hull length (blocks)",
+              "default": 0,
+              "min": 0,
+              "max": 64,
+              "step": 0.1,
+              "help": "Front to back length of the vehicle. Longer than the width: solid, clickable hull boxes of the hitbox's width and height continue it to the front and the back. 0: the hitbox only. A hull box list below replaces it.",
               "showIf": {
                 "all": [
                   {
@@ -889,6 +930,335 @@
                   {
                     "key": "vehicle",
                     "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hullBoxes",
+              "type": "list",
+              "label": "Hull boxes",
+              "help": "Solid, clickable boxes around the hitbox, turned with the vehicle: players can stand on them and click them to get in, the vehicle stops when one would go into a wall. In blocks from the feet: X to its right, Y up (the box bottom), Z forward (the box centre); width (square) and height. Empty: made from the hull length.",
+              "default": [],
+              "fields": [
+                {
+                  "key": "x",
+                  "type": "number",
+                  "label": "X",
+                  "default": 0,
+                  "min": -32,
+                  "max": 32,
+                  "step": 0.05
+                },
+                {
+                  "key": "y",
+                  "type": "number",
+                  "label": "Bottom (Y)",
+                  "default": 0,
+                  "min": -16,
+                  "max": 32,
+                  "step": 0.05
+                },
+                {
+                  "key": "z",
+                  "type": "number",
+                  "label": "Z",
+                  "default": 0,
+                  "min": -32,
+                  "max": 32,
+                  "step": 0.05
+                },
+                {
+                  "key": "width",
+                  "type": "number",
+                  "label": "Width",
+                  "default": 1,
+                  "min": 0.1,
+                  "max": 16,
+                  "step": 0.05
+                },
+                {
+                  "key": "height",
+                  "type": "number",
+                  "label": "Height",
+                  "default": 1,
+                  "min": 0.1,
+                  "max": 32,
+                  "step": 0.05
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "showVehicleHealth",
+              "type": "boolean",
+              "label": "Show vehicle health",
+              "default": false,
+              "help": "The riders see the vehicle's hearts instead of their food bar, as on a horse.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "breaksIntoItem",
+              "type": "boolean",
+              "label": "Breaks into its spawn egg",
+              "default": false,
+              "help": "When its health is gone it drops its spawn egg (and its inventory) and is gone at once, like a boat or minecart: no death animation and no loot. Broken by a player in creative mode it drops nothing.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hideRidersInFirstPerson",
+              "type": "boolean",
+              "label": "Hide other riders in first person",
+              "default": false,
+              "help": "A rider looking from its own eyes does not see the other riders of this vehicle (a co-pilot beside the driver would fill half the screen). Third person and other players see everyone.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "vehicleMovement",
+              "type": "select",
+              "label": "Moves",
+              "default": "land",
+              "help": "On land: drives on the ground. Boat: floats at the water surface and moves only in water. Plane: the forward key is the throttle, the wings carry above the stall speed; below it the plane sinks, or rolls on the ground.",
+              "options": [
+                {
+                  "value": "land",
+                  "label": "On land"
+                },
+                {
+                  "value": "boat",
+                  "label": "Boat"
+                },
+                {
+                  "value": "plane",
+                  "label": "Plane"
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "steering",
+              "type": "select",
+              "label": "Steering",
+              "default": "look",
+              "help": "Look: the vehicle turns toward where the driver looks. Keys: the left and right keys turn it, so the driver can look around. Never sideways: a vehicle does not strafe.",
+              "options": [
+                {
+                  "value": "look",
+                  "label": "Driver's look"
+                },
+                {
+                  "value": "keys",
+                  "label": "Left and right keys"
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "turnRate",
+              "type": "number",
+              "label": "Turn rate (degrees per tick)",
+              "default": 10,
+              "min": 0.5,
+              "max": 90,
+              "step": 0.5,
+              "help": "The fastest turn, reached at full speed; slower vehicles turn less, so the turning circle stays the same and a standing vehicle does not turn. A plane in the air always turns at this rate.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "acceleration",
+              "type": "number",
+              "label": "Acceleration (seconds to top speed)",
+              "default": 3,
+              "min": 0,
+              "max": 60,
+              "step": 0.5,
+              "help": "How long the forward key takes from standing to top speed. 0: at once.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "braking",
+              "type": "number",
+              "label": "Braking (seconds to stop)",
+              "default": 2,
+              "min": 0,
+              "max": 60,
+              "step": 0.5,
+              "help": "How long the backward key takes from top speed to standing. Without a key the vehicle rolls out four times slower.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "reverseSpeed",
+              "type": "integer",
+              "label": "Reverse speed (% of top speed)",
+              "default": 30,
+              "min": 0,
+              "max": 100,
+              "step": 5,
+              "help": "Holding the backward key after stopping drives backward this fast. 0: no reverse.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicleMovement",
+                    "notEquals": "plane"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "waterSpeed",
+              "type": "number",
+              "label": "Top speed on water (blocks per second)",
+              "default": 8,
+              "min": 0.5,
+              "max": 100,
+              "step": 0.5,
+              "kmh": "blocksPerSecond",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicleMovement",
+                    "equals": "boat"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "maxWaterDepth",
+              "type": "number",
+              "label": "Deepest water it drives in (blocks)",
+              "default": 1,
+              "min": 0,
+              "max": 64,
+              "step": 0.1,
+              "help": "In deeper water the engine is flooded: no thrust and no fuel use, and the driver is told so. The vehicle stops or sinks.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicleMovement",
+                    "notEquals": "boat"
                   }
                 ]
               }
@@ -912,11 +1282,12 @@
                     "equals": true
                   },
                   {
-                    "key": "flight",
-                    "equals": true
+                    "key": "vehicleMovement",
+                    "equals": "plane"
                   }
                 ]
-              }
+              },
+              "kmh": "blocksPerSecond"
             },
             {
               "key": "stallSpeed",
@@ -937,7 +1308,70 @@
                     "equals": true
                   },
                   {
-                    "key": "flight",
+                    "key": "vehicleMovement",
+                    "equals": "plane"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "bankAngle",
+              "type": "number",
+              "label": "Lean in turns (degrees)",
+              "default": 0,
+              "min": 0,
+              "max": 60,
+              "step": 1,
+              "help": "The model leans into a turn, up to this angle at the fastest turn (a plane banks, a motorbike leans). 0: no lean. A plane leans only in the air.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "cameraDistance",
+              "type": "number",
+              "label": "Camera distance for riders (blocks)",
+              "default": 0,
+              "min": 0,
+              "max": 64,
+              "step": 0.5,
+              "help": "How far back the third-person camera of the riders stays. The game's is 4 blocks, which puts the camera inside a long truck, bus or plane: 10 to 14 suits those. 0: the game's distance. A wall behind still brings the camera closer.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "engineSound",
+              "type": "sound",
+              "label": "Engine sound",
+              "default": "",
+              "help": "Plays in a loop while the vehicle has a driver: higher and louder the faster it goes, dying down within a second when the driver gets out. Use a sound that loops cleanly. Empty: no engine sound.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
                     "equals": true
                   }
                 ]
@@ -947,7 +1381,7 @@
               "key": "fuel",
               "type": "list",
               "label": "Fuel",
-              "help": "Items that drive the vehicle, taken from its inventory (Bound GUI), or loaded by right-clicking with them when it has none. Empty: no fuel is needed.",
+              "help": "Items that drive the vehicle: loaded into its tank by right-clicking with them (also when it has a bound GUI; a sneaking click opens the GUI), and taken from its inventory when the tank runs dry. Empty: no fuel is needed.",
               "default": [],
               "fields": [
                 {
@@ -975,6 +1409,303 @@
                   },
                   {
                     "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "fuelTank",
+              "type": "integer",
+              "label": "Tank size (seconds of driving)",
+              "default": 600,
+              "min": 1,
+              "max": 86400,
+              "step": 10,
+              "help": "How much fuel the tank holds. A tank that already has fuel takes no item that would overfill it: the player is told the tank is full. An empty tank always takes one item. Procedure blocks read the fuel as a percent of this tank (an overlay gauge).",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "canTow",
+              "type": "boolean",
+              "label": "Can tow a trailer",
+              "default": false,
+              "help": "Pulls a vehicle that can be towed by its hitch: a player clicks the trailer with its hitch item while this vehicle's tow hitch is in reach, or a procedure hitches it. One trailer per vehicle; a trailer that can tow pulls the next one (a road train).",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "towHitchX",
+              "type": "number",
+              "label": "Tow hitch X",
+              "default": 0,
+              "min": -32,
+              "max": 32,
+              "step": 0.05,
+              "help": "The point trailers hang on, in blocks from the feet, turned with the vehicle: X to its right.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canTow",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "towHitchY",
+              "type": "number",
+              "label": "Tow hitch height (Y)",
+              "default": 0.5,
+              "min": -16,
+              "max": 32,
+              "step": 0.05,
+              "help": "Height of the tow hitch above the feet.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canTow",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "towHitchZ",
+              "type": "number",
+              "label": "Tow hitch Z",
+              "default": 0,
+              "min": -64,
+              "max": 64,
+              "step": 0.05,
+              "help": "Forward of the feet (behind is negative). 0: just behind the end of the hull.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canTow",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "towableEntities",
+              "type": "list",
+              "label": "Can tow only",
+              "help": "Entity types (or #tags) this vehicle tows. Empty: every vehicle that can be towed.",
+              "default": [],
+              "fields": [
+                {
+                  "key": "entity",
+                  "type": "entity",
+                  "label": "Entity",
+                  "default": "",
+                  "allowTags": true
+                }
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canTow",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "canBeTowed",
+              "type": "boolean",
+              "label": "Can be towed (trailer)",
+              "default": false,
+              "help": "Follows a towing vehicle's hitch, turning about its feet into the turns like a trailer. While towed it does not drive itself (its riders do not steer it). It comes loose when it is left further behind than the hitch reach (stuck at a wall, a teleport) and when the tower is gone; the link is saved with the world.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "trailerHitchX",
+              "type": "number",
+              "label": "Trailer hitch X",
+              "default": 0,
+              "min": -32,
+              "max": 32,
+              "step": 0.05,
+              "help": "The point that hangs on the tower's hitch, in blocks from the feet, turned with the vehicle: X to its right.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canBeTowed",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "trailerHitchY",
+              "type": "number",
+              "label": "Trailer hitch height (Y)",
+              "default": 0.5,
+              "min": -16,
+              "max": 32,
+              "step": 0.05,
+              "help": "Height of the trailer hitch above the feet.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canBeTowed",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "trailerHitchZ",
+              "type": "number",
+              "label": "Trailer hitch Z",
+              "default": 0,
+              "min": -64,
+              "max": 64,
+              "step": 0.05,
+              "help": "Forward of the feet. 0: just in front of the end of the hull.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canBeTowed",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hitchItem",
+              "type": "item",
+              "label": "Hitch item",
+              "default": "minecraft:tripwire_hook",
+              "help": "A click on this vehicle with it hitches it to the nearest vehicle whose free tow hitch is in reach, and a second click lets it go; the item is not used up. Empty: only procedures hitch it.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canBeTowed",
+                    "equals": true
+                  }
+                ]
+              }
+            },
+            {
+              "key": "hitchReach",
+              "type": "number",
+              "label": "Hitch reach (blocks)",
+              "default": 3,
+              "min": 0.5,
+              "max": 32,
+              "step": 0.5,
+              "help": "How far the two hitches may be apart for a click to hitch, and how far the trailer may be left behind before it comes loose.",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "ridable",
+                    "equals": true
+                  },
+                  {
+                    "key": "vehicle",
+                    "equals": true
+                  },
+                  {
+                    "key": "canBeTowed",
                     "equals": true
                   }
                 ]

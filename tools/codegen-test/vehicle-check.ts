@@ -48,11 +48,11 @@ for (const e of listEngines()) {
   assert.match(plane, /extends [\w.]+\.(CreatureEntity|PathfinderMob)/, `${e.id}: a vehicle is no monster`);
   assert.ok(!/setNoAi\(true\)/.test(plane) && !/addGoal\(/.test(plane), `${e.id}: no goals, but it moves`);
   assert.match(plane, /setPersistenceRequired\(\)/, `${e.id}: a vehicle stays`);
-  assert.match(plane, /throttle > 0\.0F && this\.burnFuel\(\)/, `${e.id}: thrust burns fuel`);
+  assert.match(plane, /throttle > 0\.0F && !flooded && this\.mcedgeFuel\(\)/, `${e.id}: thrust burns fuel (Q409)`);
   assert.match(plane, /if \(fuelTicks\(itemstack\) > 0\) \{/, `${e.id}: right-click loads fuel`);
   assert.match(car, /this\.inventory\.items\) \{\s*int ticks = /, `${e.id}: fuel comes from the inventory`);
-  assert.ok(!/void fly\(/.test(car), `${e.id}: only planes fly`);
-  assert.match(car, /!this\.burnFuel\(\)\) forward = strafe = 0\.0F/, `${e.id}: a car without fuel stands`);
+  assert.ok(!/double lift = /.test(car) && /double lift = /.test(plane), `${e.id}: only planes fly`);
+  assert.match(car, /else if \(throttle != 0\.0F && this\.mcedgeFuel\(\)\) speed = /, `${e.id}: a car without fuel gets no thrust (Q409)`);
   assert.ok(!/SEATS|rideFuel|void fly\(/.test(old), `${e.id}: other ridable mobs are unchanged`);
   const types = read("init/VehiclesModMobs.java");
   assert.match(types, /PlaneLivingEntity::new, [\w.]+\.MISC\)/, `${e.id}: misc category`);
@@ -72,22 +72,23 @@ if (runEngines.length) {
     const click = (label: string, player: string, entity: string, x: number, z: number) => ({ label, op: "useEntity", player, target: { type: `${MOD}:${entity}`, pos: [x, 100, z], radius: 6 } });
     const position = (label: string, player: string, expect?: unknown) => ({ label, op: "read", what: "position", player, ...(expect === undefined ? {} : { expect }) });
     const get = (label: string, what: string, path: string, expect?: unknown) => command(label, `data get entity ${what} ${path}`, expect);
-    // Fabric's fake player cannot ride (its startRiding refuses), so there only the riderless part runs.
-    const rides = !engine.startsWith("fabric");
     const steps = [
       { op: "command", command: "difficulty peaceful" },
       { op: "command", command: "forceload add -16 -16 31 160" },
       wait(100),
-      ...["Dev", "Two", "Three", "Four"].map((name, i) => ({ op: "player", name, pos: [-3 + i, 100, -4] })),
+      ...["Dev", "Two", "Three", "Four"].map((name, i) => ({ op: "player", name, pos: [-3 + i, 100, -4], rider: true })),
       // The world is random: the air over the runway is cleared.
       ...[100, 108, 116].map((y) => command("clear the air", `fill -8 ${y} -16 8 ${y + 7} 150 minecraft:air`)),
       command("runway", "fill -8 99 -16 8 99 150 minecraft:stone"),
-      command("summon the plane", `summon ${MOD}:plane 0.5 100 0.5`),
+      // Facing south (yaw 0): its driver's seat is one block in front of its feet, at z 1.5.
+      command("summon the plane", `summon ${MOD}:plane 0.5 100 0.5 {Rotation:[0.0f,0.0f]}`),
       command("summon the car", `summon ${MOD}:car 6.5 100 0.5`),
       wait(60),
       command("both stay in Peaceful", `execute if entity @e[type=${MOD}:plane]`, 1),
-      ...(rides ? [
-        click("Dev gets in", "Dev", "plane", 0.5, 0.5),
+      // Fabric's fake player cannot ride: `rider` makes a server player on its fake connection there (Q409, Q424).
+      ...[
+        // Since Q406 a click boards the free seat nearest to the clicked point: Dev clicks the driver's seat.
+        { ...click("Dev gets in", "Dev", "plane", 0.5, 0.5), at: [0.5, 101, 1.5] },
         click("Two gets in", "Two", "plane", 0.5, 0.5),
         click("Three gets in", "Three", "plane", 0.5, 0.5),
         click("Four finds it full", "Four", "plane", 0.5, 0.5),
@@ -99,14 +100,14 @@ if (runEngines.length) {
         { label: "full throttle without fuel", op: "input", player: "Dev", forward: true, yaw: 0, pitch: -20 },
         wait(40),
         get("it stands still", plane, "Pos[2]", { max: 1 }),
-      ] : []),
+      ],
       { op: "give", player: "Four", item: "minecraft:coal", count: 2, hold: true },
       click("Four loads a coal", "Four", "plane", 0.5, 0.5),
       { label: "one coal is left", op: "read", what: "count", player: "Four", item: "minecraft:coal", expect: 1 },
       get("the fuel of one coal", plane, "RideFuel", { min: 500, max: 600 }),
       command("the plane keeps its fuel when loaded again", `data merge entity ${plane} {CustomNameVisible:0b}`),
       get("still there", plane, "RideFuel", { min: 500, max: 600 }),
-      ...(rides ? [
+      ...[
         wait(80),
         get("it took off", plane, "Pos[1]", { min: 103 }),
         get("and went forward", plane, "Pos[2]", { min: 15 }),
@@ -115,6 +116,8 @@ if (runEngines.length) {
         { label: "look down, engine off", op: "input", player: "Dev", yaw: 0, pitch: 30 },
         wait(100),
         get("it came down", plane, "Pos[1]", { max: 101 }),
+        // A click with fuel in hand would fill the car's tank instead (Q410), so Four boards empty-handed.
+        command("Four puts the coal away", "clear Four minecraft:coal", 1),
         { label: "Four gets into the car", op: "useEntity", player: "Four", target: { type: `${MOD}:car`, pos: [6.5, 100, 0.5], radius: 4 } },
         { label: "drive without fuel", op: "input", player: "Four", forward: true, yaw: 0, pitch: 0 },
         wait(20),
@@ -123,13 +126,13 @@ if (runEngines.length) {
         wait(40),
         get("it drives", car, "Pos[2]", { min: 2 }),
         command("the charcoal was used", `execute unless data entity ${car} InventoryCustom.Items[0]`, 1),
-      ] : []),
+      ],
     ];
     const mcp = await connect(dir);
     const result = await mcp.call<any>("run_scenario", { engine, scenario: { name: "Q369 vehicles", steps }, timeoutSeconds: 900 });
     await mcp.close();
     for (const s of result.steps ?? []) if (s.label || s.error) console.log(`  ${engine} ${s.label ?? s.op}: ${JSON.stringify(s.value ?? s.error)}${s.pass === undefined ? "" : s.pass ? " PASS" : " FAIL"}`);
-    if (rides) {
+    {
       // The seats: one block in front of the plane's feet, and behind to its right (west of a plane facing south) and left.
       const at = (label: string) => (result.steps.find((s: any) => s.label === label).value as number[] | { x: number; y: number; z: number });
       const xz = (v: any) => Array.isArray(v) ? [v[0], v[2]] : [v.x, v.z];

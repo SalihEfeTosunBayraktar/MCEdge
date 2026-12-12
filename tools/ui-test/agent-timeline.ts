@@ -56,11 +56,16 @@ await run(async (app) => {
     // The timeline: one session, two steps, every call with its target, a field-level diff.
     await app.click(".sitem.agent");
     await app.waitFor(`document.querySelectorAll(".tlstep").length === 2`, 10000);
+    await app.click(".agsessionbar");
     assert((await app.eval<number>(`document.querySelectorAll(".agentsview .agsession").length`)) === 1, "one session");
+    await app.click(".agsessionbar");
+    assert(await app.eval<boolean>(`document.querySelector(".timeline .actions .abtn").disabled`), "Undo step needs a selected step");
+    await app.click(stepHead(1));
     const step1 = await app.eval<string>(`document.querySelector('.tlstep[data-step="1"]').textContent`);
-    assert(step1.includes("read_element") && step1.includes("update_element") && step1.includes("item/ruby"), `step 1 lists the read and the change: ${step1}`);
+    assert(step1.includes("read_element") && step1.includes("update_element") && (await app.eval<boolean>(`!!document.querySelector('.tlstep[data-step="1"] .elchip[data-target="item/ruby"]')`)), `step 1 lists the read and the change, each with its element chip: ${step1}`);
     const diff = await app.eval<string[]>(`[...document.querySelectorAll('.tlstep[data-step="1"] .tlfield')].map((f) => f.textContent)`);
     assert(diff.some((d) => d.startsWith("stackSize") && d.includes("64") && d.includes("16")), `field diff stackSize 64 -> 16: ${diff.join(" | ")}`);
+    await app.click(stepHead(2));
     const step2 = await app.eval<string>(`document.querySelector('.tlstep[data-step="2"]').textContent`);
     assert(step2.includes("Add sapphire") && step2.includes("textures/item/sapphire.png") && step2.includes("New"), `step 2 has its title and new files: ${step2}`);
     assert((await app.eval<string>(`document.querySelector("[data-testid=agent-focus]").textContent`)).includes("item/sapphire"), "the panel says what the agent works on");
@@ -70,8 +75,6 @@ await run(async (app) => {
     await app.setTheme("dark");
 
     // Undo step 2: the element and its texture go.
-    assert(await app.eval<boolean>(`document.querySelector(".timeline .actions .abtn").disabled`), "Undo step needs a selected step");
-    await app.click(stepHead(2));
     await app.click(".timeline .abtn", "Undo step");
     await app.waitFor(`![...document.querySelectorAll(".tile")].some((t) => t.textContent.includes("Sapphire"))`, 10000);
     await app.waitFor(`document.querySelector('.tlstep[data-step="2"]').classList.contains("undone")`, 10000);
@@ -104,6 +107,7 @@ await run(async (app) => {
     assert(ruby().stackSize === original.stackSize, `the file is back to ${original.stackSize}: ${ruby().stackSize}`);
 
     // A note for the agent: it gets it with its next call, reads and answers it; the reply shows.
+    await app.click(".tlnotes .tlnoteshead");
     await app.setValue(".tlnoteform textarea", "Make the ruby stack to 32 instead");
     await app.click(".tlnoteform .mbtn", "New note");
     await app.waitFor(`document.querySelector(".tlnotelist li.waiting")?.textContent.includes("stack to 32")`, 10000);

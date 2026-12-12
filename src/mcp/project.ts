@@ -6,7 +6,7 @@ import { exportFileName, exportNameClash, DEFAULT_EXPORT_PATTERN } from "../../a
 import { buildTarget } from "../build/gradle.ts";
 import { resolveModDependencies } from "../build/modDependencies.ts";
 import { elementIdLookup, newElement, validateElement, type Element } from "../elements/model.ts";
-import { elementJsonSchema, typeRegistry } from "../elements/registry.ts";
+import { typeRegistry } from "../elements/registry.ts";
 import { integrationInfo, loadIntegrations } from "../elements/integrations.ts";
 import { listEngines, toolchainNeeds } from "../engines/registry.ts";
 import { ensureToolchains } from "../engines/toolchains.ts";
@@ -24,6 +24,7 @@ import { VARIABLE_SCOPES, VARIABLE_TYPES, type ModInfo } from "../ir/types.ts";
 import { validateProject } from "../ir/validate.ts";
 import { loadTags, validateTags } from "../tags/tags.ts";
 import { changelogSinceExport, recordExport } from "../vcs/changelog.ts";
+import { typeSchemaView } from "./typeSchema.ts";
 import { guiProblems, widgetList } from "./gui.ts";
 import { aiGoalProblems } from "./generator.ts";
 import { checkProgram, triggerProblems } from "./procedures.ts";
@@ -181,12 +182,18 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
     "element_type_schema",
     {
       description: "A type's form: pages, groups and fields (key, type, label, help, default, options, min/max, showIf, ...) and the JSON schema of its elements. "
-        + "Field formats are described in docs/ELEMENT-TYPES.md.",
-      inputSchema: { type: z.string() },
+        + "Field formats are described in docs/ELEMENT-TYPES.md. The full form of a large type (block, plant, living_entity) is 80-200 KB: pass `compact` for "
+        + "field key, type, required, default, option values, limits and showIf as text (no labels or help, no JSON schema, about a third of the size), "
+        + "and/or `page` (id or title), `group` (title text) and `fields` (keys) to get only that part; combine them, e.g. compact + page. "
+        + "A filtered result leaves out the JSON schema unless `jsonSchema` is true. With only `type` the full form is returned.",
+      inputSchema: {
+        type: z.string(), compact: z.boolean().optional(), page: z.string().optional(), group: z.string().optional(),
+        fields: z.array(z.string()).optional(), jsonSchema: z.boolean().optional(),
+      },
     },
-    ({ type: typeId }) => guard(() => {
-      const t = type(typeId);
-      return json({ id: t.id, name: t.name, description: t.description, pages: t.pages, jsonSchema: elementJsonSchema(t) });
+    ({ type: typeId, compact, page, group, fields, jsonSchema }) => guard(() => {
+      const view = typeSchemaView(type(typeId), { compact, page, group, fields, jsonSchema });
+      return compact ? { content: [{ type: "text" as const, text: JSON.stringify(view) }] } : json(view);
     }),
   );
 

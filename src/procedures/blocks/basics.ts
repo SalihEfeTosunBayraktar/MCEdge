@@ -6,7 +6,7 @@ import { anyIn, body, dropdown, ent, global, list, logic, num, numField, procedu
 
 const RETURN_TYPES: [string, ValueType][] = [
   ["number", "number"], ["logic", "logic"], ["text", "text"], ["itemstack", "itemstack"], ["blockstate", "blockstate"],
-  ["entity", "entity"], ["direction", "direction"], ["actionresult", "actionresult"],
+  ["entity", "entity"], ["direction", "direction"], ["actionresult", "actionresult"], ["vector", "vector"],
 ];
 
 const flow: BlockDef[] = [
@@ -53,7 +53,7 @@ const flow: BlockDef[] = [
   stmt("log", "flow", "both", { inputs: [txt("text", "Hello")], code: (c) => `${c.h("log")}(${c.i.text});` }),
   stmt("cancel_event", "flow", "server", { terminal: false, code: (c) => `${c.h("cancelEvent")}();` }),
   value("dep_number", "flow", "both", "number", {
-    depField: "dep", fields: [dropdown("dep", ["x", "y", "z", "amount", "distance", "time", "slot", "hitX", "hitY", "hitZ"])],
+    depField: "dep", fields: [dropdown("dep", ["x", "y", "z", "amount", "distance", "time", "slot", "hitX", "hitY", "hitZ", "speedX", "speedY", "speedZ", "angularVelocity", "angularAcceleration", "age"])],
     code: (c) => c.dep(String(c.f.dep)),
   }),
   value("dep_entity", "flow", "both", "entity", {
@@ -193,6 +193,9 @@ const math: BlockDef[] = [
   value("math_clamp", "math", "both", "number", { inputs: [num("value", 0), num("low", 0), num("high", 100)], code: (c) => `Math.max(${c.i.low}, Math.min(${c.i.high}, ${c.i.value}))` }),
   value("math_property", "math", "both", "logic", { inputs: [num("value", 0)], fields: [dropdown("prop", Object.keys(PROPERTY))], code: (c) => (PROPERTY[String(c.f.prop)] ?? PROPERTY.EVEN)(c.i.value) }),
   value("math_divisible", "math", "both", "logic", { inputs: [num("a", 10), num("b", 2)], code: (c) => `${c.i.a} % ${c.i.b} == 0` }),
+  // A vector of three numbers (Vec3): what a procedure returns for a particle's rotation.
+  value("vector_create", "math", "both", "vector", { inputs: [num("x", 0), num("y", 0), num("z", 0)], code: (c) => `new ${c.j.Vec3}(${c.i.x}, ${c.i.y}, ${c.i.z})` }),
+  value("vector_component", "math", "both", "number", { inputs: [{ name: "vector", type: "vector" }], fields: [dropdown("axis", ["X", "Y", "Z"])], code: (c) => `${c.i.vector}.${String(c.f.axis).toLowerCase()}` }),
   value("math_atan2", "math", "both", "number", { inputs: [num("y", 0), num("x", 1)], code: (c) => `Math.toDegrees(Math.atan2(${c.i.y}, ${c.i.x}))` }),
   value("math_round_to", "math", "both", "number", {
     inputs: [num("value", 0), num("decimals", 2)],

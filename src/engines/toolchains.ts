@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -30,7 +30,7 @@ interface ToolchainEntry {
 export type ProgressListener = (message: { kind: ToolchainKind; version: string; received: number; total?: number }) => void;
 
 const config: Record<ToolchainKind, Record<string, ToolchainEntry>> = JSON.parse(
-  readFileSync(join(ROOT, "config/toolchains.json"), "utf8"),
+  readFileSync(process.env.MCEDGE_TOOLCHAINS_CONFIG ?? join(ROOT, "config/toolchains.json"), "utf8"),
 );
 
 export function toolchainsDir(): string {
@@ -55,11 +55,82 @@ export function toolchainPath(kind: ToolchainKind, version: string | number): st
   return path;
 }
 
-/** Downloads and extracts a toolchain if it is missing; returns its folder. */
+const LOCK_STALE_MS = 60 * 60 * 1000;
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+function ownerAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Runs `work` while holding a lock shared by every process (and every call) that installs the same toolchain: a lock
+ * folder created with mkdir, which only one caller can do. A lock whose owner process is gone, or that is older than an
+ * hour, is broken, so a crashed install never blocks the next one (Q415).
+ */
+async function withInstallLock<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const locks = join(toolchainsDir(), ".locks");
+  mkdirSync(locks, { recursive: true });
+  const lock = join(locks, name);
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    try {
+      const pid = Number(readFileSync(join(lock, "owner"), "utf8"));
+      if (!ownerAlive(pid) || Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true });
+    } catch {
+      // The owner file is not written yet, or the lock was just released: look again.
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true });
+      } catch {
+        // Released in between.
+      }
+    }
+    await sleep(200);
+  }
+  try {
+    writeFileSync(join(lock, "owner"), String(process.pid));
+    return await work();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+/** A rename into place can fail for a moment on Windows while a scanner holds the folder: retry briefly. */
+async function renameInto(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 20 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw error;
+      await sleep(250);
+    }
+  }
+}
+
+/** Downloads and extracts a toolchain if it is missing; returns its folder. Safe to call from several processes at once. */
 export async function ensureToolchain(kind: ToolchainKind, version: string | number, onProgress?: ProgressListener): Promise<string> {
   const existing = findToolchain(kind, version);
   if (existing) return existing;
+  entryFor(kind, version);
+  mkdirSync(toolchainsDir(), { recursive: true });
+  return withInstallLock(`${kind}-${version}`, async () => {
+    // Another process may have finished the install while this one waited for the lock.
+    return findToolchain(kind, version) ?? (await install(kind, version, onProgress));
+  });
+}
 
+async function install(kind: ToolchainKind, version: string | number, onProgress?: ProgressListener): Promise<string> {
   const entry = entryFor(kind, version);
   const platform = `${adoptiumOs()}-${adoptiumArch()}`;
   const expected = typeof entry.sha256 === "string" ? entry.sha256 : entry.sha256[platform];
@@ -82,14 +153,22 @@ export async function ensureToolchain(kind: ToolchainKind, version: string | num
     await pipeline(counted, createWriteStream(archive));
     const digest = hash.digest("hex");
     if (digest !== expected) throw new Error(`${kind} ${version}: checksum mismatch (got ${digest}): ${url}`);
-    mkdirSync(toolchainsDir(), { recursive: true });
-    // A flat archive goes to a side folder first and is renamed in whole, so a failed extraction leaves no half folder.
-    const target = entry.flat ? join(toolchainsDir(), `${entry.folder}.partial`) : toolchainsDir();
-    if (entry.flat) rmSync(target, { recursive: true, force: true });
-    mkdirSync(target, { recursive: true });
-    const result = spawnSync(tarCommand(), ["-xf", archive, "-C", target], { encoding: "utf8", windowsHide: true });
-    if (result.status !== 0) throw new Error(`extracting ${kind} ${version} failed: ${result.stderr}`);
-    if (entry.flat) renameSync(target, join(toolchainsDir(), entry.folder));
+    // The archive is extracted into a private staging folder next to the final one and renamed in whole, so a failed or
+    // interrupted extraction never leaves a half folder that findToolchain would accept (Q415).
+    const staging = join(toolchainsDir(), `.staging-${process.pid}-${Date.now()}`);
+    rmSync(staging, { recursive: true, force: true });
+    mkdirSync(staging, { recursive: true });
+    try {
+      const result = spawnSync(tarCommand(), ["-xf", archive, "-C", staging], { encoding: "utf8", windowsHide: true });
+      if (result.status !== 0) throw new Error(`extracting ${kind} ${version} failed: ${result.stderr}`);
+      if (entry.flat) {
+        await renameInto(staging, join(toolchainsDir(), entry.folder));
+      } else {
+        for (const name of readdirSync(staging)) await renameInto(join(staging, name), join(toolchainsDir(), name));
+      }
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

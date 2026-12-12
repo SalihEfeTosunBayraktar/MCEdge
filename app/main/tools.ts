@@ -3,7 +3,7 @@ import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from "electron";
 import { engineSetup, logPath, runGradle, type GradleRun } from "../../src/build/gradle.ts";
-import { clientTasks, DEBUG_PORT, muteClient, serverTasks } from "../../src/build/runs.ts";
+import { clientTasks, DEBUG_PORT, DEBUG_SERVER_PORT, muteClient, serverTasks } from "../../src/build/runs.ts";
 import { enableRcon, type RconConfig } from "../../src/build/rcon.ts";
 import type { ProbeOptions } from "../../src/generator/typeModule.ts";
 import { listEngines, toolchainNeeds } from "../../src/engines/registry.ts";
@@ -36,6 +36,8 @@ const serverRuns = new Map<string, ServerRunState>();
 /** True while the run of this key is being prepared or running. */
 export const runActive = (key: string): boolean => active.has(key);
 export const serverRun = (key: string) => serverRuns.get(key);
+/** Gradle pids of the running servers and debug clients by key, for the profiler (Q384). */
+export const runPids = (): [string, number][] => [...runs].flatMap(([key, run]) => (/ (server|client)$/.test(key) && run.pid ? [[key, run.pid] as [string, number]] : []));
 /** Starts the engine's dedicated server like Build & run > Run server; `probe` builds it with the scenario probe. Resolves when it ended. */
 export const startServer = (sender: WebContents, dir: string, engineId: string, probe?: ProbeOptions): Promise<void> => gradle(sender, dir, engineId, "server", [], probe);
 /** Stops the run of this key and waits (bounded) until it is over. */
@@ -54,13 +56,13 @@ export const mcpCommand = (): McpCommand => ({
 });
 
 export function registerTools(): void {
-  ipcMain.handle("resource:import", async (event, dir: string, kind: ResourceKind): Promise<ResourceImport | null> => {
+  ipcMain.handle("resource:import", async (event, dir: string, kind: ResourceKind, entity?: boolean): Promise<ResourceImport | null> => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showOpenDialog(window!, {
-      properties: ["openFile", "multiSelections"], filters: [{ name: FILTER_NAMES[kind], extensions: resourceExtensions(kind) }],
-    });
+    // An entity model (Q408) is a Blockbench project kept as it is.
+    const filter = entity ? { name: "Blockbench entity model", extensions: ["bbmodel"] } : { name: FILTER_NAMES[kind], extensions: resourceExtensions(kind) };
+    const result = await dialog.showOpenDialog(window!, { properties: ["openFile", "multiSelections"], filters: [filter] });
     if (result.canceled || !result.filePaths.length) return null;
-    return importResult(dir, kind, result.filePaths);
+    return importResult(dir, kind, result.filePaths, entity);
   });
   ipcMain.handle("resource:delete", (_e, dir: string, path: string) => (deleteResource(dir, path), snapshot(dir)));
   ipcMain.handle("font:settings", (_e, dir: string, name: string, settings: Partial<FontSettings>) => (saveFontSettings(dir, name, settings), snapshot(dir)));
@@ -142,8 +144,8 @@ export function registerTools(): void {
 }
 
 /** Imports, then snapshots the project so the new files are listed. */
-function importResult(dir: string, kind: ResourceKind, files: string[]): ResourceImport {
-  const result = importResources(dir, kind, files);
+function importResult(dir: string, kind: ResourceKind, files: string[], entity?: boolean): ResourceImport {
+  const result = importResources(dir, kind, files, { entity });
   return { snapshot: snapshot(dir), ...result };
 }
 
@@ -153,10 +155,13 @@ function importResult(dir: string, kind: ResourceKind, files: string[]): Resourc
  *   reload   - regenerate, then let Gradle configure the project again (Tools > Reload Gradle project)
  *   debug    - the client with a JDWP agent for an IDE debugger (Build & run > Debug client)
  *   server   - a dedicated server with the mod (Build & run > Run server)
+ *   debugServer - the server with a JDWP agent for an IDE debugger (Build & run > Debug server, Q384)
+ * Servers start with the profiler's JVM flags (Q384), so the Profiler panel names the exact methods.
  */
 async function gradle(sender: WebContents, dir: string, engineId: string, mode: GradleMode, args: string[], probe?: ProbeOptions): Promise<void> {
   const engine = listEngines().find((e) => e.id === engineId);
-  const key = runKey(engineId, mode === "debug" ? "client" : mode === "server" ? "server" : "gradle");
+  const server = mode === "server" || mode === "debugServer";
+  const key = runKey(engineId, mode === "debug" ? "client" : server ? "server" : "gradle");
   if (!engine || active.has(key)) return;
   const send = (event: BuildEvent) => sender.send("build:event", event);
   // Generating into out/<engine> under a running client, server or task is refused with the reason in the panel (Q328).
@@ -170,8 +175,8 @@ async function gradle(sender: WebContents, dir: string, engineId: string, mode: 
     return;
   }
   active.add(key);
-  const release = engineRunStarted({ engine: engine.id, kind: mode === "server" ? "server" : mode === "debug" ? "debug" : "gradle" });
-  const state = mode === "server" ? { lines: [] } as ServerRunState : undefined;
+  const release = engineRunStarted({ engine: engine.id, kind: server ? "server" : mode === "debug" ? "debug" : "gradle" });
+  const state = server ? { lines: [] } as ServerRunState : undefined;
   if (state) serverRuns.set(key, state);
   const line = (text: string) => {
     state?.lines.push(text);
@@ -192,8 +197,9 @@ async function gradle(sender: WebContents, dir: string, engineId: string, mode: 
     const tasks = mode === "console" ? (args.length ? args : ["tasks"])
       : mode === "reload" ? ["help"]
       : mode === "debug" ? clientTasks(setup, engine.minecraft, { debug: true })
-      : serverTasks(setup);
+      : serverTasks(setup, { debug: mode === "debugServer", profile: true });
     if (mode === "debug") line(`[mcedge] debug client: attach a Java debugger to localhost:${DEBUG_PORT}`);
+    if (mode === "debugServer") line(`[mcedge] debug server: attach a Java debugger to localhost:${DEBUG_SERVER_PORT}`);
     // RCON on a fresh port, so Reload data can reach this server.
     if (state) state.rcon = await enableRcon(outDir);
     line(`[mcedge] gradle ${tasks.join(" ")}`);

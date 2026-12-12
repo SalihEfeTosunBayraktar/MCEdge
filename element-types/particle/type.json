@@ -193,7 +193,7 @@
               ],
               "mcreator": "rotationProvider",
               "returns": "vector",
-              "help": "Empty faces the camera."
+              "help": "Returns a vector: the rotation in degrees around x, y and z. Empty faces the camera."
             },
             {
               "key": "gravity",

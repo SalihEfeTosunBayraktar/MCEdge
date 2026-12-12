@@ -84,7 +84,8 @@ for (const language of ["en", "tr"]) {
       await app.eval(`document.querySelector(".sitem.agent")?.click()`);
       await app.waitFor(`document.querySelector(".agentsview")`, 10000).catch(() => {});
       await look("agents");
-      await app.eval(`document.querySelectorAll(".ptab")[0]?.click()`);
+      await app.eval(`document.querySelector(".agentsdock .aghead2 .vbtn:last-child")?.click()`);
+      await app.eval(`document.querySelector(".sgrow.toggle")?.click()`);
       await app.sleep(300);
       await look("problems");
       const rail = (n: number) => app.eval(`document.querySelectorAll(".rail .rtab")[${n}].click()`);

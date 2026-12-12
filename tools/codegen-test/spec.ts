@@ -272,6 +272,23 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ruby_tooltip: { title: "Ruby tooltip", returnType: "string", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "return_text", inputs: { value: { block: "entity_name", inputs: { entity: { block: "dep_entity", fields: { dep: "entity" } } } } } }] }] } },
     never: { title: "Never", returnType: "logic", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "return_logic", inputs: { value: false } }] }] } },
     beast_scale: { title: "Beast scale", returnType: "number", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "return_number", inputs: { value: 1.1 } }] }] } },
+    // Q407: crops in front of an entity (every collect mode, both seed sources), a java_code block that reads `entity` as the only block of a
+    // run_on_server segment (G32) and a numeric state procedure with a dependency for an overlay's state image (G33).
+    farm_probe: { title: "Farm probe", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "entity_harvest_crops", fields: { replant: true, collect: "rider", tag: "minecraft:crops", property: "age" }, inputs: { entity: dep, forward: 2, width: 5, depth: 2 } },
+      { block: "entity_harvest_crops", fields: { replant: false, collect: "inventory", tag: "minecraft:crops", property: "age" }, inputs: { entity: dep, forward: 1, width: 3, depth: 1 } },
+      { block: "entity_harvest_crops", fields: { replant: true, collect: "ground", tag: "minecraft:crops", property: "age" }, inputs: { entity: dep, forward: 2, width: 5, depth: 2 } },
+      { block: "entity_plant_seeds", fields: { from: "rider", item: "" }, inputs: { entity: dep, forward: -2, width: 3, depth: 1 } },
+      { block: "entity_plant_seeds", fields: { from: "inventory", item: "minecraft:wheat_seeds" }, inputs: { entity: dep, forward: -2, width: 3, depth: 1 } },
+    ] }] } },
+    seat_probe: { title: "Seat probe", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "run_on_server", inputs: { do: ["1.16.5", "1.21.5", "26.3"].map((gen) => ({ block: "java_code", fields: { code: 'System.out.println("seat " + entity);', deps: "entity", imports: "", gen, loader: "any" } })) } },
+    ] }] } },
+    gauge_probe: { title: "Gauge probe", returnType: "number", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "return_number", inputs: { value: { block: "entity_air", inputs: { entity: dep } } } }] }] } },
+    // Q394: a particle's rotation provider returns a vector (degrees around x, y, z); here a spin by the particle's age.
+    spin_turn: { title: "Spin turn", returnType: "vector", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "return_vector", inputs: { value: { block: "vector_create", inputs: { x: 90, y: { block: "math_arithmetic", fields: { op: "MULTIPLY" }, inputs: { a: { block: "dep_number", fields: { dep: "age" } }, b: 4.5 } }, z: 0 } } } }] }] } },
     beast_tick: { title: "Beast tick", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
       { block: "entity_data_set_logic", fields: { mob: "ruby_beast", name: "idle" }, inputs: { entity: dep, value: true } },
@@ -343,6 +360,12 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     always: { title: "Always", returnType: "logic", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, { block: "return_logic", inputs: { value: true } }] }] } },
     entity_log: { title: "Entity log", returnType: "none", program: entityLog },
     plain_log: { title: "Plain log", returnType: "none", program: log("[wavethree] plain") },
+    // Q385: a bouncing grenade's hit face, and its fuse.
+    bounce_face_log: { title: "Bounce face log", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
+      { block: "log", inputs: { text: { block: "text_join", inputs: { a: "[wavethree] bounce ", b: { block: "direction_name", inputs: { direction: { block: "dep_direction", fields: { dep: "direction" } } } } } } } }] }] } },
+    fuse_boom: { title: "Fuse boom", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
+      { block: "log", inputs: { text: "[wavethree] fuse" } },
+      { block: "world_explode", fields: { mode: "none" }, inputs: { x: { block: "dep_number", fields: { dep: "x" } }, y: { block: "dep_number", fields: { dep: "y" } }, z: { block: "dep_number", fields: { dep: "z" } }, power: 2 } }] }] } },
     // KUYRUK 105: a label text with a server-side statement (ETR new_jobs_ui): computed by the menu on the server and synced.
     server_label_text: { title: "Server label text", returnType: "string", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
@@ -557,6 +580,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ruby_flower: { name: "Ruby Flower", texture: T, hasTileEntity: true, forceTicking: true, suspiciousStewEffect: "minecraft:speed", suspiciousStewDuration: 160, canBePlacedOn: [{ item: "minecraft:grass_block" }, { item: "#minecraft:sand" }], generateFeature: true, frequencyOnChunks: 4, patchSize: 32, restrictionBiomes: [{ biome: "minecraft:plains" }], onRightClicked: "entity_log", isWaterloggable: false, specialInformationProcedure: "ruby_tooltip" },
     ruby_tall: { name: "Ruby Tall", plantType: "double", texture: T, textureBottom: "textures/ruby_block.png", tintType: "Grass", generateFeature: true, generateAtAnyHeight: false },
     ruby_cane: { name: "Ruby Cane", plantType: "growapable", growapableSpawnType: "Desert", growapableMaxHeight: 4, texture: T, isBonemealable: true, onBonemealSuccess: "", placingCondition: "always", onTickUpdate: "plain_log" },
+    // Q394: generationType Grass is a vanilla grass patch (random_patch, WORLD_SURFACE_WG); Flower, the default, a flower patch.
+    ruby_tuft: { name: "Ruby Tuft", texture: T, generateFeature: true, generationType: "Grass", frequencyOnChunks: 3, patchSize: 16, restrictionBiomes: [{ biome: "minecraft:plains" }] },
     ruby_bloom: { name: "Ruby Bloom", texture: T, model: "ruby_lamp", generateFeature: false },
     ruby_sapling: { name: "Ruby Sapling", plantType: "sapling", texture: T, trees1: "minecraft:oak", trees2: "minecraft:fancy_oak", secondaryTreeChance: 0.2, customBoundingBox: true, boundingBoxes: [{ minX: 2, minY: 0, minZ: 2, maxX: 14, maxY: 12, maxZ: 14, subtract: false }] },
   },
@@ -570,7 +595,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
   },
   projectile: {
     ruby_arrow: { title: "Ruby Arrow", projectileItem: "ruby", damage: 7, knockback: 2, showParticles: true, igniteFire: true, onHitsBlock: "plain_log", onHitsEntity: "entity_log", onHitsPlayer: "entity_log", onFlyingTick: "" },
-    floating_shard: { entityModel: "ruby_imp", customModelTexture: T, projectileItem: "minecraft:prismarine_shard", disableGravity: true, disableDiscarding: true, actionSound: "", modelWidth: 1, modelHeight: 1 },
+    grenade: { title: "Grenade", projectileItem: "minecraft:fire_charge", damage: 0, power: 0.6, bounce: true, bounciness: 0.45, bounceFriction: 0.7, maxBounces: 6, fuseTicks: 60, onHitsBlock: "bounce_face_log", onFuseEnd: "fuse_boom" },
+    floating_shard: { entityModel: "ruby_imp", modelRotation: "tumble", customModelTexture: T, projectileItem: "minecraft:prismarine_shard", disableGravity: true, disableDiscarding: true, actionSound: "", modelWidth: 1, modelHeight: 1 },
   },
   gui: {
     // KUYRUK 182, 183: label backgrounds (opacity, padding, scaled) and alignment.
@@ -769,6 +795,13 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     // Energy and a water-only tank with no inventory (KUYRUK #27).
     // A tank that is shown: isFluidTank needs hasInventory, so ruby_tank above never shows its fluid fields (coverage-check, Q306).
     cov_tank: { texture: "textures/ruby_block.png", name: "Coverage Tank", hasInventory: true, isFluidTank: true, fluidCapacity: 4000, fluidRestrictions: [{ fluid: "minecraft:water" }] },
+    // A block that listens to game events like a sculk sensor (Q395); 1.16.5 has none, so it leaves them out.
+    ruby_listener: { texture: "textures/ruby_block.png", name: "Ruby Listener", sensitiveToVibration: true, vibrationalEvents: [{ event: "minecraft:step" }, { event: "minecraft:block_place" }], vibrationSensitivityRadius: 12, canReceiveVibrationCondition: "always", onReceivedVibration: "plain_log" },
+    // Q396: the stem, leaves, hanging vine and fruit blocks of the ruby_grove biome's custom tree.
+    ruby_log: { texture: "textures/ruby_block.png", name: "Ruby Log" },
+    ruby_leaves: { texture: "textures/ruby_block.png", name: "Ruby Leaves" },
+    ruby_vine: { texture: "textures/ruby_block.png", name: "Ruby Vine" },
+    ruby_fruit: { texture: "textures/ruby_block.png", name: "Ruby Fruit" },
     ruby_tank: { texture: "textures/ruby_block.png", name: "Ruby Tank", hasEnergyStorage: true, energyCapacity: 1000, energyMaxReceive: 200, energyMaxExtract: 100, energyInitial: 50, isFluidTank: true, fluidCapacity: 8000, fluidRestrictions: [{ fluid: "minecraft:water" }], onRandomUpdateEvent: "tank_client_probe" },
     // Java model blocks (KUYRUK #21): block entity renderer with animations (one always, one behind a condition).
     ruby_statue: { texture: "textures/ruby_block.png", name: "Ruby Statue", renderType: 4, customModelName: "ruby_beast", rotationMode: 1, animations: [{ animation: "IDLE", speed: 1 }, { animation: "WALK", speed: 2, condition: "always" }] },
@@ -820,6 +853,13 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     scaled_leaves: { texture: "textures/ruby_block.png", name: "Scaled Leaves", renderType: 110, scaleX: 0.75, scaleY: 1, scaleZ: 0.5, scaleLinked: false },
     scaled_cube: { texture: "textures/ruby_block.png", textureTop: "textures/ruby.png", name: "Scaled Cube", renderType: 10, multiBlock: true, scaleX: 1.5, scaleY: 1.5, scaleZ: 1.5 },
     scaled_cross: { texture: "textures/ruby_block.png", name: "Scaled Cross", renderType: 12, hasTransparency: true, transparencyType: "CUTOUT", scaleX: 0.5, scaleY: 0.5, scaleZ: 0.5 },
+    // Q401: energy moves generator -> cable -> cable -> battery through the transfer fields, no procedure (energy-check.sh).
+    // The puller takes from the source on its west side only; the source on its east side keeps its energy.
+    energy_gen: { texture: "textures/ruby_block.png", name: "Energy Generator", hasEnergyStorage: true, energyCapacity: 10000, energyInitial: 10000, energyMaxReceive: 0, energyMaxExtract: 1000, energyTransfer: "push", energyTransferRate: 100 },
+    energy_cable: { texture: "textures/ruby_block.png", name: "Energy Cable", hasEnergyStorage: true, energyCapacity: 1000, energyInitial: 0, energyMaxReceive: 1000, energyMaxExtract: 1000, energyTransfer: "push", energyTransferRate: 100 },
+    energy_battery: { texture: "textures/ruby_block.png", name: "Energy Battery", hasEnergyStorage: true, energyCapacity: 100000, energyInitial: 0, energyMaxReceive: 1000, energyMaxExtract: 1000 },
+    energy_source: { texture: "textures/ruby_block.png", name: "Energy Source", hasEnergyStorage: true, energyCapacity: 5000, energyInitial: 5000, energyMaxReceive: 0, energyMaxExtract: 1000 },
+    energy_puller: { texture: "textures/ruby_block.png", name: "Energy Puller", hasEnergyStorage: true, energyCapacity: 100000, energyInitial: 0, energyMaxReceive: 1000, energyMaxExtract: 0, energyTransfer: "pull", energyTransferRate: 50, energyTransferSides: ["west"] },
     ruby_safe: { texture: "textures/ruby_block.png", name: "Ruby Safe", hasInventory: true, guiBoundTo: "ruby_gui", openGUIOnRightClick: true, inventoryDropWhenDestroyed: false, inventoryComparatorPower: false, onRightClicked: "entity_log" },
   },
   game_rule: { snake_probe_rule: { displayName: "Snake probe rule", description: "KUYRUK 46 R1: a name that is not camelCase", category: "PLAYER", type: "Number", defaultValueNumber: 7, ruleName: "snake_probe_rule" }, probe_rule: { displayName: "Probe rule", description: "KUYRUK 37", category: "PLAYER", type: "Number", defaultValueNumber: 5 } },
@@ -884,6 +924,15 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       ...([["forge:dirt", "minecraft:dirt"], ["forge:planks", "minecraft:oak_planks"], ["forge:logs", "minecraft:oak_log"], ["forge:stone", "minecraft:stone"], ["c:stones", "minecraft:stone"]] as const).map(([tag, block]) =>
         ({ block: "log", inputs: { text: { block: "text_join", inputs: { a: `[tag] block ${tag} ${block} `, b: { block: "text_from_logic", inputs: { value: { block: "block_in_tag", fields: { tag }, inputs: { blockstate: { block: "block_state_of", fields: { block } } } } } } } } } })),
     ] }] } },
+    // Q401 (energy-check.sh): stored energy of the transfer rows, and block_energy_move between two blocks.
+    energyprobe: { commandName: "energyprobe", permissionLevel: "No requirement", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
+      { block: "log", inputs: { text: joinAll("[energy] chain", ...[0, 1, 2, 3].flatMap((x) => [" ", fromNumber({ block: "block_energy", fields: { what: "stored" }, inputs: { x, y: 100, z: 10 } })])) } },
+      { block: "log", inputs: { text: joinAll("[energy] pull", ...[0, 1, 2].flatMap((x) => [" ", fromNumber({ block: "block_energy", fields: { what: "stored" }, inputs: { x, y: 100, z: 12 } })])) } },
+    ] }] } },
+    energymove: { commandName: "energymove", permissionLevel: "No requirement", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
+      ...[300, 5000].map((amount) => ({ block: "log", inputs: { text: joinAll(`[energy] moved ${amount} -> `, fromNumber({ block: "block_energy_move", inputs: { x: 0, y: 100, z: 14, x2: 1, y2: 100, z2: 14, amount } })) } })),
+      { block: "log", inputs: { text: joinAll("[energy] move result ", fromNumber({ block: "block_energy", fields: { what: "stored" }, inputs: { x: 0, y: 100, z: 14 } }), " ", fromNumber({ block: "block_energy", fields: { what: "stored" }, inputs: { x: 1, y: 100, z: 14 } })) } },
+    ] }] } },
     rubyop: { commandName: "rubyop", type: "MULTIPLAYER_ONLY", permissionLevel: "2" },
     rubyclient: { commandName: "rubyclient", type: "CLIENTSIDE", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
@@ -896,7 +945,6 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     gem_tab: { name: "Gems", icon: "gem_a", order: [
       { kind: "element", type: "item", id: "gem_c" }, { kind: "section", title: "Gems" }, { kind: "spacer", slots: 2 },
       { kind: "element", type: "item", id: "gem_a" }, { kind: "spacer" }, { kind: "element", type: "armor", id: "ruby_armor" }, { kind: "end" },
-      { kind: "element", type: "item", id: "not_in_tab" },
     ] },
   },
   armor: {
@@ -1012,6 +1060,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       { kind: "state_image", x: 4, y: 100, width: 16, height: 16, states: [{ image: "textures/ruby.png", condition: "never" }, { image: "textures/toggle_on.png", condition: "always" }] },
       { kind: "state_image", x: 24, y: 100, width: 16, height: 16, stateProcedure: "beast_scale", updateTicks: 5, anchor: "left",
         states: [{ image: "textures/spark_strip.png", frame: 0 }, { image: "textures/spark_strip.png", frame: 1 }] },
+      { kind: "state_image", x: 44, y: 100, width: 16, height: 16, stateProcedure: "gauge_probe", stateValue: "percent",
+        states: [{ image: "textures/ruby.png" }, { image: "textures/toggle_on.png" }, { image: "textures/ruby.png" }] },
     ] },
     fit_hud: { anchor: "top_right", scaleMode: "fit", displayCondition: "always", components: [{ kind: "label", name: "fit_tr", x: 360, y: 4, text: "Fit", color: "#FFFF55" }] },
     fixed_hud: { scaleMode: "fixed", fixedScale: 3, displayCondition: "always", components: [{ kind: "label", name: "fixed_c", x: 200, y: 116, text: "Fixed", color: "#FF55FF" }] },
@@ -1087,6 +1137,15 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ruby_goal: { achievementName: "Ruby Goal", achievementDescription: "A goal under the root", achievementIcon: "ruby_gem_block", parent: "ruby_root", achievementType: "goal", announceToChat: false,
       rewardXP: 25, rewardFunction: "ruby_reward", rewardLoot: [{ lootTable: "ruby_loot" }], rewardRecipes: [{ recipe: "smithing_plain" }] },
     ruby_challenge: { achievementName: "Ruby Challenge", achievementDescription: "Hidden until done", achievementIcon: "ruby_lamp", parent: "ruby_goal", achievementType: "challenge", hideIfNotCompleted: true },
+    // Q388: the data-driven triggers; each one is a vanilla criterion the server must load on every engine.
+    ruby_trig_inventory: { achievementName: "Ruby Hoard", achievementDescription: "Hold two rubies", achievementIcon: "ruby", parent: "ruby_root", trigger: "inventory_changed", triggerItem: "ruby", triggerCount: 2 },
+    ruby_trig_logs: { achievementName: "Ruby Logs", achievementDescription: "Hold any log", achievementIcon: "ruby", parent: "ruby_root", trigger: "inventory_changed", triggerItem: "#minecraft:logs" },
+    ruby_trig_eat: { achievementName: "Ruby Snack", achievementDescription: "Eat an apple", achievementIcon: "ruby", parent: "ruby_root", trigger: "consume_item", triggerItem: "minecraft:apple" },
+    ruby_trig_kill: { achievementName: "Ruby Hunter", achievementDescription: "Kill a zombie", achievementIcon: "ruby", parent: "ruby_root", trigger: "player_killed_entity", triggerEntity: "minecraft:zombie" },
+    ruby_trig_biome: { achievementName: "Ruby Plains", achievementDescription: "Enter plains", achievementIcon: "ruby", parent: "ruby_root", trigger: "location", triggerBiome: "minecraft:plains" },
+    ruby_trig_nether: { achievementName: "Ruby Nether", achievementDescription: "Enter the Nether", achievementIcon: "ruby", parent: "ruby_root", trigger: "changed_dimension", triggerDimension: "minecraft:the_nether" },
+    ruby_trig_place: { achievementName: "Ruby Builder", achievementDescription: "Place a ruby lamp", achievementIcon: "ruby", parent: "ruby_root", trigger: "placed_block", triggerBlock: "ruby_lamp" },
+    ruby_trig_bed: { achievementName: "Ruby Sleeper", achievementDescription: "Sleep in a bed", achievementIcon: "ruby", parent: "ruby_root", trigger: "slept_in_bed" },
   },
   armor_trim: { ruby_trim: { name: "Ruby", item: "ruby", armorTextureFile: T } },
   attribute: {
@@ -1096,15 +1155,23 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
   banner_pattern: { ruby_pattern: { name: "Ruby Banner", texture: T, shieldTexture: T, requireItem: true } },
   biome: {
     ruby_plains: { name: "Ruby Plains", temperature: 0.8, rainingPossibility: 0.4, airColor: "#aa3344", fogColor: "#cc8899", grassColor: "#88cc44", foliageColor: "#66aa33", waterColor: "#3355ff", waterFogColor: "#112299",
-      groundBlock: "minecraft:grass_block", undergroundBlock: "minecraft:dirt", underwaterBlock: "minecraft:sand", spawnBiome: true, defaultFeatures: ["Caves", "Ores", "ForestGrass"],
+      groundBlock: "minecraft:grass_block", undergroundBlock: "minecraft:dirt", underwaterBlock: "minecraft:sand", spawnBiome: false, defaultFeatures: ["Caves", "Ores", "ForestGrass"],
       treesPerChunk: 2, treeType: 0, treeStem: "minecraft:oak_log", treeBranch: "minecraft:oak_leaves", villageType: "plains",
       spawnEntries: [{ entity: "ruby_sheep", minGroup: 2, maxGroup: 4, weight: 10, spawnType: "creature" }, { entity: "minecraft:zombie", minGroup: 1, maxGroup: 2, weight: 5, spawnType: "monster" }],
       music: "minecraft:music.overworld.meadow", ambientSound: "minecraft:ambient.cave", moodSound: "minecraft:ambient.cave", moodSoundDelay: 6000, spawnParticles: true, particleToSpawn: "ruby_spark", particlesProbability: 0.02 },
+    // Q396: Overworld placement (surface and cave) with every climate range, and a custom tree with vines and fruits.
+    ruby_grove: { name: "Ruby Grove", temperature: 0.6, rainingPossibility: 0.5, spawnBiome: true, spawnInCaves: true, genDepth: { min: 0.3, max: 0.8 },
+      genTemperature: { min: 0.1, max: 0.4 }, genHumidity: { min: 0, max: 0.6 }, genContinentalness: { min: 0.1, max: 0.9 }, genErosion: { min: -0.4, max: 0.4 }, genWeirdness: { min: -0.5, max: 0.5 },
+      groundBlock: "minecraft:grass_block", undergroundBlock: "minecraft:dirt", underwaterBlock: "minecraft:sand", defaultFeatures: ["Caves", "Ores"],
+      treesPerChunk: 3, treeType: 1, treeStem: "ruby_log", treeBranch: "ruby_leaves", treeVines: "ruby_vine", treeFruits: "ruby_fruit", minHeight: 6 },
   },
   damage_type: { ruby_burn: { exhaustion: 0.2, scaling: "when_caused_by_living_non_player", effects: "burning", normalDeathMessage: "<player> was burnt by rubies",
     itemDeathMessage: "<player> was burnt by <attacker> using <item>", playerDeathMessage: "<player> was burnt whilst fighting <attacker>" } },
   enchantment: {
     ruby_edge: { name: "Ruby Edge", weight: 5, maxLevel: 3, supportedItems: [{ item: "#minecraft:enchantable/sword" }], supportedSlots: "mainhand", incompatibleEnchantments: [{ enchantment: "minecraft:sharpness" }], anvilCost: 4, damageModifier: 2 },
+    // Q393: every effect field at once; the server must load the data-driven file / the Java class on every engine.
+    ruby_fury: { name: "Ruby Fury", weight: 3, maxLevel: 3, supportedItems: [{ item: "#minecraft:enchantable/weapon" }], supportedSlots: "mainhand", bonusDamage: 1.5, bonusDamageTarget: "#minecraft:undead", knockbackBonus: 1, igniteSeconds: 4,
+      protection: 2, protectionAgainst: "is_fire", reflectChance: 15, reflectDamage: 5, speedBonus: 10, miningSpeedBonus: 2 },
     ruby_ward: { name: "Ruby Ward", weight: 2, maxLevel: 1, supportedItems: [{ item: "ruby" }, { item: "minecraft:diamond" }], supportedSlots: "any", isTreasureEnchantment: true, isCurse: true, canVillagerTrade: false, canGenerateInLootTables: false },
   },
   feature: {
@@ -1115,7 +1182,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     ruby_pillar: { skipPlacement: true, featurexml: '<xml xmlns="https://developers.google.com/blockly/xml"><block type="feature_container" deletable="false" x="40" y="40"><value name="feature"><block type="feature_simple_block"><value name="block"><block type="blockstate_selector"><field name="block">Blocks.GOLD_BLOCK</field></block></value></block></value><next><block type="placement_rarity"><field name="rarity">20</field></block></next></block></xml>' },
   },
   function: { ruby_reward: { name: "ruby_reward", namespace: "mod", code: "say Ruby reward\nxp add @s 1 points" } },
-  key_binding: { ruby_key: { triggerKey: "G", keyBindingName: "Ruby action", keyBindingCategoryKey: "gameplay", onKeyPressed: "entity_log", onKeyReleased: "entity_log" } },
+  key_binding: { ruby_key: { triggerKey: "G", keyBindingName: "Ruby action", keyBindingCategoryKey: "gameplay", onKeyPressed: "entity_log", onKeyReleased: "entity_log" },
+    seat_key: { triggerKey: "H", keyBindingName: "Seat probe", keyBindingCategoryKey: "gameplay", onKeyPressed: "seat_probe" } },
   loot_table: {
     ruby_loot: { name: "ruby_loot", namespace: "mod", type: "Chest", pools: [
       { minrolls: 1, maxrolls: 3, hasbonusrolls: true, minbonusrolls: 0, maxbonusrolls: 1, entries: [{ item: "ruby", weight: 5, minCount: 1, maxCount: 3 }, { item: "minecraft:diamond_sword", weight: 1, minEnchantmentLevel: 5, maxEnchantmentLevel: 20 }] },
@@ -1131,6 +1199,7 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
   particle: {
     ruby_spark: { texture: "textures/ruby_apple.png", renderType: "TRANSLUCENT", scale: 0.5, width: 0.3, height: 0.3, gravity: 0.1, speedFactor: 1.2, angularVelocity: 0.1, maxAge: 40, maxAgeDiff: 10, emissiveRendering: true, canCollide: false,
       scaleProcedure: "beast_scale", additionalExpiryCondition: "never" },
+    ruby_swirl: { texture: "textures/ruby_apple.png", maxAge: 30, rotationProvider: "spin_turn", angularVelocity: 0.05 },
     ruby_sparkle: { texture: "textures/spark_strip.png", animate: true, frameDuration: 2, alwaysShow: true, fixedScale: true, maxAge: 20 },
   },
   potion_item: { ruby_brew: { potionName: "Ruby Brew", splashName: "Splash Ruby Brew", lingeringName: "Lingering Ruby Brew", arrowName: "Ruby Arrow Brew",

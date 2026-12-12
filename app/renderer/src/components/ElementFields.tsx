@@ -19,6 +19,7 @@ import type { Coverage, Element, EngineInfo, ProjectSnapshot } from "../../../sh
 import { ModelPreview, StructurePreview } from "../models/Lazy3d.tsx";
 import type { Scale3 } from "../models/blockScale.ts";
 import { scaleApplies } from "../../../../src/elements/blockScale.ts";
+import { kmh } from "../../../../src/elements/speed.ts";
 import { ModelTexturesInput } from "../models/ModelTextures.tsx";
 import { BlockFacesCube } from "../models/Lazy3d.tsx";
 import { faceSources } from "../models/faceSources.ts";
@@ -29,7 +30,7 @@ import { EmbeddedProgram } from "../procedures/EmbeddedProgram.tsx";
 import { elementName, elementsOf } from "../model.ts";
 import { t } from "../strings.ts";
 import { usePerformance } from "../preferences.ts";
-import { fieldGenerated } from "../types.ts";
+import { fieldGenerated, fieldUnavailable } from "../types.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 import { TabOrderInput } from "./TabOrderInput.tsx";
 import { TexturePicker } from "./TexturePicker.tsx";
@@ -250,6 +251,10 @@ function GenBadge({ ctx, path }: { ctx: FormContext; path: string }) {
   if (path.includes(".") && !Object.keys(ctx.coverage?.[ctx.typeId] ?? {}).some((key) => key.startsWith(`${head}.`))) return <span />;
   const { state, values } = fieldGenerated(ctx.coverage, ctx.typeId, path);
   if (state === "yes") return <span />;
+  if (fieldUnavailable(ctx.engine?.unavailable, ctx.typeId, path)) {
+    const title = t("editor.notInVersionTitle", { engine: ctx.engineName, version: ctx.engine?.minecraft ?? "" });
+    return <span className="genmark ver" role="img" title={title} aria-label={`${t("editor.notInVersion")}: ${title}`} />;
+  }
   if (state === "partly") {
     const title = t("editor.partlyGeneratedTitle", { engine: ctx.engineName, values: values!.map(String).join(", ") });
     return <span className="genmark part" role="img" title={title} aria-label={title} />;
@@ -280,7 +285,15 @@ function FieldControl(props: ControlProps) {
       return <textarea rows={3} value={str} onChange={(e) => set(e.target.value)} />;
     case "integer":
     case "number":
-      return <NumberInput value={value} integer={field.type === "integer"} step={field.step} min={field.min} max={field.max} onChange={set} />;
+      // Q409: a speed field shows its value in km/h beside the box.
+      return field.kmh
+        ? (
+          <div className="fpair">
+            <NumberInput value={value} integer={field.type === "integer"} step={field.step} min={field.min} max={field.max} onChange={set} />
+            <span className="kmh">{typeof value === "number" ? t("field.kmh", { value: kmh(field.kmh, value) }) : ""}</span>
+          </div>
+        )
+        : <NumberInput value={value} integer={field.type === "integer"} step={field.step} min={field.min} max={field.max} onChange={set} />;
     case "boolean":
       return <label className="check"><input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} /></label>;
     case "select":
@@ -621,7 +634,9 @@ function ListInput({ field, value, set, ctx, path, coveragePath, scope, visible 
   const summary = (row: Values, i: number) => {
     // Numbers such as speeds say little about a row; the first text value names it best.
     const first = sub.find((f) => typeof row[f.key] === "string" && row[f.key] !== "");
-    return first ? String(row[first.key]) : t("list.entry", { n: i + 1 });
+    if (!first) return t("list.entry", { n: i + 1 });
+    // A choice reads as its label (a seat's exit side "Seat side", not "auto").
+    return first.options?.find((o) => o.value === row[first.key])?.label ?? String(row[first.key]);
   };
   return (
     <div className="listctl">

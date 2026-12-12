@@ -14,7 +14,12 @@ import { listEngines } from "../../src/engines/registry.ts";
 import { generateTarget } from "../../src/generator/generate.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
+import { sharedToolchains } from "../shared-toolchains.ts";
 import { assert, connect } from "./client.ts";
+
+// generateTarget below runs in this process and reads the dependency cache: a worktree would see its own empty .toolchains (Q387).
+const toolchains = sharedToolchains();
+if (toolchains) process.env.MCEDGE_TOOLCHAINS ??= toolchains;
 
 // ---- version matching ----
 assert(versionMatches("5.1.0", "*") && versionMatches("21.4.0.27", ">=19.0") && !versionMatches("7.8.1.1019", ">=19.0"), "minimum versions");

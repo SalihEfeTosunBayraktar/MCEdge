@@ -1,5 +1,5 @@
 import { isRunKey } from "../../../shared/api.ts";
-import type { PanelId } from "./BottomPanel.tsx";
+import type { AgentsPanelId, PanelId } from "./BottomPanel.tsx";
 import type { EngineBuild } from "../model.ts";
 import { useSaveFailure, useSaving } from "../saveStatus.ts";
 import { t } from "../strings.ts";
@@ -13,7 +13,7 @@ interface Props {
   engineName: string;
   /** An AI agent working on the project over MCP (live co-editing). */
   agent?: { client?: string; active: boolean; recent: number };
-  onOpenPanel: (panel: PanelId) => void;
+  onOpenPanel: (panel: PanelId | AgentsPanelId) => void;
   /** Double click on the empty part of the bar: shows the bottom panel (last viewed tab) or hides it (Q209). */
   onTogglePanel: () => void;
   panelOpen: boolean;
@@ -73,6 +73,11 @@ export function StatusBar({ problems, builds, engineName, agent, onOpenPanel, on
         <Icon name="warn" />
         {problems ? t("status.problems", { count: problems }) : null}
       </button>
+      {!agent && (
+        <button className="sitem agentspanel" onClick={() => onOpenPanel("activity")} title={t("panel.agents")} aria-label={t("panel.agents")}>
+          <Icon name="usages" />
+        </button>
+      )}
       {engineName && <span className="sitem" title={t("top.engine")}>{engineName}</span>}
       <button className="sitem gradle" onClick={() => onOpenPanel("build")}>
         <i className={`led ${tone}`} aria-hidden="true" />{gradle}

@@ -340,9 +340,10 @@ export function stateExpression(w: GuiWidget, count: number, call: (id: string, 
 /**
  * state_image: the members that keep its state (`prefix`Shown, read at most every `updateTicks` ticks, 0 = every
  * frame; `prefix`Since, when it last changed, for `restartAnimation`) and the method returning it. `statics` for the
- * overlay class's static methods.
+ * overlay class's static methods. `locals`: declarations the expression needs (the overlay's `mc`, which the static
+ * method does not get from its caller), written before the first statement.
  */
-export function stateMembers(w: GuiWidget, prefix: string, expression: string, statics: boolean, what: string): string {
+export function stateMembers(w: GuiWidget, prefix: string, expression: string, statics: boolean, what: string, locals = ""): string {
   const s = statics ? "static " : "";
   const ticks = Math.max(0, Math.min(1200, int(w.updateTicks, 0)));
   const update = `int next = ${expression};
@@ -359,7 +360,7 @@ export function stateMembers(w: GuiWidget, prefix: string, expression: string, s
     private ${s}long ${ticks ? `${prefix}Read, ` : ""}${prefix}Since;
 
     private ${s}int ${prefix}State() {
-        long now = System.currentTimeMillis();
+        ${locals}long now = System.currentTimeMillis();
         ${body}
         return ${prefix}Shown;
     }`;

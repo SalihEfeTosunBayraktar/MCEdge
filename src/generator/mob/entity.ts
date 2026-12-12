@@ -2,11 +2,13 @@ import type { Element } from "../../elements/model.ts";
 import { entityTypeValue } from "../entities.ts";
 import { derivedConstant, idExpr, itemExpr, jfloat, jstr, list, literal, pascal, qualify, str } from "../java.ts";
 import { buildWarning, procedureCall, procedureCallById, procedureReturnType } from "../procedures.ts";
+import { registeredValue } from "../registries.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
 import { guiSlots, menusClass, openGuiCall } from "../types/gui.ts";
 import { compileGoals, goalBlocks, type MobTraits } from "./ai.ts";
+import { modelBounds } from "./models.ts";
 import { animationRows } from "./renderer.ts";
-import { driver, fuelClick, fuelMembers, fuels, isPlane, isVehicle, itemTest, planeMembers, seatMembers, seats } from "./vehicle.ts";
+import { breakMembers, cameraDistance, canBeTowed, driveMembers, driver, fuelClick, fuelMembers, fuels, hullBoxes, hullTurnCheck, isHitched, isSeated, isVehicle, itemTest, seatMembers, seats, towMembers, vehicleMembers, vehiclesClass } from "./vehicle.ts";
 
 /**
  * The entity class of a living entity: base class (monster, creature, animal, tameable, raider or a vanilla mob's
@@ -92,7 +94,7 @@ export function baseOf(env: GenEnv, e: Element): Base {
   return { cls: n.monster, kind: "monster", monster: true, pathfinder: true };
 }
 
-function soundExpr(env: GenEnv, sound: string): string {
+export function soundExpr(env: GenEnv, sound: string): string {
   const id = idExpr(env, qualify(env, sound));
   return legacyOf(env)
     ? `net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${id})`
@@ -132,6 +134,8 @@ function attributes(env: GenEnv, e: Element, base: Base, goals: Set<string>): st
     ...(e.waterMob === true && env.loader === "neoforge" ? [`.add(net.neoforged.neoforge.common.NeoForgeMod.SWIM_SPEED, ${speed})`] : []),
     ...(e.waterMob === true && env.loader === "forge" ? [`.add(net.minecraftforge.common.ForgeMod.SWIM_SPEED.get(), ${speed})`] : []),
     ...(str(e.aiBase) === "Zombie" ? [`.add(${a}.SPAWN_REINFORCEMENTS_CHANCE)`] : []),
+    // Q410: 26.3's camera keeps a vehicle's camera distance for its riders (older versions: <Mod>Vehicles).
+    ...(env.mc === "26.3" && cameraDistance(e) > 0 ? [`.add(${a}.CAMERA_DISTANCE, ${cameraDistance(e)})`] : []),
     // TemptGoal reads the tempt range since 1.21.
     ...(!legacyOf(env) && (goals.has("ai_tempt") || ["Chicken", "Cow", "Horse", "Ocelot", "Pig"].includes(str(e.aiBase))) ? [`.add(${a}.TEMPT_RANGE, 10.0)`] : []),
   ];
@@ -211,6 +215,22 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   const water = e.waterMob === true && !flying;
   const tamable = base.kind === "tamable";
   const traits: MobTraits = { cls, fqn, pathfinder: base.pathfinder, tamable, animal: base.kind === "animal" || tamable, flying, water, mobClass };
+  // Q406: seat slots, hull and the other vehicle behaviour (src/generator/mob/vehicle.ts).
+  const seated = seatMembers(env, e, cls);
+  const model = modelBounds(env, str(e.mobModelName));
+  const shown = Number(e.visualScale) || 1;
+  const veh = vehicleMembers(env, e, { radius: model.radius * shown, top: model.top * shown });
+  // Q409: driving (speed, steering, flooding, boat and plane movement, the driver's client moving it too).
+  const drive = driveMembers(env, e, cls);
+  veh.tickAfter.push(...drive.tickAfter);
+  // Q412: towing a trailer, being towed.
+  const tow = towMembers(env, e, cls);
+  veh.tickAfter.push(...tow.tickAfter);
+  if (isSeated(e)) interfaces.push(`${vehiclesClass(env)}.Seated`);
+  if (isVehicle(e)) interfaces.push(`${vehiclesClass(env)}.Driven`);
+  if (env.loader === "fabric" && hullBoxes(e).length) interfaces.push(`${vehiclesClass(env)}.Hulled`);
+  fields.push(...seated.fields, ...veh.fields, ...drive.fields, ...tow.fields);
+  ctor.push(...veh.ctor, ...drive.ctor);
 
   // ---- Constructor
   if (legacy) ctor.push(`this.maxUpStep = ${jfloat(e.stepHeight)};`);
@@ -237,10 +257,11 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       ? `    public static final net.minecraft.network.datasync.DataParameter<${boxed(d.type)}> DATA_${d.name} = net.minecraft.network.datasync.EntityDataManager.defineId(${cls}.class, ${serializer(d.type)});`
       : `    public static final net.minecraft.network.syncher.EntityDataAccessor<${boxed(d.type)}> DATA_${d.name} = net.minecraft.network.syncher.SynchedEntityData.defineId(${cls}.class, ${serializer(d.type)});`);
   }
-  if (data.length) {
+  if (data.length || seated.defines.length || drive.defines.length || tow.defines.length) {
+    const defines = [...data.map((d) => (legacy ? `this.entityData.define(DATA_${d.name}, ${d.value});` : `builder.define(DATA_${d.name}, ${d.value});`)), ...seated.defines, ...drive.defines, ...tow.defines];
     members.push(legacy
-      ? `    @Override\n    protected void defineSynchedData() {\n        super.defineSynchedData();\n${data.map((d) => `        this.entityData.define(DATA_${d.name}, ${d.value});`).join("\n")}\n    }`
-      : `    @Override\n    protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {\n        super.defineSynchedData(builder);\n${data.map((d) => `        builder.define(DATA_${d.name}, ${d.value});`).join("\n")}\n    }`);
+      ? `    @Override\n    protected void defineSynchedData() {\n        super.defineSynchedData();\n${defines.map((l) => `        ${l}`).join("\n")}\n    }`
+      : `    @Override\n    protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {\n        super.defineSynchedData(builder);\n${defines.map((l) => `        ${l}`).join("\n")}\n    }`);
   }
 
   // ---- Navigation
@@ -274,9 +295,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
 
   // ---- Riding position
   const mounted = Number(e.mountedYOffset) || 0;
-  const seated = seatMembers(env, e);
-  fields.push(...seated.fields);
-  members.push(...seated.members);
+  members.push(...seated.members, ...veh.members, ...tow.members);
   if (seats(e).length) {
     // The seats place their passengers.
   } else if (!legacy) {
@@ -306,10 +325,17 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   // ---- Damage
   const immune = immunities(env, e).filter(Boolean);
   const hurt = call("whenMobIsHurt", { ...at, sourceentity: "source.getEntity()", immediatesourceentity: "source.getDirectEntity()", damagesource: "source", amount: "amount" });
-  if (immune.length || hurt) {
+  const dies = call("whenMobDies", { ...at, sourceentity: "source.getEntity()", immediatesourceentity: "source.getDirectEntity()", damagesource: "source" });
+  const gui = str(e.guiBoundTo);
+  const guiOk = !!gui && (env.generated.gui ?? []).some((g) => g.id === gui);
+  const egg = e.hasSpawnEgg === true ? registeredValue(env, "SpawnEggs", derivedConstant(constant, "SpawnEgg")) : undefined;
+  if (isVehicle(e) && e.breaksIntoItem === true && !egg) warn("breaks into its spawn egg, but has no spawn egg: nothing is dropped");
+  const breaking = breakMembers(env, e, egg, dies, guiOk);
+  const guard = [...veh.hurt, ...breaking.hurt];
+  if (immune.length || hurt || guard.length) {
     // A logic procedure decides: false cancels the damage before vanilla handles it; any other return type only runs.
     const hurtLine = hurt ? (procedureReturnType(env, e.whenMobIsHurt) === "logic" ? `        if (!${hurt}) return false;\n` : `        ${hurt};\n`) : "";
-    const body = `${immune.length ? `        if (${immune.join(" || ")}) return false;\n` : ""}${hurtLine}`;
+    const body = `${guard.map((l) => `        ${l}\n`).join("")}${immune.length ? `        if (${immune.join(" || ")}) return false;\n` : ""}${hurtLine}`;
     members.push(legacy
       ? `    @Override\n    public boolean hurt(${n.source} source, float amount) {\n${body}        return super.hurt(source, amount);\n    }`
       : `    @Override\n    public boolean hurtServer(${n.server} world, ${n.source} source, float amount) {\n${body}        return super.hurtServer(world, source, amount);\n    }`);
@@ -317,13 +343,14 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   if (e.immuneToExplosion === true && !legacy) members.push(`    @Override\n    public boolean ignoreExplosion(net.minecraft.world.level.Explosion explosion) {\n        return true;\n    }`);
 
   // ---- Events
-  const dies = call("whenMobDies", { ...at, sourceentity: "source.getEntity()", immediatesourceentity: "source.getDirectEntity()", damagesource: "source" });
-  if (dies) members.push(`    @Override\n    public void die(${n.source} source) {\n        super.die(source);\n        ${dies};\n    }`);
+  if (breaking.die) members.push(breaking.die);
+  else if (dies) members.push(`    @Override\n    public void die(${n.source} source) {\n        super.die(source);\n        ${dies};\n    }`);
   const spawned = call("onInitialSpawn", { ...at, world: "world" });
-  if (spawned) {
+  if (spawned || veh.spawn.length) {
+    const lines = [...veh.spawn, ...(spawned ? [`${spawned};`] : [])].map((l) => `        ${l}\n`).join("");
     members.push(legacy
-      ? `    @Override\n    public net.minecraft.entity.ILivingEntityData finalizeSpawn(net.minecraft.world.IServerWorld world, net.minecraft.world.DifficultyInstance difficulty, net.minecraft.entity.SpawnReason reason, net.minecraft.entity.ILivingEntityData data, net.minecraft.nbt.CompoundNBT tag) {\n        net.minecraft.entity.ILivingEntityData result = super.finalizeSpawn(world, difficulty, reason, data, tag);\n        ${spawned};\n        return result;\n    }`
-      : `    @Override\n    public net.minecraft.world.entity.SpawnGroupData finalizeSpawn(net.minecraft.world.level.ServerLevelAccessor world, net.minecraft.world.DifficultyInstance difficulty, net.minecraft.world.entity.EntitySpawnReason reason, net.minecraft.world.entity.SpawnGroupData data) {\n        net.minecraft.world.entity.SpawnGroupData result = super.finalizeSpawn(world, difficulty, reason, data);\n        ${spawned};\n        return result;\n    }`);
+      ? `    @Override\n    public net.minecraft.entity.ILivingEntityData finalizeSpawn(net.minecraft.world.IServerWorld world, net.minecraft.world.DifficultyInstance difficulty, net.minecraft.entity.SpawnReason reason, net.minecraft.entity.ILivingEntityData data, net.minecraft.nbt.CompoundNBT tag) {\n        net.minecraft.entity.ILivingEntityData result = super.finalizeSpawn(world, difficulty, reason, data, tag);\n${lines}        return result;\n    }`
+      : `    @Override\n    public net.minecraft.world.entity.SpawnGroupData finalizeSpawn(net.minecraft.world.level.ServerLevelAccessor world, net.minecraft.world.DifficultyInstance difficulty, net.minecraft.world.entity.EntitySpawnReason reason, net.minecraft.world.entity.SpawnGroupData data) {\n        net.minecraft.world.entity.SpawnGroupData result = super.finalizeSpawn(world, difficulty, reason, data);\n${lines}        return result;\n    }`);
   }
   const tick = call("onMobTickUpdate", at);
   if (tick || boxProc) members.push(`    @Override\n    public void baseTick() {\n        super.baseTick();${tick ? `\n        ${tick};` : ""}${boxProc ? "\n        this.refreshDimensions();" : ""}\n    }`);
@@ -349,8 +376,6 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   }
 
   // ---- Inventory (bound GUI)
-  const gui = str(e.guiBoundTo);
-  const guiOk = !!gui && (env.generated.gui ?? []).some((g) => g.id === gui);
   if (gui && !guiOk) warn(`bound GUI "${gui}" is not generated`);
   const invSize = Math.max(1, Math.round(Number(e.inventorySize) || 9));
   if (guiOk) {
@@ -420,8 +445,10 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     fields.push(...fuel.fields);
     members.push(...fuel.members);
     save.push('tag.putInt("RideFuel", this.rideFuel);');
-    load.push(legacy ? 'this.rideFuel = tag.getInt("RideFuel");' : 'this.rideFuel = tag.getIntOr("RideFuel", 0);');
+    load.push(legacy ? 'this.rideFuel = tag.getInt("RideFuel");' : 'this.rideFuel = tag.getIntOr("RideFuel", 0);', "this.mcedgeSyncFuel();");
   }
+  save.push(...seated.save, ...tow.save);
+  load.push(...seated.load, ...tow.load);
   // Loading resets the custom name when the tag has none (/summon too), so the label is applied again.
   if (str(e.mobLabel)) load.push(`if (!this.hasCustomName()) {\n            this.setCustomName(${literal(env, str(e.mobLabel))});\n            this.setCustomNameVisible(true);\n        }`);
   if (save.length || load.length) {
@@ -441,10 +468,14 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       const open = `if (player instanceof ${n.serverPlayer}) ${openGuiCall(env, gui, `(${n.serverPlayer}) player`, "this.blockPosition()", "this.inventory")}`;
       lines.push(ridable ? `if (player.isSecondaryUseActive()) {\n    ${open}\n    return ${R}.SUCCESS;\n}` : open);
     }
-    if (fueled && !guiOk) lines.push(fuelClick(env, e));
+    // Q412: a click with the hitch item hitches a trailer to the nearest vehicle in reach, or lets it go.
+    const hitchItem = canBeTowed(e) ? str(e.hitchItem) : "";
+    if (hitchItem) lines.push(`if (${itemTest(env, hitchItem).replace(/\bstack\b/g, "itemstack")}) {\n    if (!${level}.isClientSide()) ${vehiclesClass(env)}.hitchClick(this, player);\n    return result;\n}`);
+    // Q410: fuel loads by right click also with a bound GUI (a sneaking click opens the GUI).
+    if (fueled) lines.push(fuelClick(env, e));
     if (tamable) lines.push(...tameCode(env));
     else lines.push("super.mobInteract(player, hand);");
-    if (ridable) lines.push("player.startRiding(this);");
+    if (ridable) lines.push(seats(e).length ? "this.mcedgeBoardClicked(player);" : "player.startRiding(this);");
     if (clicked) lines.push(`${clicked};`);
     lines.push("return result;");
     members.push(`    @Override\n    public ${R} mobInteract(${n.player} player, ${n.hand} hand) {\n${lines.join("\n").split("\n").map((l) => `        ${l}`).join("\n")}\n    }`);
@@ -466,8 +497,8 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   } else if (list(e.animations).length) {
     fields.push(`    public final int[] mcedgeAnimationStart = new int[] {${list(e.animations).map(() => "-1").join(", ")}};`);
   }
-  if (vibrations || animLines.length) {
-    members.push(`    @Override\n    public void tick() {\n        super.tick();${vibrations ? `\n        if (this.level() instanceof ${n.server} serverLevel) net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Ticker.tick(serverLevel, this.vibrationData, this.vibrationUser);` : ""}${animLines.length ? `\n        if (${level}.isClientSide()) {\n${animLines.map((l) => `            ${l}`).join("\n")}\n        }` : ""}\n    }`);
+  if (vibrations || animLines.length || veh.tickBefore.length || veh.tickAfter.length) {
+    members.push(`    @Override\n    public void tick() {\n${veh.tickBefore.map((l) => `        ${l}\n`).join("")}        super.tick();${vibrations ? `\n        if (this.level() instanceof ${n.server} serverLevel) net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Ticker.tick(serverLevel, this.vibrationData, this.vibrationUser);` : ""}${animLines.length ? `\n        if (${level}.isClientSide()) {\n${animLines.map((l) => `            ${l}`).join("\n")}\n        }` : ""}${veh.tickAfter.map((l) => `\n        ${l}`).join("")}\n    }`);
   }
 
   // ---- Ranged attack
@@ -509,8 +540,11 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     members.push("    @Override\n    protected void pushEntities() {\n    }");
   }
   const solid = logicCall("solidBoundingBoxProcedure", at) ?? (e.solidBoundingBox === true ? "true" : undefined);
-  if (solid) {
-    members.push(`    @Override\n    public boolean canCollideWith(${n.entity} entity) {\n        return true;\n    }`);
+  // Q412: a tower and its trailer do not collide with or push each other (they overlap in a tight turn).
+  const hitched = isHitched(e);
+  if (hitched) members.push(`    @Override\n    public void push(${n.entity} entity) {\n        if (!${vehiclesClass(env)}.linked(this, entity)) super.push(entity);\n    }`);
+  if (solid && !veh.solid) {
+    members.push(`    @Override\n    public boolean canCollideWith(${n.entity} entity) {\n        return ${hitched ? `!${vehiclesClass(env)}.linked(this, entity)` : "true"};\n    }`);
     members.push(v26
       ? `    @Override\n    public boolean canBeCollidedWith(${n.entity} other) {\n        return ${solid};\n    }`
       : `    @Override\n    public boolean canBeCollidedWith() {\n        return ${solid};\n    }`);
@@ -522,21 +556,20 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       : `    @Override\n    protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose) {\n        return super.getDefaultDimensions(pose).scale(${scale});\n    }`);
   }
 
+  if (hitched && !(solid && !veh.solid)) members.push(`    @Override\n    public boolean canCollideWith(${n.entity} entity) {\n        return !${vehiclesClass(env)}.linked(this, entity) && super.canCollideWith(entity);\n    }`);
+
   // ---- Flying
   if (flying) {
     members.push(`    @Override\n    protected void checkFallDamage(double y, boolean onGround, ${n.state} state, ${n.pos} pos) {\n    }`);
     members.push("    @Override\n    public void setNoGravity(boolean ignored) {\n        super.setNoGravity(true);\n    }");
-    members.push("    @Override\n    public void aiStep() {\n        super.aiStep();\n        this.setNoGravity(true);\n    }");
+    // A vehicle's own aiStep (its driver's client drives in it) keeps the gravity off.
+    if (!isVehicle(e)) members.push("    @Override\n    public void aiStep() {\n        super.aiStep();\n        this.setNoGravity(true);\n    }");
     if (!legacy) members.push(`    @Override\n    protected float getFlyingSpeed() {\n        return (float) this.getAttributeValue(${n.attrs}.FLYING_SPEED);\n    }`);
   }
 
   // ---- Riding control
-  if (isPlane(e)) {
-    const plane = planeMembers(env, e);
-    fields.push(...plane.fields);
-    members.push(...plane.members);
-  }
-  if (ridable && (e.canControlForward === true || e.canControlStrafe === true || isPlane(e))) members.push(travel(env, e));
+  if (isVehicle(e)) members.push(...drive.members);
+  else if (ridable && (e.canControlForward === true || e.canControlStrafe === true)) members.push(travel(env, e));
 
   // ---- 1.16.5 creature type and spawn packet
   if (legacy && str(e.mobCreatureType) && str(e.mobCreatureType) !== "UNDEFINED") {
@@ -664,23 +697,13 @@ function tameCode(env: GenEnv): string[] {
 }`.split("\n");
 }
 
+/** A ridable mob that is not a vehicle: the rider's keys move it at its walking speed, it faces the rider's way. */
 function travel(env: GenEnv, e: Element): string {
   const legacy = legacyOf(env);
   const n = names(env);
-  const fwd = e.canControlForward === true || isPlane(e); const side = e.canControlStrafe === true;
+  const fwd = e.canControlForward === true; const side = e.canControlStrafe === true;
   const keys = "passenger.getLastClientInput()";
   const forwardKeys = `${keys}.forward() == ${keys}.backward() ? 0.0F : (${keys}.forward() ? 1.0F : -1.0F)`;
-  if (isPlane(e)) {
-    const throttle = legacy
-      ? `rider instanceof ${n.living} ? ((${n.living}) rider).zza : 0.0F`
-      : `rider instanceof ${n.serverPlayer} passenger ? (${forwardKeys}) : 0.0F`;
-    return `    @Override
-    public void travel(${n.vec} direction) {
-        if (${legacy ? "this.level.isClientSide" : "this.level().isClientSide()"}) return;
-        ${n.entity} rider = ${driver(env, e)};
-        this.fly(rider, ${throttle});
-    }`;
-  }
   const fuel = fuels(e).length ? "\n            if ((forward != 0.0F || strafe != 0.0F) && !this.burnFuel()) forward = strafe = 0.0F;" : "";
   if (legacy) {
     return `    @Override
@@ -692,7 +715,7 @@ function travel(env: GenEnv, e: Element): string {
             this.xRot = rider.xRot * 0.5F;
             this.setRot(this.yRot, this.xRot);
             this.yBodyRot = rider.yRot;
-            this.yHeadRot = rider.yRot;
+            this.yHeadRot = rider.yRot;${hullTurnCheck(e) && `\n            ${hullTurnCheck(e)}`}
             this.setSpeed((float) this.getAttributeValue(${n.attrs}.MOVEMENT_SPEED));
             float forward = ${fwd ? `((${n.living}) rider).zza` : "0.0F"};
             float strafe = ${side ? `((${n.living}) rider).xxa` : "0.0F"};${fuel && "\n            if (!this.level.isClientSide && (forward != 0.0F || strafe != 0.0F) && !this.burnFuel()) forward = strafe = 0.0F;"}
@@ -712,7 +735,7 @@ function travel(env: GenEnv, e: Element): string {
             this.setXRot(rider.getXRot() * 0.5F);
             this.setRot(this.getYRot(), this.getXRot());
             this.yBodyRot = rider.getYRot();
-            this.yHeadRot = rider.getYRot();
+            this.yHeadRot = rider.getYRot();${hullTurnCheck(e) && `\n            ${hullTurnCheck(e)}`}
             if (rider instanceof ${n.serverPlayer} passenger) {
                 this.setSpeed((float) this.getAttributeValue(${n.attrs}.MOVEMENT_SPEED));
                 float forward = ${fwd ? forwardKeys : "0.0F"};

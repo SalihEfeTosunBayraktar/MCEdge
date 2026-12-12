@@ -21,7 +21,7 @@ export const IR_FORMAT = 1;
 
 /** Types of values flowing between blocks; the editor only connects matching types. */
 export const VALUE_TYPES = [
-  "number", "logic", "text", "entity", "itemstack", "blockstate", "direction", "damagesource", "actionresult", "list",
+  "number", "logic", "text", "entity", "itemstack", "blockstate", "direction", "damagesource", "actionresult", "list", "vector",
 ] as const;
 export type ValueType = (typeof VALUE_TYPES)[number];
 
@@ -151,6 +151,13 @@ export const DEPENDENCIES = {
   menu: { type: "text" },
   tab: { type: "text" },
   slice: { type: "text" },
+  // Particle rotation (Q394): the particle's motion, spin and age, for the rotation provider.
+  speedX: { type: "number" },
+  speedY: { type: "number" },
+  speedZ: { type: "number" },
+  angularVelocity: { type: "number" },
+  angularAcceleration: { type: "number" },
+  age: { type: "number" },
   arguments: { type: "commandcontext" },
 } as const satisfies Record<string, { type: ValueType | "world" | "commandcontext" }>;
 export type Dependency = keyof typeof DEPENDENCIES;
@@ -171,7 +178,7 @@ export function sortDependencies(deps: Iterable<string>): Dependency[] {
 /** Procedure return types (type.json "returnType" values) mapped to value types. */
 export const RETURN_TYPES: Record<string, ValueType | undefined> = {
   none: undefined, logic: "logic", number: "number", string: "text", itemstack: "itemstack", blockstate: "blockstate",
-  entity: "entity", direction: "direction", damagesource: "damagesource", actionresulttype: "actionresult",
+  entity: "entity", direction: "direction", damagesource: "damagesource", actionresulttype: "actionresult", vector: "vector",
 };
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;

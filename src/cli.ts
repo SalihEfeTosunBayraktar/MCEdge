@@ -40,8 +40,9 @@ async function main(args: string[]): Promise<number> {
   }
   const targetArg = args[args.indexOf("--target") + 1] ?? "all";
   const runGradle = !args.includes("--no-gradle");
-  // Dev builds with the test probe of run_scenario (--probe) and tick_profile (--profile); never for a release.
-  const probe = args.includes("--profile") ? { profile: true } : args.includes("--probe") ? {} : undefined;
+  // Dev builds with the test probe of run_scenario (--probe) and tick_profile (--profile), or the frame counter of a
+  // profile client (--frames, Q384); never for a release.
+  const probe = args.includes("--frames") ? { frames: true } : args.includes("--profile") ? { profile: true } : args.includes("--probe") ? {} : undefined;
 
   const projectDir = resolve(projectArg);
   if (!isProjectDir(projectDir)) {

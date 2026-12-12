@@ -168,6 +168,7 @@ const blockBlocks: BlockDef[] = [
 
 const E = (c: CodeArgs) => c.i.entity;
 const SEATS = (c: CodeArgs) => `${c.pkg}.seat.${c.modClass}Seats`;
+const VEHICLES = (c: CodeArgs) => `${c.pkg}.entity.${c.modClass}Vehicles`;
 const entityBlocks: BlockDef[] = [
   value("entity_x", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getX()` }),
   value("entity_y", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getY()` }),
@@ -245,6 +246,22 @@ const entityBlocks: BlockDef[] = [
   stmt("entity_sit_on_block", "entity", "server", { inputs: [ent(), ...xyz()], code: (c) => `${SEATS(c)}.sit(${E(c)}, ${at(c)});` }),
   value("entity_is_sitting", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${SEATS(c)}.isSitting(${E(c)})` }),
   stmt("entity_stand_up", "entity", "server", { inputs: [ent()], code: (c) => `${SEATS(c)}.standUp(${E(c)});` }),
+  // Vehicle seats (Q406, <Mod>Vehicles): seat numbers start at 1, the driver's seat.
+  value("entity_seat_of", "entity", "both", "number", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.seatOf(${E(c)})` }),
+  value("entity_vehicle_driver", "entity", "both", "entity", { inputs: [ent("vehicle")], code: (c) => `${VEHICLES(c)}.driverOf(${c.i.vehicle})` }),
+  stmt("entity_switch_seat", "entity", "server", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.switchSeat(${E(c)});` }),
+  stmt("entity_board_seat", "entity", "server", { inputs: [ent(), ent("vehicle"), num("seat", 1)], code: (c) => `${VEHICLES(c)}.board(${E(c)}, ${c.i.vehicle}, ${c.i.seat});` }),
+  // Vehicle readings (Q410, <Mod>Vehicles): of the vehicle the entity is or rides, on both sides (overlays too).
+  value("entity_is_driver", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.isDriver(${E(c)})` }),
+  value("entity_vehicle_fuel", "entity", "both", "number", { inputs: [ent()], fields: [dropdown("unit", ["percent", "seconds", "ticks"])], code: (c) => `${VEHICLES(c)}.fuel(${E(c)}, ${c.s(String(c.f.unit))})` }),
+  value("entity_vehicle_fuel_step", "entity", "both", "number", { inputs: [ent(), num("steps", 10)], code: (c) => `${VEHICLES(c)}.fuelStep(${E(c)}, ${c.i.steps})` }),
+  value("entity_vehicle_has_fuel", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.hasFuelTank(${E(c)})` }),
+  value("entity_speed_kmh", "entity", "both", "number", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.speedKmh(${E(c)})` }),
+  // Towing (Q412, <Mod>Vehicles): hitch a trailer to a vehicle, let it go, read either end.
+  stmt("entity_hitch_trailer", "entity", "server", { inputs: [ent(), ent("tower")], code: (c) => `${VEHICLES(c)}.hitch(${c.i.tower}, ${E(c)});` }),
+  stmt("entity_unhitch", "entity", "server", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.unhitch(${E(c)});` }),
+  value("entity_trailer_of", "entity", "both", "entity", { inputs: [ent("vehicle")], code: (c) => `${VEHICLES(c)}.trailerOf(${c.i.vehicle})` }),
+  value("entity_tower_of", "entity", "both", "entity", { inputs: [ent()], code: (c) => `${VEHICLES(c)}.towerOf(${E(c)})` }),
   value("entity_target", "entity", "both", "entity", { inputs: [ent()], code: (c) => `${h(c, "target")}(${E(c)})` }),
   stmt("entity_set_target", "entity", "server", { inputs: [ent(), ent("target")], code: (c) => `${h(c, "setTarget")}(${E(c)}, ${c.i.target});` }),
   value("entity_distance", "entity", "both", "number", { inputs: [ent("a"), ent("b")], code: (c) => `${c.i.a}.distanceTo(${c.i.b})` }),
@@ -252,6 +269,17 @@ const entityBlocks: BlockDef[] = [
   value("entity_air", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getAirSupply()` }),
   stmt("entity_set_air", "entity", "server", { inputs: [ent(), num("air", 300)], code: (c) => `${E(c)}.setAirSupply((int) ${c.i.air});` }),
   value("entity_has_passengers", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)}.isVehicle()` }),
+  // Farming in front of a vehicle (G7): the cells of a rectangle ahead of the entity, turned by its yaw (see frontCells).
+  stmt("entity_harvest_crops", "entity", "server", {
+    inputs: [ent(), num("forward", 2), num("width", 5), num("depth", 2)],
+    fields: [check("replant", true), dropdown("collect", ["rider", "inventory", "ground"]), idField("tag", "tag", "minecraft:crops"), textField("property", "age")],
+    code: (c) => `${h(c, "harvestCrops")}(${E(c)}, ${c.i.forward}, ${c.i.width}, ${c.i.depth}, ${c.f.replant === true}, ${c.s(String(c.f.collect))}, ${qtag(c, "tag")}, ${c.s(String(c.f.property))});`,
+  }),
+  stmt("entity_plant_seeds", "entity", "server", {
+    inputs: [ent(), num("forward", -2), num("width", 3), num("depth", 1)],
+    fields: [dropdown("from", ["rider", "inventory"]), idField("item", "item", "")],
+    code: (c) => `${h(c, "plantSeeds")}(${E(c)}, ${c.i.forward}, ${c.i.width}, ${c.i.depth}, ${c.s(String(c.f.from))}, ${String(c.f.item ?? "").trim() ? qid(c, "item") : '""'});`,
+  }),
   stmt("entity_run_command", "commands", "server", { inputs: [ent(), txt("command", "say hi")], code: (c) => `${h(c, "runCommandAs")}(${E(c)}, ${c.i.command});` }),
   // Entity data entries of this mod's living entities (synced to clients, saved with the entity).
   ...(["number", "logic", "text"] as const).flatMap((type) => [
@@ -484,6 +512,11 @@ const energyBlocks: BlockDef[] = [
   }),
   stmt("block_energy_extract", "blocks", "both", { deps: W, inputs: [...xyz(), num("amount", 100)], code: (c) => `${h(c, "extractEnergy")}(${world(c)}, ${at(c)}, ${c.i.amount});` }),
   stmt("block_energy_receive", "blocks", "both", { deps: W, inputs: [...xyz(), num("amount", 100)], code: (c) => `${h(c, "receiveEnergy")}(${world(c)}, ${at(c)}, ${c.i.amount});` }),
+  // Q401: what a cable does, from one block to another (a neighbour or any position); returns the energy moved.
+  value("block_energy_move", "blocks", "both", "number", {
+    deps: W, inputs: [...xyz(), num("x2", 1), num("y2", 0), num("z2", 0), num("amount", 100)],
+    code: (c) => `${h(c, "moveEnergy")}(${world(c)}, ${at(c)}, ${c.i.x2}, ${c.i.y2}, ${c.i.z2}, ${c.i.amount})`,
+  }),
   value("block_fluid", "blocks", "both", "number", {
     deps: W, inputs: xyz(), fields: [dropdown("what", ["stored", "capacity"])],
     code: (c) => `${h(c, "fluidAmount")}(${world(c)}, ${at(c)}, ${c.f.what === "capacity"})`,

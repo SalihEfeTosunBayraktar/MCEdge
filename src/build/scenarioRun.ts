@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { connect } from "node:net";
 import { clearScenario, readResult, scenarioProblems, writeScenario, type ProbeResult, type Scenario } from "./scenario.ts";
 import { RconClient, type RconConfig } from "./rcon.ts";
-import { testServerPort } from "./runs.ts";
+import { testServerPort, useFreeServerPort } from "./runs.ts";
 
 /** Folder of a project's scenario files (Q241), next to elements/ and localization/. */
 export const SCENARIOS_DIR = "scenarios";
@@ -35,6 +35,8 @@ export interface ProbeHost {
 export async function runProbe(host: ProbeHost, engineDir: string, scenario: Scenario, timeoutSeconds: number): Promise<ProbeResult & { log?: string }> {
   if (host.running()) throw new Error("a server is running; stop it first");
   writeScenario(engineDir, scenario);
+  // Its own free port (Q427): probe runs of other agents or worktrees, or the user's server, may hold 25565 at the same time.
+  const restorePort = await useFreeServerPort(engineDir);
   try {
     await host.start();
     const deadline = Date.now() + timeoutSeconds * 1000;
@@ -48,6 +50,7 @@ export async function runProbe(host: ProbeHost, engineDir: string, scenario: Sce
   } finally {
     clearScenario(engineDir);
     await host.stop();
+    restorePort();
   }
 }
 

@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { isRunKey, runKey, type ExperienceLevel, type LiveState, type TaskSource, type ValidationIssue } from "../../../shared/api.ts";
+import { isRunKey, runKey, type ExperienceLevel, type TaskSource, type ValidationIssue } from "../../../shared/api.ts";
 import { useBuildLines } from "../buildLog.ts";
 import { hidden } from "../experience.ts";
 import type { ProblemAction } from "../../../../src/ir/problems.ts";
 import type { EngineBuild } from "../model.ts";
 import { t, type StringKey } from "../strings.ts";
-import type { AgentTasks } from "./AgentTasks.tsx";
-import { AgentsView } from "./AgentsView.tsx";
 import { BuildExplain } from "./BuildExplain.tsx";
 import { ProblemsPanel } from "./ProblemsPanel.tsx";
+import { ProfilerView } from "./ProfilerView.tsx";
 import { ScenariosView } from "./ScenariosView.tsx";
 import { ContextMenu, TabList } from "./ui.tsx";
 import { Icon } from "./Icon.tsx";
 
+/** The tabs of the bottom panel. The Agents panel (KUYRUK 195) is a side panel since Q428: its names ("agents", "activity" and "tasks") are `AgentsPanelId`. */
+export type PanelId = "problems" | "build" | "gradle" | "scenarios" | "profiler";
 /** "activity" and "tasks" (the panels before KUYRUK 195) open the Agents panel at the latest session or at the tasks. */
-export type PanelId = "problems" | "build" | "gradle" | "scenarios" | "agents" | "activity" | "tasks";
+export type AgentsPanelId = "agents" | "activity" | "tasks";
 
-const isAgents = (panel: PanelId): panel is "agents" | "activity" | "tasks" => panel === "agents" || panel === "activity" || panel === "tasks";
+export const isAgents = (panel: string | undefined): panel is AgentsPanelId => panel === "agents" || panel === "activity" || panel === "tasks";
 
 const STATUS_KEY = { waiting: "build.waiting", running: "build.running", ok: "build.ok", failed: "build.failed" } as const;
 const RUN_KEY = { waiting: "run.starting", running: "run.running", ok: "run.ended", failed: "run.crashed" } as const;
@@ -43,12 +44,10 @@ interface Props {
   onProblemFix?: (issue: ValidationIssue) => void;
   /** The Gradle console tab (MCEdge projects; code projects build with their own wrapper). */
   console: boolean;
-  /** The agent timeline of the open MCEdge project (KUYRUK 144); `show` selects a step in it. Shown in the Agents panel (KUYRUK 195). */
-  agent?: { dir: string; live: LiveState; now: number; onOpenTarget: (target: string) => boolean; show?: { session: string; step: number }; onConnect: () => void; ai?: React.ComponentProps<typeof AgentsView>["ai"] };
   /** Project folder of an MCEdge project: shows the Scenarios tab (Q241). */
   scenariosDir?: string;
-  /** Tasks for the agent (KUYRUK 146). */
-  tasks?: React.ComponentProps<typeof AgentTasks>;
+  /** The Profiler tab of an MCEdge project (Q384): opens an element it names, starts a client for profiling. */
+  profiler?: { dir: string; onOpen: (target: string) => void; onRunClient: () => void };
   /** Right-click on a problem or a build output line: a task for the agent made from it. */
   onNewTask?: (source: TaskSource) => void;
   builds: Record<string, EngineBuild>;
@@ -118,7 +117,7 @@ if (typeof document !== "undefined") {
   if (h) document.documentElement.style.setProperty("--panel-h", `${h}px`);
 }
 
-export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction, onProblemFix, console: hasConsole, scenariosDir, agent, tasks, onNewTask, builds, engineId, onGradle, onStopGradle, onStopRun, onSelect, onClose, onReport, explain }: Props) {
+export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction, onProblemFix, console: hasConsole, scenariosDir, profiler, onNewTask, builds, engineId, onGradle, onStopGradle, onStopRun, onSelect, onClose, onReport, explain }: Props) {
   const engineIds = Object.keys(builds).filter((id) => !id.endsWith(" gradle"));
   const [shown, setShown] = useState<string | undefined>();
   const [menu, setMenu] = useState<{ x: number; y: number; source: TaskSource }>();
@@ -127,7 +126,7 @@ export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction
   const consoleKey = runKey(engineId, "gradle");
 
   return (
-    <section ref={box} className={`bottom-panel ${isAgents(panel) || panel === "scenarios" ? "tall" : ""}`}>
+    <section ref={box} className={`bottom-panel ${panel === "scenarios" || panel === "profiler" ? "tall" : ""}`}>
       <PanelGrip panelRef={box} />
       <TabList className="panel-tabs" label={t("panel.tabs")}>
         <button role="tab" title={t("panel.problems")} className={`ptab ${panel === "problems" ? "on" : ""}`} onClick={() => onSelect("problems")}>
@@ -146,20 +145,20 @@ export function BottomPanel({ panel, issues, ignoredIssues = [], onProblemAction
             <Icon name="play" /><span className="ptlabel">{t("panel.scenarios")}</span>
           </button>
         )}
-        <button role="tab" title={t("panel.agents")} className={`ptab ${isAgents(panel) ? "on" : ""}`} onClick={() => onSelect("agents")}>
-          <Icon name="usages" /><span className="ptlabel">{t("panel.agents")}</span>
-          {tasks?.tasks.some((task) => task.status === "done") && <span className="pcount">{tasks.tasks.filter((task) => task.status === "done").length}</span>}
-        </button>
+        {profiler && !hidden("panels", "profiler") && (
+          <button role="tab" title={t("panel.profiler")} className={`ptab ${panel === "profiler" ? "on" : ""}`} data-testid="tab-profiler" onClick={() => onSelect("profiler")}>
+            <Icon name="zoomin" /><span className="ptlabel">{t("panel.profiler")}</span>
+          </button>
+        )}
         <span className="sgrow" />
         <button className="vbtn" title={t("panel.close")} onClick={onClose}><Icon name="close" size={12} /></button>
       </TabList>
       {panel === "problems" ? (
         <ProblemsPanel issues={issues} ignored={ignoredIssues} onNewTask={onNewTask} onAction={onProblemAction} onFix={onProblemFix} />
-      ) : isAgents(panel) ? (
-        agent && tasks ? <AgentsView {...agent} panel={panel} onRouted={() => onSelect("agents")} tasks={tasks} />
-          : <p className="problems dim">{t("live.noActivity")}</p>
       ) : panel === "scenarios" && scenariosDir ? (
         <ScenariosView dir={scenariosDir} engineId={engineId} />
+      ) : panel === "profiler" && profiler ? (
+        <ProfilerView {...profiler} />
       ) : panel === "gradle" && hasConsole ? (
         <GradleConsole logKey={consoleKey} engineId={engineId} running={["running", "waiting"].includes(builds[consoleKey]?.status ?? "")}
           onRun={onGradle} onStop={onStopGradle} />

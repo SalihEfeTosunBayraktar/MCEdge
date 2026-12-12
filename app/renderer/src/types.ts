@@ -1,4 +1,4 @@
-import type { Coverage, ElementType, TypeCatalog } from "../../shared/api.ts";
+import type { Coverage, ElementType, TypeCatalog, Unavailable } from "../../shared/api.ts";
 
 /**
  * Element types from the core's registry. They never change while the app runs, so they are loaded once at
@@ -33,4 +33,14 @@ export function fieldGenerated(coverage: Coverage | undefined, typeId: string, p
   const entry = fields[path];
   if (entry === undefined) return { state: "no" };
   return entry === true ? { state: "yes" } : { state: "partly", values: entry };
+}
+
+/** The game version of the engine does not have this type at all (not just a generator gap). */
+export function typeUnavailable(unavailable: Unavailable | undefined, typeId: string): boolean {
+  return !!unavailable?.[typeId]?.includes("*");
+}
+
+/** The game version of the engine does not have this field (path as in fieldGenerated). */
+export function fieldUnavailable(unavailable: Unavailable | undefined, typeId: string, path: string): boolean {
+  return !!unavailable?.[typeId]?.includes(path);
 }

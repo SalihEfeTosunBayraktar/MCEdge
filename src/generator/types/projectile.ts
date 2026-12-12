@@ -10,10 +10,23 @@ import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../type
  * and fire settings applied on creation, so every way of spawning one (the shoot block, /summon, a ranged mob)
  * behaves the same. `power` scales the speed of the class's static shoot helper. The action sound plays whenever
  * the projectile is shot. A project model (models/<name>.java or .bbmodel) is drawn with the model texture, turned
- * along the flight like an arrow; otherwise the item is drawn.
+ * along the flight like an arrow; otherwise the item is drawn. With `bounce` it reflects off the face it hits instead of
+ * sticking (Q385): the speed into the face scaled by `bounciness`, along it by `bounceFriction`, until `maxBounces` or
+ * until it is too slow, then it sticks; Hits a block runs on every bounce with the face as `direction`, after the bounce,
+ * so a velocity it sets wins. `fuseTicks` counts from the shot to Fuse ends, then the projectile goes; it cannot be
+ * picked up. A projectile never leaves a stuck arrow in the mob it hits, and `modelRotation` turns its model along the
+ * flight, tumbles it, or keeps it still (Q386).
  */
 
 const REGISTRY = "Projectiles";
+/** Below this squared speed (blocks per tick) a bounce would only jitter on the ground: the projectile sticks instead. */
+const MIN_BOUNCE_SPEED_SQ = "0.0025";
+
+const clamp01 = (value: unknown, fallback: number) => {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  return Math.min(1, Math.max(0, n));
+};
+const javaDouble = (n: number) => (Number.isInteger(n) ? `${n}.0` : String(n));
 
 interface Names {
   World: string;
@@ -77,15 +90,45 @@ function entityClass(env: GenEnv, p: ElementContext): JavaSourceFile {
   const members: string[] = [];
 
   const onEntity = call("onHitsEntity", { ...at, entity: "hit.getEntity()", sourceentity: "this.getOwner()" });
-  if (onEntity) {
-    members.push(`    @Override
+  // The arrow code adds a stuck arrow to the living target; it is not an arrow, so keep the count as it was (Q386).
+  members.push(`    @Override
     protected void onHitEntity(${n.EntityHit} hit) {
+        ${n.LivingEntity} living = hit.getEntity() instanceof ${n.LivingEntity} ? (${n.LivingEntity}) hit.getEntity() : null;
+        int arrows = living != null ? living.getArrowCount() : 0;
         super.onHitEntity(hit);
-        ${onEntity};
+        if (living != null) living.setArrowCount(arrows);${onEntity ? `\n        ${onEntity};` : ""}
     }`);
-  }
-  const onBlock = call("onHitsBlock", { ...at, x: "hit.getBlockPos().getX()", y: "hit.getBlockPos().getY()", z: "hit.getBlockPos().getZ()", entity: "this.getOwner()" });
-  if (onBlock) {
+  const onBlock = call("onHitsBlock", { ...at, x: "hit.getBlockPos().getX()", y: "hit.getBlockPos().getY()", z: "hit.getBlockPos().getZ()", entity: "this.getOwner()", direction: "hit.getDirection()" });
+  const bounce = p.bounce === true;
+  if (bounce) {
+    const bounciness = clamp01(p.bounciness, 0.5), friction = clamp01(p.bounceFriction, 0.8);
+    const most = Math.max(0, Math.round(Number(p.maxBounces) || 0));
+    members.push(`    /** Bounces so far (Q385). */
+    private int bounces;
+
+    @Override
+    protected void onHitBlock(${n.BlockHit} hit) {
+        if (${most > 0 ? `this.bounces < ${most} && ` : ""}this.bounceOff(hit)) {${onBlock ? `\n            ${onBlock};` : ""}
+            return;
+        }
+        super.onHitBlock(hit);${onBlock ? `\n        ${onBlock};` : ""}
+    }
+
+    /** Reflects the motion off the face it hit, a little out of the block; false when too slow to bounce (it sticks then). */
+    private boolean bounceOff(${n.BlockHit} hit) {
+        double vx = this.getDeltaMovement().x, vy = this.getDeltaMovement().y, vz = this.getDeltaMovement().z;
+        int nx = hit.getDirection().getStepX(), ny = hit.getDirection().getStepY(), nz = hit.getDirection().getStepZ();
+        double into = vx * nx + vy * ny + vz * nz;
+        double ox = (vx - nx * into) * ${javaDouble(friction)} - nx * into * ${javaDouble(bounciness)};
+        double oy = (vy - ny * into) * ${javaDouble(friction)} - ny * into * ${javaDouble(bounciness)};
+        double oz = (vz - nz * into) * ${javaDouble(friction)} - nz * into * ${javaDouble(bounciness)};
+        if (ox * ox + oy * oy + oz * oz < ${MIN_BOUNCE_SPEED_SQ}) return false;
+        this.bounces++;
+        this.setPos(hit.getLocation().x + nx * 0.05, hit.getLocation().y + ny * 0.05, hit.getLocation().z + nz * 0.05);
+        this.setDeltaMovement(ox, oy, oz);
+        return true;
+    }`);
+  } else if (onBlock) {
     members.push(`    @Override
     protected void onHitBlock(${n.BlockHit} hit) {
         super.onHitBlock(hit);
@@ -102,10 +145,27 @@ function entityClass(env: GenEnv, p: ElementContext): JavaSourceFile {
   }
   const onTick = call("onFlyingTick", { ...at, entity: "this.getOwner()" });
   const inGround = legacy ? "this.inGround" : "this.isInGround()";
-  if (onTick || p.disableDiscarding !== true) {
-    members.push(`    @Override
+  const remove = `this.${legacy ? "remove" : "discard"}();`;
+  const fuse = Math.max(0, Math.round(Number(p.fuseTicks) || 0));
+  const onFuse = fuse > 0 ? call("onFuseEnd", { ...at, entity: "this.getOwner()" }) : undefined;
+  // Its owner makes it collectable (setOwner); one with a fuse is a thrown charge, never picked up (Q386).
+  const noPickup = `this.pickup = ${legacy ? `${n.Base}.PickupStatus` : `${n.Base}.Pickup`}.DISALLOWED;`;
+  const tickLines = [
+    ...(fuse > 0 ? [noPickup] : []),
+    ...(onTick ? [`${onTick};`] : []),
+    // A projectile with a fuse waits on the ground for it; one without goes when it lands, as before.
+    ...(fuse > 0
+      ? [`if (!${level}.isClientSide() && ++this.fuseAge == ${fuse}) {`, ...(onFuse ? [`    ${onFuse};`] : []), ...(p.disableDiscarding !== true ? [`    ${remove}`] : []), "}"]
+      : p.disableDiscarding !== true ? [`if (${inGround}) ${remove}`] : []),
+  ];
+  if (tickLines.length) {
+    members.push(`${fuse > 0 ? `    /** Ticks since it was shot, for the fuse (Q385). */
+    private int fuseAge;
+
+` : ""}    @Override
     public void tick() {
-        super.tick();${onTick ? `\n        ${onTick};` : ""}${p.disableDiscarding !== true ? `\n        if (${inGround}) this.${legacy ? "remove" : "discard"}();` : ""}
+        super.tick();
+${tickLines.map((l) => `        ${l}`).join("\n")}
     }`);
   }
 
@@ -203,9 +263,13 @@ function rendererFactory(env: GenEnv, p: ElementContext): string {
   return "net.minecraft.client.renderer.entity.ThrownItemRenderer::new";
 }
 
-/** A projectile drawn with a project model (models/), turned along its flight like an arrow. */
+/** Degrees a tumbling model turns per tick. */
+const TUMBLE_DEGREES_PER_TICK = "20.0F";
+
+/** A projectile drawn with a project model (models/): turned along its flight, tumbling, or still (`modelRotation`). */
 function modelRenderer(env: GenEnv, p: ElementContext): JavaSourceFile {
   const pkg = env.project.mod.package;
+  const rotation = str(p.modelRotation) || "flight";
   const cls = `${p.className}Renderer`;
   const entity = `${pkg}.entity.${p.className}`;
   const model = modelClass(env, str(p.entityModel));
@@ -226,9 +290,7 @@ public class ${cls} extends net.minecraft.client.renderer.entity.EntityRenderer<
     @Override
     public void render(${entity} entity, float yaw, float partialTicks, com.mojang.blaze3d.matrix.MatrixStack pose, net.minecraft.client.renderer.IRenderTypeBuffer buffers, int light) {
         pose.pushPose();
-        pose.mulPose(net.minecraft.util.math.vector.Vector3f.YP.rotationDegrees(net.minecraft.util.math.MathHelper.lerp(partialTicks, entity.yRotO, entity.yRot) - 90.0F));
-        pose.mulPose(net.minecraft.util.math.vector.Vector3f.ZP.rotationDegrees(net.minecraft.util.math.MathHelper.lerp(partialTicks, entity.xRotO, entity.xRot)));
-        pose.scale(-1.0F, -1.0F, 1.0F);
+${legacyTurns(rotation)}        pose.scale(-1.0F, -1.0F, 1.0F);
         pose.translate(0.0, -1.501, 0.0);
         this.model.setupAnim(entity, 0.0F, 0.0F, entity.tickCount + partialTicks, 0.0F, 0.0F);
         this.model.renderToBuffer(pose, buffers.getBuffer(this.model.renderType(TEXTURE)), light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
@@ -247,6 +309,9 @@ public class ${cls} extends net.minecraft.client.renderer.entity.EntityRenderer<
     const id = v26 ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation";
     const S = "net.minecraft.client.renderer.entity.state.LivingEntityRenderState";
     const turn = (axis: string, angle: string) => (v26 ? `pose.rotateDegrees(com.mojang.math.Axis.${axis}, ${angle});` : `pose.mulPose(com.mojang.math.Axis.${axis}.rotationDegrees(${angle}));`);
+    const turns = rotation === "none" ? []
+      : rotation === "tumble" ? [turn("YP", "state.flightYaw - 90.0F"), turn("ZP", `state.ageInTicks * ${TUMBLE_DEGREES_PER_TICK}`)]
+      : [turn("YP", "state.flightYaw - 90.0F"), turn("ZP", "state.flightPitch")];
     const draw = v26
       ? "collector.submitModel(this.model, state, pose, this.model.renderType(TEXTURE), state.lightCoords, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, state.outlineColor);"
       : "this.model.renderToBuffer(pose, buffers.getBuffer(this.model.renderType(TEXTURE)), light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);";
@@ -287,9 +352,7 @@ public class ${cls} extends net.minecraft.client.renderer.entity.EntityRenderer<
     @Override
     ${signature} {
         pose.pushPose();
-        ${turn("YP", "state.flightYaw - 90.0F")}
-        ${turn("ZP", "state.flightPitch")}
-        pose.scale(-1.0F, -1.0F, 1.0F);
+${turns.map((t) => `        ${t}\n`).join("")}        pose.scale(-1.0F, -1.0F, 1.0F);
         pose.translate(0.0, -1.501, 0.0);
         this.model.setupAnim(state);
         ${draw}
@@ -300,6 +363,16 @@ public class ${cls} extends net.minecraft.client.renderer.entity.EntityRenderer<
 `;
   }
   return { path: `${pkg.replaceAll(".", "/")}/client/${cls}.java`, code };
+}
+
+/** The 1.16.5 renderer's turns for a rotation mode, each line indented and ending in a newline. */
+function legacyTurns(rotation: string): string {
+  const yaw = "pose.mulPose(net.minecraft.util.math.vector.Vector3f.YP.rotationDegrees(net.minecraft.util.math.MathHelper.lerp(partialTicks, entity.yRotO, entity.yRot) - 90.0F));";
+  const roll = (angle: string) => `pose.mulPose(net.minecraft.util.math.vector.Vector3f.ZP.rotationDegrees(${angle}));`;
+  const lines = rotation === "none" ? []
+    : rotation === "tumble" ? [yaw, roll(`(entity.tickCount + partialTicks) * ${TUMBLE_DEGREES_PER_TICK}`)]
+    : [yaw, roll("net.minecraft.util.math.MathHelper.lerp(partialTicks, entity.xRotO, entity.xRot)")];
+  return lines.map((l) => `        ${l}\n`).join("");
 }
 
 export default {

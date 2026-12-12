@@ -21,7 +21,7 @@ JSON plus the engine templates that use it.
 ## Fields
 
 Common keys: `key` (property name in the element JSON), `type`, `label`, `help`, `default`,
-`required`, `showIf` (see below), `mcreator` (the MCreator field name, for import).
+`required`, `showIf` (see below), `mcreator` (the MCreator field name, for import; `luminance.fixedValue` is a part of a value, `trees[1]` an entry of a list). A type's own `mcreator` is the workspace's element type name.
 
 | type | stored value | extra keys |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ widget's lang key `gui.<modid>.<gui>.<name>`.
 | `text_field` | `width`, `height`, `text` (hint) |
 | `checkbox` | `text`, `checked` |
 | `image` | `image` (project PNG), `width`, `height` (default: the image size, one frame of an animation), `condition`, `z`. A vertical strip with a `.mcmeta` animation (or `animated`, with `frameTime` ticks per frame and `frameCount` frames) plays one frame at a time, in the game and on the editor canvas |
-| `state_image` | KUYRUK 186: `width`, `height` (default 16), `states` (one or more `{ image, frame, condition }`: each state its own picture, a `.mcmeta` animation playing; `frame` shows only that square frame of a vertical strip, still), `stateProcedure` (number, read on the client: the state's index from 0, kept inside the list; with `stateValue` `percent` 0-100 spread evenly over the states), without it the first state whose `condition` (logic) holds, a state without one always qualifies, none: nothing drawn; `updateTicks` (read once every N ticks, default 0: every frame), `restartAnimation` (an animated state starts from its first frame when it becomes the shown one), `condition`, `z`; overlays too. The editor lists the states with their previews, shows the chosen one (`previewState`, editor only) on the canvas and splits a strip into one state per frame |
+| `state_image` | KUYRUK 186: `width`, `height` (default 16), `states` (one or more `{ image, frame, condition }`: each state its own picture, a `.mcmeta` animation playing; `frame` shows only that square frame of a vertical strip, still), `stateProcedure` (number, read on the client: the state's index from 0, kept inside the list; with `stateValue` `percent` 0-100 spread evenly over the states), without it the first state whose `condition` (logic) holds, a state without one always qualifies, none: nothing drawn; `updateTicks` (read once every N ticks, default 0: every frame), `restartAnimation` (an animated state starts from its first frame when it becomes the shown one), `condition`, `z`; overlays too (a gauge of N pictures is one widget with a number `stateProcedure`, e.g. a fuel percentage with `stateValue` `percent`; the procedure may read the player, the world and its position). The editor lists the states with their previews, shows the chosen one (`previewState`, editor only) on the canvas and splits a strip into one state per frame |
 | `slot` | `id` (inventory slot), `output` (no placing), `limit` (only this item), `allowed` (place filter: rows `{ "item": "etreco:ticket" }` or `{ "item": "#forge:battery" }`, an item id or an item tag, `#forge:` tags become `#c:` from 1.21; any row matches, with `limit` too; none: anything; it adds to `locked`/`lockCondition`: a locked slot takes nothing, and shift click only moves a stack into a slot that accepts it), `locked` (no placing or taking), `lockCondition` (logic procedure: locked while it is true); x, y is the 18x18 frame |
 
 `z` (image, state_image, label; integer -99 to 99, default 0) is the drawing order: higher draws on top, list order among equal
@@ -369,6 +369,14 @@ animation of the model by its full name (`RubyBeastAnimation.WALK`, `animation.b
 sampler (`<Mod>Animator`), also on 1.16.5. AI goals (`aixml`) are the `ai_*` blocks (category "ai") under the start
 block, highest priority first; an empty program keeps the default goals. `ai_work` is a job written as procedures: a start condition (`condition`), a `procedure` run every tick while the goal is active, and a keep-going condition (`continueCondition`, the start condition when empty). MCP: `entity_models`, `write_ai_goals`.
 
+Resources > Import entity model (also a button on the Models tab, MCP `import_resources` with `entity: true`) keeps a
+`.bbmodel` as `models/<name>.bbmodel` (it is not converted to a JSON block model) and puts its textures in
+`textures/entity` (the first as `<name>.png`; an existing file is kept). `textures/entity` is always in the texture
+import menu. Per-face UV of a `.bbmodel` cube (`box_uv` off) reaches the ModelParts on 1.21.5 and 26.3; on 1.16.5 model
+parts cannot take it, so those cubes use their box UV and the build warns. `translucentRender` draws the entity with
+the translucent render type (glass). With `ridable` on, the Behaviour page shows a 3D seat preview beside the fields:
+the model, the hit box, and a seated player dummy at each `seats` row (the driver row is marked).
+
 ### Project block and item models
 
 A `model` field (block `customModelName` with model type JSON or OBJ, item and tool `model`, shield `blockingModel`,
@@ -396,6 +404,85 @@ wearer's head, body, arms and legs (taking their pose) and drawn with `*ModelTex
 translucent when `*Translucency` is set. 1.16.5 returns them from the item's `getArmorModel`; NeoForge draws them from
 a render layer on humanoid renderers, Fabric from an `ArmorRenderer` (`src/generator/wornModels.ts`). MCP:
 `list_resources` gives each model's kind and the element fields using it.
+
+Vehicles (Q369, Q406, `src/generator/mob/vehicle.ts`, `src/generator/vehicles.ts`): a `ridable` living entity with
+`vehicle` on. `seats` rows (`x` right, `y` up, `z` forward, in blocks from the feet; `exit` auto/left/right/front/back)
+are seat slots kept per rider: a click boards the free seat nearest the clicked point (else the one looked at), any
+other boarding (`/ride`, summoned passengers, procedures) the first free seat; riding past the last seat is refused
+also when forced (`couldAcceptPassenger` on 1.21.5+, the mount event on Forge 1.16.5); a rider keeps its seat when
+others get out (saved as `McedgeSeats`), and the seat's `exit` side is where it gets out (the opposite side when
+blocked). Only a player in seat 1 steers; mobs never do. Riders face the vehicle's yaw. The hull is a row of boxes:
+`hullBoxes` (`x`, bottom `y`, `z`, `width`, `height`), else boxes of the hitbox's size along `modelLength`. The boxes
+are part entities (NeoForge `PartEntity`, Forge 1.16.5 `PartEntity`; Fabric has none, so they are plain entities that
+two mixins add to `Level.getEntities` and `ServerLevel.getEntityOrPart`, as the game does for the ender dragon): a
+click or hit on a box goes to the vehicle, players and mobs stand on them, the vehicle and its riders pass through
+them, and the vehicle stops when a box would enter a wall. The renderer culls by a box around the whole model (hull,
+seats, the project model's parts), not the hitbox. Placed from its spawn egg the vehicle faces the way the player looks
+and moves forward until its hull clears the player. `breaksIntoItem` drops the spawn egg (and its inventory) instead
+of dying (nothing in creative); a rider cannot hurt its own vehicle. `showVehicleHealth` shows its hearts instead of
+the rider's food bar; `hideRidersInFirstPerson` hides the other riders from a rider in first person (a client mixin on
+`EntityRenderDispatcher.shouldRender`, the living render event on Forge 1.16.5). The seat procedure blocks
+`entity_seat_of`, `entity_vehicle_driver`, `entity_switch_seat` and `entity_board_seat` (seat numbers from 1, the
+driver's) call `<Mod>Vehicles` (package `entity`); on other mounts they use the passenger list.
+
+Driving (Q409, `driveMembers` in `src/generator/mob/vehicle.ts`): `vehicleMovement` is `land` (the ground physics of
+a mob), `boat` (floats with the water 0.3 blocks over its feet, `waterSpeed` blocks a second, does not move on land) or
+`plane` (`flightSpeed`, `stallSpeed`; a project stored before Q409 with the `flight` checkbox loads as `plane`,
+`upgradeVehicleMovement` in `src/elements/model.ts`). The forward key (with `canControlForward`; always for a plane)
+builds the speed up over `acceleration` seconds, the backward key brakes over `braking` seconds and then reverses at
+`reverseSpeed` % of the top speed (not a plane); without a key the vehicle rolls out four times slower. `steering`
+`look` turns toward the driver's look, `keys` by the left and right keys (reversed when driving backward); both at most
+`turnRate` degrees a tick at full speed and less when slower (a standing vehicle does not turn; a plane on the ground
+turns with its taxi speed over the stall speed, in the air at the full rate). Vehicles never strafe. Water deeper than
+`maxWaterDepth` floods a land vehicle's or a plane's engine: no thrust, no fuel burnt, and the driver sees
+`vehicle.<modid>.flooded` (text in `config/vehicle.json`) above the hotbar every two seconds. Fuel is burnt only for
+thrust; whether the last thrust found none is synced, so the driver's client stops too. The server moves the vehicle
+in `travel`; the driver's own client moves it too in `aiStep` (counting as the authoritative side during that move,
+so the game's move rules apply) and keeps its own place and facing while the server's copy, which trails it by the
+ping, is within 3 blocks plus 12 ticks of motion; farther apart the server's position wins (26.3: the entity's
+interpolation handler; 1.21.5: its `InterpolationHandler`; 1.16.5: `lerpTo`). `bankAngle` leans the model into turns,
+up to that angle at the full turn rate (a plane only in the air): the client smooths it, the renderer rolls the model
+about the middle of the hitbox. The editor shows a `kmh` field's value in km/h (`src/elements/speed.ts`: a movement
+speed attribute settles at attribute / (1 - 0.6 x 0.91) blocks a tick on ordinary ground).
+
+Fuel, readings, camera, range and engine sound (Q410). A vehicle with a `fuel` list has a tank of `fuelTank` seconds
+(default 600): a right click with a fuel item loads it, also when the vehicle has a bound GUI (a sneaking click opens
+the GUI); a tank that already holds fuel refuses an item that would overfill it and the player sees
+`vehicle.<modid>.tank_full` (`config/vehicle.json`); an empty tank always takes one item, and the inventory is still
+burnt from when the tank runs dry. The fuel left is synced to clients when it changes by a second or runs out. Every
+vehicle implements `<Mod>Vehicles.Driven` (fuel, tank, speed, camera distance) and keeps its speed in km/h on both
+sides (this tick's move, smoothed). Procedure blocks (both sides, so overlays can use them; the entity may be the
+vehicle or a rider): `entity_vehicle_fuel` (`unit` percent, seconds or ticks), `entity_vehicle_fuel_step` (0 to
+`steps`, 0 only when empty: an overlay `state_image`'s number procedure), `entity_vehicle_has_fuel`,
+`entity_speed_kmh` (any entity: its own speed when it rides no vehicle), `entity_is_driver`, with `entity_seat_of`
+from Q406. A vehicle HUD is an overlay of labels with text procedures built from these and a gauge `state_image`; no
+Java or hand-copied files. `cameraDistance` (blocks, 0 the game's 4) keeps the riders' third-person camera that far
+back: 26.3 through the vehicle's `camera_distance` attribute (the game takes the larger of player and vehicle),
+NeoForge 1.21.5 `CalculateDetachedCameraDistanceEvent`, Fabric 1.21.5 a client mixin on `Camera.getMaxZoom`, Forge
+1.16.5 the `CameraSetup` event moving the camera back the rest of the way by its collision-checked zoom (SRG names via
+`ObfuscationReflectionHelper`; skipped when a wall already held the camera closer). `trackingRange` stays the
+client tracking range; a plane vehicle left at the default 64 gets 160 (10 chunks). `engineSound` plays a client loop
+(`<Mod>EngineSounds`, `client` package) while the vehicle has a driver, pitch 0.7 to 1.5 and louder with the speed
+share of the top speed, dying down a second after the driver leaves.
+
+Towing (Q412). Any vehicle can tow (`canTow`) and any vehicle can be towed (`canBeTowed`), or both (a trailer that pulls
+the next one: a road train). Hitch points are in blocks from the feet like seats (X right, Y up, Z forward):
+`towHitchX/Y/Z` on the tower, `trailerHitchX/Y/Z` on the trailer; a Z of 0 means just past the end of the hull (the hull
+boxes, seats and hitbox), behind the tower and in front of the trailer. `towableEntities` lists the entity types or
+#tags a tower takes (empty: every vehicle that can be towed); a tower pulls one trailer. A player clicking a trailer with
+its `hitchItem` (default `minecraft:tripwire_hook`, not used up; empty: procedures only) hitches it to the nearest
+vehicle whose free tow hitch is within `hitchReach` blocks (default 3) of the trailer hitch, and a second click lets it
+go; the player sees `vehicle.<modid>.hitched` / `unhitched` / `no_tower` (`config/vehicle.json`). The front of a chain
+moves its trailers right after its own move, on the server and on its driver's own client: each trailer turns toward the
+tower's hitch, pivoting about its feet (so it swings into turns and straightens behind), and moves so the two hitches
+meet, colliding with blocks and stepping up; its own gravity (or floating) still acts, its riders do not steer it. A
+trailer comes loose when it would have to move further than the reach in one tick (the tower teleported) or is left
+behind by more than the reach (stuck at a wall), and when its tower dies or is removed. The trailer keeps the link: its
+tower's UUID is saved as `McedgeTower` and the tower is found again after loading (given up after five seconds when it
+does not load); the tower's entity id is synced so clients know both ends. A tower and its trailer do not collide with
+or push each other. Procedure blocks (`<Mod>Vehicles`): `entity_hitch_trailer` (refuses a tower that cannot tow it, one
+that already tows another, or a loop; a trailer towed by another vehicle changes over; one out of reach is put straight
+behind the tower), `entity_unhitch`, `entity_trailer_of`, `entity_tower_of` (both sides).
 
 ### Block and item states
 

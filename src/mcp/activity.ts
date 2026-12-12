@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { appendActivity, type ActivityEntry } from "../live/activity.ts";
+import { appendActivity, writeRunning, type ActivityEntry, type RunningCall } from "../live/activity.ts";
 import { appRunning, approvalTimeoutMs, askApproval, EXECUTION_CONFIG, isHeavyTool } from "../live/approval.ts";
 import { ackNote, readNotes } from "../live/notes.ts";
 import { currentTask, listTasks } from "../live/tasks.ts";
@@ -42,6 +42,9 @@ export function registerActivityTools(server: McpServer, root: string, options: 
   const tracker = new FileTracker(root);
   const step = { n: 0, title: undefined as string | undefined, named: false, lastAt: 0, lastTarget: undefined as string | undefined, lastChanged: false };
   const told = new Set<string>();
+  /** Calls of this session that have started and not returned (Q428); the app shows them as working. */
+  const running = new Map<string, RunningCall>();
+  const publishRunning = () => void safe(() => writeRunning(root, session, [...running.values()]));
   /** Compared calls run one at a time, so each one's before/after is its own. */
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -84,11 +87,13 @@ export function registerActivityTools(server: McpServer, root: string, options: 
       const read = READ_ONLY.test(tool);
       const compared = !read && !NOT_COMPARED.test(tool);
       const target = NO_TARGET.test(tool) ? undefined : targetOf(args ?? {});
+      const id = `${session}.${++calls}`;
+      running.set(id, { call: id, session, client: client(), tool, ...(target ? { target } : {}), at: new Date().toISOString() });
+      publishRunning();
       const call = async (): Promise<[Text, ActivityEntry]> => {
         const refusal = await gate(tool, args);
         if (compared && !refusal) safe(() => tracker.before());
         const result = refusal ?? await run(...params);
-        const id = `${session}.${++calls}`;
         const entry: ActivityEntry = { at: new Date().toISOString(), actor: "agent", client: client(), session, call: id, tool, target };
         const version = clientVersion();
         if (version) entry.clientVersion = version;
@@ -110,7 +115,14 @@ export function registerActivityTools(server: McpServer, root: string, options: 
         if (fields?.length) entry.fields = [...new Set(fields)];
         return [result, entry];
       };
-      const [result, entry] = await (compared ? (queue = queue.then(call, call)) as Promise<[Text, ActivityEntry]> : call());
+      let finished: [Text, ActivityEntry];
+      try {
+        finished = await (compared ? (queue = queue.then(call, call)) as Promise<[Text, ActivityEntry]> : call());
+      } finally {
+        running.delete(id);
+        publishRunning();
+      }
+      const [result, entry] = finished;
       if (tool !== "begin_step") stepFor(target, Date.now());
       entry.step = step.n;
       if (step.title) entry.stepTitle = step.title;

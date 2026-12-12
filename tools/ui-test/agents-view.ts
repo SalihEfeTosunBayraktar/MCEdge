@@ -40,10 +40,21 @@ writeFileSync(join(project, ".mcedge", "live", "activity.jsonl"), lines.map((l) 
 const text = (app: App, selector: string) => app.eval<string>(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ""`);
 const folder = (provider: string) => `.agfolder[data-provider="${provider}"]`;
 const rangeOf = (s: { at: string }) => dateRangeOf(s.at, Date.now());
+/** The session picker (Q428): the folders of the agents drop down from the session bar and close again when a session is picked. */
+const openPicker = async (app: App) => {
+  if (!(await app.eval<boolean>(`!!document.querySelector(".agsessionbar")`))) await app.click(".agtabs .agtab:first-child");
+  if (!(await app.eval<boolean>(`!!document.querySelector(".agentsview .agtree")`))) await app.click(".agsessionbar");
+  await app.waitFor(`document.querySelector(".agentsview .agfolder")`, 10000);
+};
+const pick = async (app: App, selector: string) => {
+  await openPicker(app);
+  await app.click(selector);
+};
 const openPanel = async (app: App) => {
   await app.waitFor(`document.querySelector(".sitem.agent")`, 10000);
   await app.click(".sitem.agent");
-  await app.waitFor(`document.querySelector(".agentsview .agfolder")`, 10000);
+  await app.waitFor(`document.querySelector(".agentsdock .agsessionbar")`, 10000);
+  await openPicker(app);
 };
 
 const userData = makeTempDir("mcedge-ui-data-");
@@ -69,8 +80,8 @@ try {
 
   // The status bar opens the Agents panel (old "activity") at the newest session: codex's.
   await openPanel(app);
-  assert((await text(app, ".ptab.on")).includes("Agents"), "one Agents tab");
-  assert(!(await app.eval<boolean>(`[...document.querySelectorAll(".ptab")].some((t) => /Agent activity|Agent tasks/.test(t.textContent))`)), "the old tabs are gone");
+  assert((await text(app, ".agentsdock .aghead2 h2")) === "Agents" && !(await app.eval<boolean>(`!!document.querySelector(".bottom-panel")`)), "one Agents side panel, no bottom panel");
+  assert(!(await app.eval<boolean>(`[...document.querySelectorAll(".ptab")].some((t) => /Agent|Tasks/.test(t.textContent))`)), "the old tabs are gone");
   const providers = await app.eval<string[]>(`[...document.querySelectorAll(".agfolder")].map((f) => f.dataset.provider)`);
   assert(providers.join() === "claude,codex,gemini,antigravity,deepseek,other", `a folder per agent, in order: ${providers.join()}`);
   assert(await app.eval<boolean>(`[...document.querySelectorAll(".agfolder")].every((f) => f.querySelector(".aghead .agentmark"))`), "every folder has its mark");
@@ -101,22 +112,24 @@ try {
   assert((await text(app, ".timeline .tlsteps")).includes("create_element"), "and its timeline");
 
   // Claude's session of today: its step and change.
-  await app.click(`${folder("claude")} .agrange[data-range="today"] .agsession`);
+  await pick(app, `${folder("claude")} .agrange[data-range="today"] .agsession`);
   await app.waitFor(`document.querySelector(".tlstep")?.textContent.includes("Stack rubies by 16")`);
-  assert((await text(app, ".agsession.on .agname")) === "claude-opus-4-5", "a session reads as the model the agent named");
+  assert((await text(app, ".agsessionbar .agname")) === "claude-opus-4-5", "a session reads as the model the agent named");
+  await app.click(".tlstephead");
   assert((await app.eval<string[]>(`[...document.querySelectorAll(".tlfield")].map((f) => f.textContent)`)).some((f) => f.startsWith("stackSize") && f.includes("16")), "with its field diff");
   assert(!(await app.eval<boolean>(`!!document.querySelector(".agsessiontasks")`)), "no tasks for a session that held none");
 
   // A task in a session's timeline opens it under Tasks.
-  await app.click(`${folder("codex")} .agsession`);
+  await pick(app, `${folder("codex")} .agsession`);
   await app.click(".agsessiontasks .linkbtn", "Add a sapphire");
   await app.waitFor(`document.querySelector(".agtasks.on") && document.querySelector("[data-testid=task-result]")?.textContent === "Sapphire added"`);
-  assert((await text(app, ".agtasks .pcount")) === "1" && (await text(app, ".ptab .pcount")) === "1", "Tasks and the tab count the task to review");
+  assert((await text(app, ".agtasks .pcount")) === "1", "the Tasks tab counts the task to review");
 
   // The old panel names: "activity" (status bar) opens the newest session, "tasks" (a new task) the tasks.
-  await app.click(`${folder("deepseek")} .agsession`);
+  await pick(app, `${folder("deepseek")} .agsession`);
+  await app.waitFor(`document.querySelector(".agsessionbar")?.textContent.includes("deepseek-chat")`);
   await app.click(".sitem.agent");
-  await app.waitFor(`document.querySelector(".agsession.on")?.textContent.includes("codex-mcp-client")`);
+  await app.waitFor(`document.querySelector(".agentsdock .agsessionbar")?.textContent.includes("codex-mcp-client")`);
   await app.eval(`[...document.querySelectorAll(".tile")].find((t) => t.querySelector(".tname").textContent === "Ruby").id = "rubytile"`);
   await app.click("#rubytile", undefined, { button: "right" });
   await app.click(".menulist.ctx button", "New task for the agent");
@@ -126,12 +139,14 @@ try {
   await app.waitFor(`document.querySelector(".agtasks.on") && [...document.querySelectorAll(".tasksview .grid tbody tr")].some((r) => r.textContent.includes("Ruby glows"))`);
 
   // Fold Antigravity, open Gemini's month; then shots.
+  await openPicker(app);
   await app.click(`${folder("antigravity")} .aghead`);
   await app.click(`${folder("gemini")} .agrange[data-range="${month}"] .agrangehead`);
   await app.waitFor(`document.querySelector('${folder("antigravity")}').getAttribute("aria-expanded") === "false" && document.querySelector('${folder("gemini")} .agsession')`);
+  await app.eval(`document.querySelector(".agtree").scrollTop = 0`);
+  await app.shot(`${OUT}/195-agents-picker-dark.png`);
   await app.click(`${folder("claude")} .agrange[data-range="today"] .agsession`);
   await app.waitFor(`document.querySelector(".tlstep")`);
-  await app.eval(`document.querySelector(".agtree").scrollTop = 0`);
   await app.shot(`${OUT}/195-agents-dark.png`);
   await app.setTheme("light");
   await app.shot(`${OUT}/195-agents-light.png`);
@@ -172,10 +187,11 @@ if (!failed) {
   try {
     await app.waitFor(`document.querySelector(".sitem.agent")`, 10000);
     await app.click(".sitem.agent");
-    await app.waitFor(`document.querySelector(".agentsview .agfolder")`, 10000);
-    const tree = await text(app, ".agtree");
-    assert((await text(app, ".ptab.on")).includes("Ajanlar") && tree.includes("Görevler") && tree.includes("Bugün") && tree.includes("Diğer ajanlar"), `the tree is Turkish: ${tree}`);
-    assert(!/\b(Agents|Tasks|Today|Yesterday|This week|Other agents)\b/.test(tree), `no English in the tree: ${tree}`);
+    await app.waitFor(`document.querySelector(".agentsdock .agsessionbar")`, 10000);
+    await openPicker(app);
+    const tree = await text(app, ".agtree"), chrome = (await text(app, ".agentsdock .aghead2")) + (await text(app, ".agtabs"));
+    assert(chrome.includes("Ajanlar") && chrome.includes("Görevler") && chrome.includes("Etkinlik") && tree.includes("Bugün") && tree.includes("Diğer ajanlar"), `the panel is Turkish: ${chrome} ${tree}`);
+    assert(!/\b(Agents|Tasks|Today|Yesterday|This week|Other agents|Activity)\b/.test(tree + chrome), `no English in the panel: ${tree} ${chrome}`);
     await app.click(`${folder("codex")} .agsession`);
     await app.waitFor(`document.querySelector(".agsessiontasks")?.textContent.includes("Bu oturumun görevleri")`);
     await app.shot(`${OUT}/195-agents-tr-dark.png`);

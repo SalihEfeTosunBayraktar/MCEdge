@@ -41,6 +41,15 @@ return 0;
 default int extractEnergy(int amount) {
 return 0;
 }
+
+/** Energy a receive (or extract) of the amount would move, without moving it; for moves between two blocks. */
+default int receiveEnergy(int amount, boolean simulate) {
+return simulate ? 0 : receiveEnergy(amount);
+}
+
+default int extractEnergy(int amount, boolean simulate) {
+return simulate ? 0 : extractEnergy(amount);
+}
 }`);
 }
 

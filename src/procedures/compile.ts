@@ -3,7 +3,7 @@ import { codeFor, javaCodeLoader, javaCodeLoaderMatches, type BlockDef, type Cod
 import { HELPERS } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
 import {
-  DEPENDENCIES, isNode, mainStack, type BlockNode, type Dependency, type InputValue, type Literal, type LocalType,
+  DEPENDENCIES, isDependency, isNode, mainStack, type BlockNode, type Dependency, type InputValue, type Literal, type LocalType,
   type ProcedureIR, type Side, type ValueType,
 } from "./model.ts";
 
@@ -98,7 +98,7 @@ export interface CompiledProcedure {
 export const JAVA_TYPES: Record<ValueType | "world", string> = {
   world: "LevelAccessor", number: "double", logic: "boolean", text: "String", entity: "Entity", itemstack: "ItemStack",
   blockstate: "BlockState", direction: "Direction", damagesource: "DamageSource", actionresult: "InteractionResult",
-  list: "java.util.List<Object>",
+  list: "java.util.List<Object>", vector: "Vec3",
 };
 
 /** Java type of a value type; class names are imported through `imports`. */
@@ -118,6 +118,7 @@ export function defaultValue(type: ValueType | "any" | undefined, imports: Impor
     case "blockstate": return `${imports.name("Blocks")}.AIR.defaultBlockState()`;
     case "direction": return `${imports.name("Direction")}.NORTH`;
     case "actionresult": return `${imports.name("InteractionResult")}.PASS`;
+    case "vector": return `${imports.name("Vec3")}.ZERO`;
     case "list": return "new java.util.ArrayList<Object>()";
     default: return "null";
   }
@@ -311,7 +312,8 @@ class Compiler {
     const retType = ret ? javaType(ret, imports) : "void";
     const params = unit.deps.map((d) => `${javaType(DEPENDENCIES[d].type, imports)} ${d}`).join(", ");
     const nullable = unit.skipNullCheck ? [] : unit.deps.filter((d) => ["entity", "world", "damagesource"].includes(DEPENDENCIES[d].type));
-    const guard = nullable.length ? `if (${nullable.map((d) => `${d} == null`).join(" || ")}) return${ret ? ` ${defaultValue(ret, imports)}` : ""};\n` : "";
+    const nullGuard = nullable.length ? `if (${nullable.map((d) => `${d} == null`).join(" || ")}) return${ret ? ` ${defaultValue(ret, imports)}` : ""};\n` : "";
+    const guard = nullGuard + this.clientGuard(stack?.blocks ?? [], ctx);
     const inner = `${guard}${this.declareLocals(ctx)}${body}${ret ? `\nreturn ${defaultValue(ret, imports)};` : ""}`;
     // Profile runs time every call (Q219); normal builds keep the one plain method.
     const method = env.profile
@@ -334,6 +336,18 @@ class Compiler {
       usesQueue: this.usesQueue,
       issues: this.issues,
     };
+  }
+
+  /**
+   * A procedure whose home is the server and that has blocks of its own that run only on the server (a tick procedure,
+   * which the game also runs on the client world) returns at once on a client world, so no block changes a ghost world
+   * there (G17). A server block gives the procedure the world dependency, which is what it asks; procedures that return a value keep their behaviour.
+   */
+  private clientGuard(blocks: BlockNode[], ctx: Ctx): string {
+    const { unit } = this;
+    if (unit.home !== "server" || unit.returnType) return "";
+    if (!blocks.slice(1).some((n) => isNode(n) && !n.disabled && statementSides(n, this.scope).has("server"))) return "";
+    return unit.deps.includes("world") ? `if (${this.dep("world", ctx)}.isClientSide()) return;\n` : "";
   }
 
   private issue(path: string, kind: CompileIssue["kind"], message: string, block?: string): void {
@@ -524,6 +538,8 @@ ${body}
     } else if (def.id === "java_code" && !javaCodeLoaderMatches(node.fields, this.env.loader)) {
       this.issue(path, "not_generated", `Java written for ${javaCodeLoader(node.fields)} does nothing on ${this.env.loader}`, node.block);
     }
+    // The Java reads its declared dependencies by name; inside a segment they must reach the receiving method (G32).
+    if (def.id === "java_code") for (const name of String(node.fields?.deps ?? "").split(/[\s,]+/)) if (isDependency(name)) this.dep(name, ctx);
     const inputs: Record<string, string> = {};
     for (const input of def.inputs ?? []) {
       const value = node.inputs?.[input.name];

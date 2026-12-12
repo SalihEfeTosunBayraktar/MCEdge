@@ -31,9 +31,31 @@
               "default": "Default",
               "modelKinds": [
                 "builtin",
-                "java"
+                "java",
+                "bbmodel"
               ],
               "mcreator": "entityModel"
+            },
+            {
+              "key": "modelRotation",
+              "type": "select",
+              "label": "Model rotation",
+              "help": "How a custom model turns in flight: along the flight like an arrow, tumbling end over end, or not at all.",
+              "default": "flight",
+              "options": [
+                {
+                  "value": "flight",
+                  "label": "Along the flight"
+                },
+                {
+                  "value": "tumble",
+                  "label": "Tumble"
+                },
+                {
+                  "value": "none",
+                  "label": "Still"
+                }
+              ]
             },
             {
               "key": "customModelTexture",
@@ -135,6 +157,70 @@
               "mcreator": "disableDiscarding"
             }
           ]
+        },
+        {
+          "title": "Bounce and fuse",
+          "fields": [
+            {
+              "key": "bounce",
+              "type": "boolean",
+              "label": "Bounces off blocks",
+              "default": false,
+              "help": "Bounces off the blocks it hits instead of sticking in them, like a grenade. Hits a block runs on every bounce."
+            },
+            {
+              "key": "bounciness",
+              "type": "number",
+              "label": "Bounciness",
+              "default": 0.5,
+              "min": 0,
+              "max": 1,
+              "step": 0.05,
+              "help": "Share of the speed into the surface it keeps after a bounce: 1 bounces back as fast, 0 does not bounce back.",
+              "showIf": {
+                "key": "bounce",
+                "equals": true
+              }
+            },
+            {
+              "key": "bounceFriction",
+              "type": "number",
+              "label": "Friction",
+              "default": 0.8,
+              "min": 0,
+              "max": 1,
+              "step": 0.05,
+              "help": "Share of the speed along the surface it keeps after a bounce: 1 slides on, 0 stops sliding.",
+              "showIf": {
+                "key": "bounce",
+                "equals": true
+              }
+            },
+            {
+              "key": "maxBounces",
+              "type": "integer",
+              "label": "Most bounces",
+              "default": 0,
+              "min": 0,
+              "max": 1000,
+              "step": 1,
+              "help": "After this many bounces it sticks where it hits next; 0 is no limit. It also sticks once it is too slow to bounce.",
+              "showIf": {
+                "key": "bounce",
+                "equals": true
+              }
+            },
+            {
+              "key": "fuseTicks",
+              "type": "integer",
+              "label": "Fuse (ticks)",
+              "default": 0,
+              "min": 0,
+              "max": 72000,
+              "step": 1,
+              "help": "Ticks after it is shot until the fuse ends (20 ticks are a second): Fuse ends runs, then the projectile goes away unless it stays after hitting. 0 is no fuse. With a fuse it is not removed when it lands."
+            }
+          ]
         }
       ]
     },
@@ -157,9 +243,11 @@
                 "z",
                 "world",
                 "entity",
-                "immediatesourceentity"
+                "immediatesourceentity",
+                "direction"
               ],
-              "mcreator": "onHitsBlock"
+              "mcreator": "onHitsBlock",
+              "help": "Runs when it hits a block, and on every bounce. direction is the face it hit; with Bounces off blocks on, it keeps flying, and a velocity this procedure sets wins over the bounce."
             },
             {
               "key": "onHitsPlayer",
@@ -210,6 +298,22 @@
                 "immediatesourceentity"
               ],
               "mcreator": "onFlyingTick"
+            },
+            {
+              "key": "onFuseEnd",
+              "type": "procedure",
+              "label": "Fuse ends",
+              "default": "",
+              "trigger": "projectile_fuse_end",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity",
+                "immediatesourceentity"
+              ],
+              "help": "Runs once when the fuse (Bounce and fuse) ends, where the projectile is: explode here, for example. entity is the shooter."
             }
           ]
         }

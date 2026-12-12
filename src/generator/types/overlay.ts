@@ -116,7 +116,7 @@ function method(env: GenEnv, overlay: ElementContext): string {
       const line = stateDraw(env, w, stateTextures(env.projectDir, w, id, i).drawn, prefix, x, y, (rl) => `mc.getTextureManager().bind(${rl});`);
       if (!line) return;
       const expression = stateExpression(w, imageStates(w).length, (pid, returns) => procedureCallById(env, pid, deps, `overlay/${id}`, returns));
-      members.push(stateMembers(w, prefix, expression, true, `Overlay ${id}, state image ${i}`));
+      members.push(stateMembers(w, prefix, expression, true, `Overlay ${id}, state image ${i}`, "net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();\n        "));
       draw(line);
     }
   });

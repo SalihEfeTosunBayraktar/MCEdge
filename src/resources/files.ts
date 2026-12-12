@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { MOD_ID_PATTERN } from "../ir/modId.ts";
 import { loadProject } from "../ir/storage.ts";
 import { convertBbmodel } from "./blockbench.ts";
@@ -35,8 +35,41 @@ export function listResources(dir: string, kind: ResourceKind): string[] {
   return existsSync(folder) ? readdirSync(folder).filter((n) => LISTED[kind].test(n)).sort().map((n) => `${RESOURCE_FOLDERS[kind]}/${n}`) : [];
 }
 
-/** Copies files into the project (converting .bbmodel); returns the project paths written and conversion warnings. */
-export function importResources(dir: string, kind: ResourceKind, files: string[]): { imported: string[]; warnings: string[] } {
+/**
+ * Resources > Import entity model (Q408): a .bbmodel is kept as it is, as models/<name>.bbmodel, an entity model that
+ * living entities and projectiles read (not converted to a JSON block model). Its textures go to textures/entity: the
+ * embedded ones, else the files the project names next to it. The first texture is <name>.png, more are <name>_<n>.png;
+ * a texture file already in the project is kept (it may have been painted on since).
+ */
+function importEntityModel(dir: string, file: string, name: string, imported: string[], warnings: string[]): void {
+  const text = readFileSync(file, "utf8");
+  let bb: { elements?: { type?: string }[]; textures?: { name?: string; path?: string; source?: string }[] };
+  try { bb = JSON.parse(text); } catch { throw new UserError("error.resource.notBbmodel", { file: basename(file) }); }
+  const label = basename(file);
+  if (!(bb.elements ?? []).some((el) => !el.type || el.type === "cube")) warnings.push(`${label}: the model has no cubes`);
+  if (existsSync(join(dir, "models", `${name}.java`))) warnings.push(`${label}: models/${name}.java has the same name and is read first; remove it to use the .bbmodel`);
+  copyFileSync(file, join(dir, "models", `${name}.bbmodel`));
+  imported.push(`models/${name}.bbmodel`);
+  const folder = join(dir, "textures", "entity");
+  (bb.textures ?? []).forEach((tex, i) => {
+    const match = /^data:image\/png;base64,(.+)$/.exec(tex.source ?? "");
+    const sibling = [tex.path, join(dirname(file), basename(tex.path ?? tex.name ?? ""))].find((p) => p && existsSync(p) && statSync(p).isFile());
+    const bytes = match ? Buffer.from(match[1], "base64") : sibling ? readFileSync(sibling) : undefined;
+    if (!bytes) return void warnings.push(`${label}: texture ${tex.name ?? i} is not embedded and its file is not found; save the model from Blockbench with embedded textures`);
+    const target = `textures/entity/${i === 0 ? name : `${name}_${i}`}.png`;
+    if (existsSync(join(dir, target))) return void warnings.push(`${label}: ${target} already exists and is kept`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(dir, target), bytes);
+    imported.push(target);
+  });
+  if ((bb.textures ?? []).length > 1) warnings.push(`${label}: an entity uses one texture; ${name}.png is the first, the others are kept as ${name}_<n>.png`);
+}
+
+/**
+ * Copies files into the project (converting .bbmodel into a JSON block model, or keeping it as an entity model with
+ * `entity`); returns the project paths written and conversion warnings.
+ */
+export function importResources(dir: string, kind: ResourceKind, files: string[], options: { entity?: boolean } = {}): { imported: string[]; warnings: string[] } {
   const folder = join(dir, RESOURCE_FOLDERS[kind]);
   mkdirSync(folder, { recursive: true });
   const imported: string[] = [];
@@ -45,7 +78,10 @@ export function importResources(dir: string, kind: ResourceKind, files: string[]
     const ext = extname(file).toLowerCase();
     if (!ACCEPTED[kind].includes(ext)) throw new UserError("error.resource.kind", { file: basename(file), kind, accepted: ACCEPTED[kind].join(", ") });
     const name = resourceName(basename(file, extname(file)));
-    if (ext === ".bbmodel") {
+    if (options.entity) {
+      if (kind !== "model" || ext !== ".bbmodel") throw new UserError("error.resource.notBbmodel", { file: basename(file) });
+      importEntityModel(dir, file, name, imported, warnings);
+    } else if (ext === ".bbmodel") {
       const converted = convertBbmodel(readFileSync(file, "utf8"), name, loadProject(dir).mod.id);
       for (const [path, bytes] of converted.textures) {
         mkdirSync(join(dir, "textures", "block"), { recursive: true });

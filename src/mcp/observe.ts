@@ -23,7 +23,6 @@ type Content = { type: "text"; text: string } | { type: "image"; data: string; m
 type Text = { content: Content[]; isError?: boolean };
 const json = (value: unknown, isError = false): Text => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError } : {}) });
 
-const READY = { server: /Done \(\d/, client: /Sound engine started|Created: \d+x\d+x\d+ minecraft:textures\/atlas/ };
 const DEAD = /Crash report saved|Failed to start the minecraft server|Exception in server tick loop|BUILD FAILED/;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -109,7 +108,7 @@ export function registerObserveTools(server: McpServer, root: string, kind: "mce
   const command = async (cmd: string): Promise<string> => {
     const srv = runs.server;
     if (!srv.run || !srv.rcon) throw new Error("no server started by run_server is running");
-    if (!srv.log.some((l) => READY.server.test(l))) throw new Error("the server is not ready yet; wait for \"Done (\" in server_log");
+    if (!srv.ready.has("server")) throw new Error("the server is not ready yet; wait for \"Done (\" in server_log");
     const client = await RconClient.open(srv.rcon);
     try {
       return await client.command(cmd);
@@ -201,7 +200,7 @@ export function registerObserveTools(server: McpServer, root: string, kind: "mce
       const run = runOf(side, username).run ? runOf(side, username) : await runs.start(side, engine, { player: username, join: joinServer });
       let ready = false;
       while (Date.now() - started < timeoutSeconds * 1000) {
-        if (run.log.some((l) => READY[side].test(l))) {
+        if (run.ready.has(side)) {
           ready = true;
           break;
         }

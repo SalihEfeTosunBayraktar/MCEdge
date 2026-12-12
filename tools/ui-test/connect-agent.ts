@@ -59,10 +59,9 @@ for (const language of ["en", "tr"] as const) {
 
     // The Agents panel offers the same dialog.
     await app.click(".menu", s["menu.window"]);
-    await app.click(".menulist button", s["panel.problems"]);
-    await app.click(".ptab", s["panel.agents"]);
+    await app.click(".menulist button", s["panel.agents"]);
     await app.waitFor(`document.querySelector(".agconnect")`, 10000);
-    assert(await app.eval<string>(`document.querySelector(".agconnect").textContent`) === s["agents.connect"], `${language}: Agents panel has ${s["agents.connect"]}`);
+    assert(await app.eval<string>(`document.querySelector(".agconnect").getAttribute("aria-label")`) === s["agents.connect"], `${language}: Agents panel has ${s["agents.connect"]}`);
     if (language === "en") await app.shot(`${OUT}/agents-panel-${language}-dark.png`);
     await app.click(".agconnect");
     await app.waitFor(`document.querySelector('[data-snippet="command"] pre')`, 10000);

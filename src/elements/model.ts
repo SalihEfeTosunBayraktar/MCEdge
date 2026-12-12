@@ -64,6 +64,9 @@ export interface FieldDef {
   /** Soft limits: a value past them is legal but unusual, reported as an info problem (KUYRUK 196). */
   warnAbove?: number;
   warnBelow?: number;
+  /** A speed field: the editor shows it in km/h beside the box (Q409). `attribute`: a movement speed attribute, as the
+   *  steady speed on the ground; `blocksPerSecond`: blocks a second. */
+  kmh?: "attribute" | "blocksPerSecond";
   step?: number;
   maxLength?: number;
   pattern?: string;
@@ -193,11 +196,30 @@ export function newElement(type: ElementType, id: string): Element {
 /** Fills fields missing from a stored element (fields added to the type later) with their defaults. */
 export function withDefaults(type: ElementType, stored: Element): Element {
   // Fields renamed or merged later keep their old stored values working (Q228: one animation became show/hide timing).
-  const element = typeFields(type).some((f) => f.key === "appear") ? upgradeTimingFields(stored) : stored;
+  const timed = typeFields(type).some((f) => f.key === "appear") ? upgradeTimingFields(stored) : stored;
+  const element = typeFields(type).some((f) => f.key === "vehicleMovement") ? upgradeVehicleMovement(timed) : timed;
   const filled: Element = { id: element.id };
   if (element.title !== undefined) filled.title = element.title;
-  for (const field of typeFields(type)) filled[field.key] = field.key in element ? element[field.key] : defaultValue(field);
+  for (const field of typeFields(type)) filled[field.key] = field.key in element ? withRowDefaults(field, element[field.key]) : defaultValue(field);
   return { ...element, ...filled };
+}
+
+/** Q409: the plane checkbox (`flight`) became the vehicle's way of moving (`vehicleMovement`: land, boat or plane). */
+function upgradeVehicleMovement(stored: Element): Element {
+  if (!("flight" in stored)) return stored;
+  const { flight, ...rest } = stored;
+  // A file that still has the old key was written before Q409: its ticked checkbox wins over a default stored with it.
+  if (flight === true) return { ...rest, vehicleMovement: "plane" };
+  return "vehicleMovement" in rest ? rest : { ...rest, vehicleMovement: "land" };
+}
+
+/** List rows stored before a column was added get that column's default (Q406: a seat's exit side). */
+function withRowDefaults(field: FieldDef, value: unknown): unknown {
+  if (field.type !== "list" || !field.fields || !Array.isArray(value)) return value;
+  const columns = field.fields;
+  return value.map((row) => row && typeof row === "object" && !Array.isArray(row)
+    ? { ...Object.fromEntries(columns.filter((c) => !(c.key in row)).map((c) => [c.key, defaultValue(c)])), ...(row as Values) }
+    : row);
 }
 
 /**
@@ -308,7 +330,25 @@ export interface ValidationContext {
   elementIds: (typeId: string) => ReadonlySet<string>;
   /** Whether a project-relative file exists; undefined skips the check (renderer). */
   fileExists?: (path: string) => boolean;
+  /**
+   * What only the whole project knows (validateProject): the checks of references to the mod's own ids, sound events, model
+   * files and structure templates run only when it is given, so a single element checked without it never reports them (Q399).
+   */
+  own?: {
+    modId: string;
+    /** Ids of the mod's elements, and the ids generators derive from them (a bucket, a spawn egg), for a registry kind or program registry. */
+    ids: (kind: string) => ReadonlySet<string>;
+    /** Names of the project's sound events. */
+    soundEvents: ReadonlySet<string>;
+  };
 }
+
+/** Registry kinds whose ids only the mod's elements can provide: an id of the mod's namespace that no element makes is broken. The others may come from data packs. */
+export const OWN_CHECKED_KINDS: readonly string[] = ["item", "block", "entity", "effect", "potion", "particle"];
+/** Widget keys of a GUI layout that name a procedure, and those that name a texture (shared with the reference scanner and the texture use). */
+export const GUI_WIDGET_PROCEDURES = ["procedure", "textProcedure", "condition", "lockCondition", "stateProcedure"];
+export const GUI_WIDGET_IMAGES = ["image", "hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"];
+const MODEL_EXTENSIONS = ["json", "obj", "java", "bbmodel"];
 
 /** Element ids by type id, as validation needs them; built once per project snapshot. */
 export function elementIdLookup(elements: Record<string, Element[]>): (typeId: string) => ReadonlySet<string> {
@@ -342,7 +382,9 @@ export type CheckCode =
   // GUI images drawn at a size that blurs them, or larger than the GUI (Q275).
   | "guiImageScale" | "guiImageTooBig"
   // A text's font the project does not have (Q359).
-  | "fontMissing";
+  | "fontMissing"
+  // References to a sound event, a model file, a structure template or a translation key the project does not have (Q399).
+  | "soundMissing" | "modelMissing" | "structureMissing" | "translationKeyMissing";
 export type CheckValues = Record<string, string | number | undefined>;
 /** A project-level problem: an English message (MCP, CLI) and, for the app, a check code with its values (KUYRUK 157). */
 export interface ProjectIssue { path: string; message: string; code?: CheckCode; values?: CheckValues }
@@ -427,6 +469,25 @@ function validateValue(field: FieldDef, value: unknown, path: string, scope: Sco
       // A texture field whose default is "Default" means "the vanilla look", not a file (an advancement tab background, Q326).
       if (value === "Default" && field.default === "Default") return;
       if (ctx.fileExists && !ctx.fileExists(value)) fail("fileNotFound", { path: value });
+      return;
+    case "model":
+      // A built-in model is named in capitals ("Normal", "Cross model"); a project model is lower_snake_case (Q399).
+      if (typeof value === "string" && ctx.own && ctx.fileExists && /^[a-z0-9_]+$/.test(value) && !MODEL_EXTENSIONS.some((e) => ctx.fileExists!(`models/${value}.${e}`))) fail("modelMissing", { value });
+      return;
+    case "sound": {
+      const [own, event] = typeof value === "string" ? ownLocal(ctx, value) : [false, ""];
+      if (own && !ctx.own!.soundEvents.has(event)) fail("soundMissing", { value: String(value) });
+      return;
+    }
+    case "gui_layout":
+      if (Array.isArray(value)) guiLayoutRefs(value, path, ctx, fail);
+      return;
+    case "tab_order":
+      if (Array.isArray(value)) value.forEach((entry, i) => {
+        const e = entry as Record<string, unknown>;
+        // An entry names an element by type and id (src/elements/tabOrder.ts).
+        if (e?.kind === "element" && typeof e.type === "string" && typeof e.id === "string" && !ctx.elementIds(e.type).has(e.id)) fail("unknownElement", { value: `${e.type}/${e.id}` }, `${path}[${i}].id`);
+      });
       return;
     case "color":
       if (typeof value !== "string" || !COLOR.test(value)) fail("color");
@@ -517,7 +578,50 @@ function checkRef(kind: RegistryKind, allowTags: boolean, value: unknown, path: 
     if (!allowTags || !NAMESPACED_ID.test(value.slice(1))) fail(allowTags ? "tagRef" : "noTags", {}, path);
     return;
   }
-  if (NAMESPACED_ID.test(value)) return;
-  if (LOCAL_ID.test(value) && providerIds(ctx, kind).has(value)) return;
+  const [own, local] = ownLocal(ctx, value);
+  if (kind === "structure" && ctx.own) {
+    // A structure is an element of this mod or an imported template (structures/<path>.nbt); only the whole project can tell (Q399).
+    if (own && !ctx.own.ids(kind).has(local) && ctx.fileExists?.(`structures/${local}.nbt`) === false) fail("structureMissing", { value }, path);
+    return;
+  }
+  if (NAMESPACED_ID.test(value)) {
+    if (own && OWN_CHECKED_KINDS.includes(kind) && !ctx.own!.ids(kind).has(local)) fail("unknownRef", { kind, value }, path);
+    return;
+  }
+  if (LOCAL_ID.test(value) && (providerIds(ctx, kind).has(value) || ctx.own?.ids(kind).has(value))) return;
   fail("unknownRef", { kind, value }, path);
+}
+
+/** Whether an id names something of this mod (bare, or in the mod's namespace) and its local part; false without the project's context. */
+function ownLocal(ctx: ValidationContext, value: string): [boolean, string] {
+  if (!ctx.own) return [false, value];
+  if (!value.includes(":")) return [LOCAL_ID.test(value), value];
+  return value.startsWith(`${ctx.own.modId}:`) ? [true, value.slice(ctx.own.modId.length + 1)] : [false, value];
+}
+
+/** Procedures, slot items and images of a GUI layout's widgets that are not in the project (Q399). */
+function guiLayoutRefs(widgets: unknown[], path: string, ctx: ValidationContext, fail: (code: CheckCode, values?: CheckValues, at?: string) => void): void {
+  const procedure = (v: unknown, at: string) => {
+    if (typeof v === "string" && v && !ctx.elementIds("procedure").has(v)) fail("unknownProcedure", { value: v }, at);
+  };
+  const item = (v: unknown, at: string) => {
+    if (typeof v === "string" && v) checkRef("item", true, v, at, ctx, fail);
+  };
+  widgets.forEach((entry, i) => {
+    if (!entry || typeof entry !== "object") return;
+    const w = entry as Record<string, unknown>;
+    const at = `${path}[${i}]`;
+    for (const key of GUI_WIDGET_PROCEDURES) procedure(w[key], `${at}.${key}`);
+    if (Array.isArray(w.states)) w.states.forEach((s, k) => s && typeof s === "object" && procedure((s as Record<string, unknown>).condition, `${at}.states[${k}].condition`));
+    item(w.limit, `${at}.limit`);
+    if (Array.isArray(w.allowed)) w.allowed.forEach((row, k) => row && typeof row === "object" && item((row as Record<string, unknown>).item, `${at}.allowed[${k}].item`));
+    // A texture of the project; a namespaced one is the game's own.
+    if (ctx.fileExists) {
+      const image = (v: unknown, where: string) => {
+        if (typeof v === "string" && v && !v.includes(":") && !ctx.fileExists!(v)) fail("fileNotFound", { path: v }, where);
+      };
+      for (const key of GUI_WIDGET_IMAGES) image(w[key], `${at}.${key}`);
+      if (Array.isArray(w.states)) w.states.forEach((s, k) => s && typeof s === "object" && image((s as Record<string, unknown>).image, `${at}.states[${k}].image`));
+    }
+  });
 }

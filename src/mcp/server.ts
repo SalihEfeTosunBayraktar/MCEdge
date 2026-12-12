@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { suggestForUnknownTools } from "./unknown-tool.ts";
 import { dirname, join, relative } from "node:path";
 import { insidePath } from "../fsSafe.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -43,6 +44,7 @@ import { registerGuiDesignTools } from "./guiDesign.ts";
 import { registerRunTools } from "./runs.ts";
 import { registerScenarioTools } from "./scenario.ts";
 import { registerObserveTools } from "./observe.ts";
+import { registerProfileTools } from "./profile.ts";
 import { readEngineChoice } from "../live/engine.ts";
 
 /** Folders that are generated or huge; never listed or searched. */
@@ -69,6 +71,7 @@ export async function serveMcp(projectDir: string, options: ServeOptions = {}): 
   const server = new McpServer({ name: "mcedge", version: "0.1.0" }, { debouncedNotificationMethods: ["notifications/tools/list_changed"] });
   const host: ProjectHost = new ProjectHost(server, projectDir, options.allowedProjects ?? [], (root) => registerProject(server, root, options, host));
   host.start();
+  suggestForUnknownTools(server);
   await server.connect(new StdioServerTransport());
 }
 
@@ -278,6 +281,7 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
   runsOf = runs.running;
   if (kind === "mcedge") registerScenarioTools(server, root, runs, guard, (engine) => setupFor(engine));
   registerObserveTools(server, root, kind, runs);
+  if (kind === "mcedge") registerProfileTools(server, root, runs, guard);
   registerGitTools(server, root, guard);
   if (kind === "mcedge") registerGeneratorTools(server, root, guard);
   registerOpenProjectTool(server, host, guard);

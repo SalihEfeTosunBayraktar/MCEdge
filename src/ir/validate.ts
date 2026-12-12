@@ -13,6 +13,8 @@ import type { Severity } from "./problems.ts";
 import { MOD_ID_PATTERN, RESERVED_MOD_IDS } from "./modId.ts";
 import { classNameIssues } from "./classNames.ts";
 import { registryIdIssues } from "./registryIds.ts";
+import { ownIdLookup, programReferenceIssues } from "./brokenReferences.ts";
+import { listResources } from "../resources/files.ts";
 import { projectSoundFiles, SOUND_EVENTS_FILE, soundEventProblems, soundEvents } from "../resources/soundEvents.ts";
 import { VARIABLE_SCOPES, VARIABLE_TYPES, type ModProject } from "./types.ts";
 
@@ -79,6 +81,14 @@ export function validateProject(project: ModProject, projectDir: string, memo?: 
   const seen = { recipe: new Set<string>(), shared: new Set<string>() };
   // One stat per distinct path per validation: a project names the same few hundred textures thousands of times (Q280).
   const present = new Map<string, boolean>();
+  // Sound events the elements may name (an unreadable sound_events.json is reported below, and nothing is checked against it, Q399).
+  let events: Set<string> | undefined;
+  try {
+    events = new Set(soundEvents(projectDir, project.mod.id, projectSoundFiles(projectDir)).map((e) => e.name));
+  } catch {
+    events = undefined;
+  }
+  const ownIds = ownIdLookup(project.elements);
   const ctx: ValidationContext = {
     elementIds: elementIdLookup(project.elements),
     fileExists: (path) => {
@@ -86,9 +96,14 @@ export function validateProject(project: ModProject, projectDir: string, memo?: 
       if (found === undefined) present.set(path, (found = existsSync(resolve(projectDir, path))));
       return found;
     },
+    ...(events ? { own: { modId: project.mod.id, ids: ownIds, soundEvents: events } } : {}),
   };
   if (memo) {
+    // What a reference check reads besides the element: ids, derived ids, sound events, model files and structure templates (Q399).
+    const resources = [...(events ?? [])].join(",") + [...ownIds("item"), ...ownIds("block"), ...ownIds("entity")].join(",")
+      + listResources(projectDir, "model").join(",") + listResources(projectDir, "structure").join(",");
     const key = `${memo.files}
+${resources}
 ${Object.entries(project.elements).map(([typeId, list]) => `${typeId}:${list.map((e) => e.id).join(",")}`).join(";")}`;
     if (memo.key !== key) (memo.key = key, memo.byElement = new WeakMap(), memo.gui = new WeakMap());
   }
@@ -110,6 +125,8 @@ ${Object.entries(project.elements).map(([typeId, list]) => `${typeId}:${list.map
     }
   }
 
+  // References inside procedure programs to procedures, ids, sounds and translation keys the project lacks (Q399).
+  if (ctx.own) issues.push(...programReferenceIssues(project, ctx.own, ctx.elementIds("procedure")));
   // Ids the generators derive (a bucket, a spawn egg, a wall sign) must not collide with another element's ids.
   issues.push(...registryIdIssues(project));
   // Ids that differ only by "_" or case give one Java class or one file on Windows (Q322).

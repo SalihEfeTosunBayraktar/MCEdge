@@ -3,6 +3,10 @@ import { z } from "zod";
 import { findAllReferences, referencesOf, REFERENCE_DRIVEN_TYPES, sourceLabel, unusedElements, type Reference } from "../ir/references.ts";
 import { elementKey } from "../ir/folders.ts";
 import { loadReferenceInput } from "../ir/referenceInput.ts";
+import { classify } from "../ir/problems.ts";
+import { loadProblemSettings, loadProject } from "../ir/storage.ts";
+import { validateProject } from "../ir/validate.ts";
+import { loadTags, validateTags } from "../tags/tags.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Guard = (fn: () => Promise<Text> | Text) => Promise<Text>;
@@ -20,6 +24,19 @@ function grouped(refs: Reference[], side: "from" | "to", limit: number) {
   }
   const all = [...groups.values()];
   return { total: refs.length, sources: all.length, shown: all.slice(0, limit), more: Math.max(0, all.length - limit) };
+}
+
+/** What each reference check says is missing (Q399): the kind a `find_broken_references` entry gets and the value it names. */
+const BROKEN_KINDS: Record<string, string | ((values: Record<string, string | number | undefined>) => string)> = {
+  unknownRef: (v) => String(v.kind ?? "id"), unknownElement: "element", unknownProcedure: "procedure", fileNotFound: "texture", tagNoElement: "tag",
+  soundMissing: "sound", modelMissing: "model", structureMissing: "structure", translationKeyMissing: "translation_key",
+  soundFile: "sound_file", fontMissing: "font", unknownGameRule: "game_rule",
+};
+
+/** "item/ruby.texture" -> source "item/ruby", field "texture"; "tags[0].entries[1]" -> "tags[0]", "entries[1]". */
+function splitPath(path: string): { source: string; field: string } {
+  const m = /^([a-z_]+\/[^.]+|[^.]+?(?:\[\d+\])?)(?:\.(.*))?$/.exec(path);
+  return { source: m?.[1] ?? path, field: m?.[2] ?? "" };
 }
 
 /**
@@ -50,6 +67,34 @@ export function registerReferenceTools(server: McpServer, root: string, guard: G
         usedBy: grouped(report.usedBy, "from", limit),
         uses: grouped(report.uses, "to", limit),
       });
+    }),
+  );
+  server.registerTool(
+    "find_broken_references",
+    {
+      description: "References that point at something the project does not have, each with its source (the element and the field, or the procedure block) and what it names: "
+        + "a missing procedure, GUI, item, block, entity, effect... (kind is the registry or element kind), a texture file, a sound event, a model file, a structure template, "
+        + "a tag entry, a creative tab entry, a font, a game rule, a translation key a procedure uses. Fields that are hidden by the form are not checked. The same entries "
+        + "are in validate_project (their `code` says which check); this lists only the broken references, grouped by kind, and `kind` narrows it. "
+        + "Problems the project ignores are left out.",
+      inputSchema: {
+        kind: z.string().optional().describe("Only this kind: sound, model, structure, texture, procedure, element, tag, translation_key, font, game_rule, sound_file or a registry kind (item, block, gui...)"),
+        limit: z.number().int().min(1).max(2000).default(200), offset: z.number().int().min(0).default(0),
+      },
+    },
+    ({ kind, limit, offset }) => guard(() => {
+      const project = loadProject(root);
+      const { shown } = classify([...validateProject(project, root), ...validateTags(loadTags(root), project)], loadProblemSettings(root));
+      const all = shown.flatMap((issue) => {
+        const entry = issue.code ? BROKEN_KINDS[issue.code] : undefined;
+        if (!entry) return [];
+        const values = issue.values ?? {};
+        const found = typeof entry === "function" ? entry(values) : entry;
+        return [{ ...splitPath(issue.path), path: issue.path, kind: found, value: String(values.value ?? values.path ?? values.file ?? values.font ?? ""), code: issue.code!, severity: issue.severity, message: issue.message }];
+      }).filter((b) => !kind || b.kind === kind);
+      const byKind: Record<string, number> = {};
+      for (const b of all) byKind[b.kind] = (byKind[b.kind] ?? 0) + 1;
+      return json({ total: all.length, byKind, offset, broken: all.slice(offset, offset + limit) });
     }),
   );
   server.registerTool(

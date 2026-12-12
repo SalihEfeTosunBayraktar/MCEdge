@@ -15,7 +15,7 @@ import { useAutosave } from "../hooks/useAutosave.ts";
 import { elementName, elementTexture, findElement, freeId, issuePrefix, toRegistryId, type ElementRef } from "../model.ts";
 import { issueText, t } from "../strings.ts";
 import { usePerformance } from "../preferences.ts";
-import { typeGenerated, typeOf } from "../types.ts";
+import { typeGenerated, typeOf, typeUnavailable } from "../types.ts";
 import { FieldList, RefDatalists, type FormContext } from "./ElementFields.tsx";
 import { BubblePreview } from "./BubblePreview.tsx";
 import { HologramPreview } from "./HologramPreview.tsx";
@@ -26,7 +26,7 @@ import { InspectorToggle, ViewShell, type DockSection } from "../dock/Dock.tsx";
 import { Icon } from "./Icon.tsx";
 import { PageIndex, scrollWithin } from "./PageTabs.tsx";
 import { FormPreview } from "./FormPreview.tsx";
-import { SeatPreview } from "../models/Lazy3d.tsx";
+import { SeatPreview, VehicleSeatPreview } from "../models/Lazy3d.tsx";
 import { blockScaleOf, type Scale3 } from "../models/blockScale.ts";
 import { Sprite } from "./Sprite.tsx";
 import { Texture } from "./Texture.tsx";
@@ -235,6 +235,12 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
   const fields = typeFields(type);
   const texture = elementTexture(snapshot, target.typeId, draft);
   const notGenerated = typeGenerated(coverage, type.id) === "no";
+  const notInVersion = notGenerated && typeUnavailable(engine?.unavailable, type.id);
+  const notGeneratedBadge = notGenerated && (
+    <span className="genbadge" title={t(notInVersion ? "editor.typeNotInVersion" : "editor.typeNotGenerated", { engine: engineName, type: type.name, version: engine?.minecraft ?? "" })}>
+      {t(notInVersion ? "editor.notInVersion" : "editor.notGenerated")}
+    </span>
+  );
   const issuesOnPage = (fieldsOfPage: FieldDef[]) =>
     issues.filter((i) => fieldsOfPage.some((f) => i.path === f.key || i.path.startsWith(`${f.key}[`) || i.path.startsWith(`${f.key}.`))).length;
   // Simple mode hides advanced pages (Q244); one with a problem stays, so the problem can be fixed.
@@ -272,7 +278,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
       </span>
       <span className="edname" title={description ? undefined : type.description}>{elementName(type.id, draft)}</span>
       <span className="ttype">{type.name}</span>
-      {notGenerated && <span className="genbadge" title={t("editor.typeNotGenerated", { engine: engineName, type: type.name })}>{t("editor.notGenerated")}</span>}
+      {notGeneratedBadge}
       {live && <LiveChip live={live} />}
       {description && <span className="fmeta" title={type.description}>{type.description}</span>}
       <AgentFieldMarks fields={agentFields} />
@@ -281,7 +287,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
   // The GUI editor's actions sit in the context bar, which already names the element: only its badges are left to show.
   const identityBadges = (
     <>
-      {notGenerated && <span className="genbadge" title={t("editor.typeNotGenerated", { engine: engineName, type: type.name })}>{t("editor.notGenerated")}</span>}
+      {notGeneratedBadge}
       {live && <LiveChip live={live} />}
       <AgentFieldMarks fields={agentFields} />
     </>
@@ -352,12 +358,12 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
             pages={pages.map((p) => ({ id: p.id, title: p.title, count: issuesOnPage(p.groups.flatMap((g) => g.fields)) }))} />
         )}
         <div className="form wide-labels" key={programRev}>
-          {notGenerated && <p className="notice">{t("editor.typeNotGenerated", { engine: engineName, type: type.name })}</p>}
+          {notGenerated && <p className="notice">{t(notInVersion ? "editor.typeNotInVersion" : "editor.typeNotGenerated", { engine: engineName, type: type.name, version: engine?.minecraft ?? "" })}</p>}
           {pages.map((p) => (
             <PageSection key={p.id} id={p.id} title={p.title} multiple={pages.length > 1} forced={forced.has(p.id)} scroller={scrollRef}
               size={p.groups.reduce((n, g) => n + 44 + g.fields.length * 38, 40)}>
               {/* Seats and multi-block cells sit on the block's model (Q225, Q226): beside the page's fields. */}
-              <div className={type.id === "block" && p.id === "extra" ? "pgbeside" : undefined}>
+              <div className={(type.id === "block" && p.id === "extra") || (type.id === "living_entity" && p.id === "behaviour" && draft.ridable === true) ? "pgbeside" : undefined}>
                 <div className="pgmain">
                   {p.id === type.pages[0].id && (
                     <section className="fgp">
@@ -386,6 +392,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
                   })}
                 </div>
                 {type.id === "block" && p.id === "extra" && <SeatPreview snapshot={snapshot} draft={draft} onChange={setField} cellsOnly={draft.seatable !== true} />}
+                {type.id === "living_entity" && p.id === "behaviour" && draft.ridable === true && <VehicleSeatPreview snapshot={snapshot} draft={draft} />}
               </div>
             </PageSection>
           ))}
@@ -410,7 +417,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
         </span>
         <span className="edname">{elementName(type.id, draft)}</span>
         <span className="ttype" title={type.description}>{type.name}</span>
-        {notGenerated && <span className="genbadge" title={t("editor.typeNotGenerated", { engine: engineName, type: type.name })}>{t("editor.notGenerated")}</span>}
+        {notGeneratedBadge}
         {live && <LiveChip live={live} />}
         <AgentFieldMarks fields={agentFields} />
         <Separator />

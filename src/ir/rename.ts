@@ -39,6 +39,8 @@ export function renameElement(dir: string, typeId: string, oldId: string, newId:
   if (needsMigration(dir)) throw new UserError("error.rename.oldLayout");
   // Locked code (KUYRUK 131) holds class names and ids of the old name; renaming would leave it broken.
   if (existsSync(join(dir, "locked-code", typeId, oldId))) throw new UserError("error.rename.locked", { type: typeId, id: oldId });
+  // Code edits (Q411) name generated files and anchor to generated text of the old name in the same way.
+  if (existsSync(join(dir, "code-edits", typeId, `${oldId}.json`))) throw new UserError("error.rename.codeEdits", { type: typeId, id: oldId });
   const plan = planRename(loadReferenceInput(dir), { type: typeId, id: oldId } as ElementRef, newId);
   if (options.dryRun) return { ...plan, applied: false, written: [] };
 

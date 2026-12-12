@@ -31,7 +31,7 @@ export interface FieldUse {
 
 const ELEMENT_TRIGGER_SIDES = new Map(elementTriggers("x").map((t) => [t.id, t.side]));
 /** Client-side element triggers that are not generated yet but are known to run on the client. */
-const CLIENT_TRIGGERS = new Set(["particle_scale", "particle_expiry", "item_glow", "block_display_tick", "tooltip", "item_tooltip", "key_pressed", "key_released", "overlay_display", "entity_model_transparent", "block_animation", "item_animation_condition"]);
+const CLIENT_TRIGGERS = new Set(["particle_scale", "particle_expiry", "particle_rotation", "item_glow", "block_display_tick", "tooltip", "item_tooltip", "key_pressed", "key_released", "overlay_display", "entity_model_transparent", "block_animation", "item_animation_condition"]);
 
 export function programOf(element: Element): ProcedureIR {
   return asProgram(element[PROGRAM_FIELD]);

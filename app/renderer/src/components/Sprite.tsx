@@ -1,5 +1,8 @@
 import { memo } from "react";
 import { pixelRects } from "./pixel.tsx";
+import { SPRITE_VECTORS } from "./iconsVector.ts";
+import { useModernLook } from "./useModernLook.ts";
+import { VectorSvg } from "./VectorSvg.tsx";
 
 /** Fixed art colors for element-type sprites; theme independent. */
 const PALETTE: Record<string, string> = {
@@ -49,8 +52,14 @@ export type SpriteName = keyof typeof SPRITES;
 
 const spriteRects = new Map<SpriteName, React.ReactNode[]>();
 
-/** Memoised like Icon (Q280): the rects of each sprite are built once. */
-export const Sprite = memo(function Sprite({ name, size }: { name: SpriteName; size: number }) {
+/**
+ * Memoised like Icon (Q280): the rects of each sprite are built once. `ui` marks a sprite that stands for an element type in
+ * the interface (type labels, pickers): the Modern look draws it as a vector icon (Q431). Without it the sprite stands in
+ * for an element's own thumbnail and stays pixel art.
+ */
+export const Sprite = memo(function Sprite({ name, size, ui }: { name: SpriteName; size: number; ui?: boolean }) {
+  const modern = useModernLook();
+  if (ui && modern) return <VectorSvg icon={SPRITE_VECTORS[name]} size={size} className="spr" />;
   let rects = spriteRects.get(name);
   if (!rects) spriteRects.set(name, (rects = pixelRects(SPRITES[name], (c) => PALETTE[c])));
   return (

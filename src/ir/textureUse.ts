@@ -1,4 +1,4 @@
-import { typeFields, type Element, type ElementType, type FieldDef } from "../elements/model.ts";
+import { GUI_WIDGET_IMAGES, typeFields, type Element, type ElementType, type FieldDef } from "../elements/model.ts";
 
 /**
  * Q331: the one answer to "which project textures are in use". Delete guards (app, MCP delete_texture, Resources folder
@@ -18,7 +18,7 @@ export function texturePaths(type: ElementType | undefined, element: Element): s
         for (const v of Object.values(value)) if (typeof v === "string" && v) found.push(v);
       } else if (field.type === "gui_layout" && Array.isArray(value)) {
         for (const w of value as Record<string, unknown>[]) {
-          for (const key of ["image", "hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"]) if (typeof w?.[key] === "string" && w[key]) found.push(w[key] as string);
+          for (const key of GUI_WIDGET_IMAGES) if (typeof w?.[key] === "string" && w[key]) found.push(w[key] as string);
           // A state image's states (KUYRUK 186).
           if (Array.isArray(w?.states)) for (const s of w.states as Record<string, unknown>[]) if (typeof s?.image === "string" && s.image) found.push(s.image);
         }

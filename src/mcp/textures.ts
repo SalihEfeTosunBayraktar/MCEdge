@@ -12,6 +12,7 @@ import { loadProject } from "../ir/storage.ts";
 import { ANCHORS, clearRegion, copyRegion, desaturate, pasteRegion, resizeCanvas, shiftHue, trimBox, type Image } from "../textures/edit.ts";
 import { flip, mirror, shape } from "../textures/shapes.ts";
 import { crop, frameRect } from "../textures/pixelArt.ts";
+import { projectUvMaps } from "../textures/projectUvMaps.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Guard = (fn: () => Promise<Text> | Text) => Promise<Text>;
@@ -95,6 +96,27 @@ export function registerTextureTools(server: McpServer, root: string, guard: Gua
     if (existsSync(join(root, "textures"))) walk(join(root, "textures"));
     return json(out);
   }));
+  server.registerTool(
+    "texture_uv_maps",
+    {
+      description: "Named UV regions of the models that draw a project texture, the same maps the texture editor's reference layer shows (Q348): each region is a part and face "
+        + "(entity box models: head/right/front/..., a Biped; block and item JSON models: north/up/all/...) with its rectangle x, y, width, height in the model's texture size (texWidth x texHeight), "
+        + "mirror and rotation. One map per user (entity, block, item, tool); the first is the one the editor shows. Use it to paint a mob or block texture by region (draw_texture_shapes, fill_texture rect) instead of guessing. "
+        + "No maps means no element of the project draws this texture.",
+      inputSchema: { path: PATH },
+    },
+    ({ path }) => guard(async () => {
+      const image = load(path);
+      const maps = await projectUvMaps(root, path);
+      return json({
+        path, width: image.width, height: image.height,
+        maps: maps.map((m) => ({
+          source: m.source ?? m.model, model: m.model, texWidth: m.texW, texHeight: m.texH,
+          regions: m.faces.map((f) => ({ part: f.part, face: f.face, x: f.x, y: f.y, width: f.w, height: f.h, mirror: f.mirror, ...(f.rotation ? { rotation: f.rotation } : {}) })),
+        })),
+      });
+    }),
+  );
   server.registerTool(
     "create_texture",
     {

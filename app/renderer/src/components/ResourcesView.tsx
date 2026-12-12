@@ -18,7 +18,8 @@ import { useColumns, useVirtualRows } from "../hooks/useVirtualRows.ts";
 import { useRevealQuery } from "../hooks/reveal.ts";
 import { OWN, useFolderDrop, useResourceFolders, useSelection } from "./ResourceFolders.tsx";
 
-const DEFAULT_FOLDERS = ["block", "item"];
+/** Always offered in the texture import menu: entity textures (Q408) are imported before any entity model exists. */
+const DEFAULT_FOLDERS = ["block", "item", "entity"];
 /** textures/bubbles/<id>.png are the icons of the status bubbles above a player's head (procedure blocks, Bubbles category). */
 const BUBBLES = "bubbles";
 
@@ -34,7 +35,7 @@ interface Props {
   tab: ResourceTab;
   onTab: (tab: ResourceTab) => void;
   /** Resources > Import sounds / model / structure. */
-  onImport: (kind: ResourceKind) => void;
+  onImport: (kind: ResourceKind, entity?: boolean) => void;
 }
 
 export type ResourceTab = "textures" | "sounds" | "models" | "animations" | "structures" | "fonts";
