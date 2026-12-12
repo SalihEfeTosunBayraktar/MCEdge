@@ -1,7 +1,0 @@
-{
-  "protocol": 1,
-  "idleMinutes": 10,
-  "firstParty": ["mcedge.texgen"],
-  "testFirstParty": ["mcedge.fake"],
-  "catalog": []
-}
