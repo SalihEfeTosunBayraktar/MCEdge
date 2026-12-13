@@ -1,5 +1,6 @@
 import type { CodeKey, Loader } from "./blockTypes.ts";
 import type { Gen } from "./javaNames.ts";
+import { stackEnergyMethods, type StackEnergyVariant } from "./stackEnergy.ts";
 
 /**
  * Static Java helpers of generated procedures, emitted into <pkg>.procedures.ProcedureHelpers (or the client-only
@@ -20,6 +21,12 @@ type HelperFn = (j: Record<string, string>) => string;
 const legacyModern = (legacy: HelperFn, modern: HelperFn, v26?: HelperFn | null): HelperDef["code"] =>
   ({ "1.16.5": legacy, modern, ...(v26 !== undefined ? { "26.3": v26 } : {}) });
 const all = (fn: (j: Record<string, string>) => string): HelperDef["code"] => ({ all: fn });
+
+/** One of the item energy helpers (Q434) per engine variant. */
+const stackEnergyDef = (method: "amount" | "receive" | "extract"): HelperDef["code"] => {
+  const variants: [string, StackEnergyVariant][] = [["1.16.5", "1.16.5"], ["neoforge-1.21.5", "neoforge-1.21.5"], ["neoforge-26.3", "neoforge-26.3"], ["fabric", "fabric"]];
+  return Object.fromEntries(variants.map(([key, variant]) => [key, (j: Record<string, string>) => stackEnergyMethods(variant, j.ItemStack)[method]]));
+};
 
 /** Cached gameRuleId (Q215): rule name as a procedure gives it -> registered id. */
 const ruleIdCache = (j: Record<string, string>) => `private static final java.util.Map<String, String> RULE_IDS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -377,6 +384,69 @@ return ${j.ItemTags}.getAllTags().getTagOrEmpty(rl(tag)).contains(stack.getItem(
       (j) => `static boolean itemInTag(${j.ItemStack} stack, String tag) {
 return stack.is(${j.TagKey}.create(${j.Registries}.ITEM, rl(tag)));
 }`),
+  },
+  // Q438: machine recipes (the generated MachineRecipes class, sources/types/machine_recipe.ts) and the vanilla smelting
+  // recipe and fuel tables, for machines that cook or burn like a furnace. Server side: recipes are not sent to clients.
+  recipeOutput: {
+    uses: ["level"],
+    code: all((j) => `static ${j.ItemStack} recipeOutput(${j.LevelAccessor} world, String machine, ${j.ItemStack} a, ${j.ItemStack} b, double index, boolean roll) {
+return MachineRecipes.output(level(world), machine, a, b, (int) index, roll);
+}`),
+  },
+  recipeNumber: {
+    uses: ["level"],
+    code: all((j) => `static double recipeNumber(${j.LevelAccessor} world, String machine, ${j.ItemStack} a, ${j.ItemStack} b, String what) {
+return MachineRecipes.number(level(world), machine, a, b, what);
+}`),
+  },
+  smeltingResult: {
+    uses: ["level", "serverLevel"],
+    code: {
+      "1.16.5": (j) => `static ${j.ItemStack} smeltingResult(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+${j.Level} level = level(world);
+if (level == null || stack.isEmpty()) return ${j.ItemStack}.EMPTY;
+net.minecraft.inventory.IInventory input = new net.minecraft.inventory.Inventory(stack);
+return level.getRecipeManager().getRecipeFor(net.minecraft.item.crafting.IRecipeType.SMELTING, input, level).map(recipe -> recipe.assemble(input)).orElse(${j.ItemStack}.EMPTY);
+}`,
+      "1.21.5": (j) => `static ${j.ItemStack} smeltingResult(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+${j.ServerLevel} level = serverLevel(world);
+if (level == null || stack.isEmpty()) return ${j.ItemStack}.EMPTY;
+net.minecraft.world.item.crafting.SingleRecipeInput input = new net.minecraft.world.item.crafting.SingleRecipeInput(stack);
+return level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.SMELTING, input, level).map(holder -> holder.value().assemble(input, level.registryAccess())).orElse(${j.ItemStack}.EMPTY);
+}`,
+      "26.3": (j) => `static ${j.ItemStack} smeltingResult(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+${j.ServerLevel} level = serverLevel(world);
+if (level == null || stack.isEmpty()) return ${j.ItemStack}.EMPTY;
+net.minecraft.world.item.crafting.SingleRecipeInput input = new net.minecraft.world.item.crafting.SingleRecipeInput(stack);
+return level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.SMELTING, input, level).map(holder -> holder.value().assemble(input)).orElse(${j.ItemStack}.EMPTY);
+}`,
+    },
+  },
+  // Ticks the item burns in a furnace: Forge's table (with other mods' fuels) on 1.16.5, the fuel values of the server on 1.21.5
+  // (NeoForge asks the item, so its fuel event and data maps count), the item's cooking fuel component on 26.3.
+  itemBurnTime: {
+    uses: ["level", "serverLevel"],
+    code: {
+      "1.16.5": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+return stack.isEmpty() ? 0 : Math.max(0, net.minecraftforge.common.ForgeHooks.getBurnTime(stack, net.minecraft.item.crafting.IRecipeType.SMELTING));
+}`,
+      "neoforge-1.21.5": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+${j.ServerLevel} level = serverLevel(world);
+return level == null || stack.isEmpty() ? 0 : Math.max(0, stack.getBurnTime(net.minecraft.world.item.crafting.RecipeType.SMELTING, level.fuelValues()));
+}`,
+      "fabric-1.21.5": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+${j.ServerLevel} level = serverLevel(world);
+return level == null || stack.isEmpty() ? 0 : Math.max(0, level.fuelValues().burnDuration(stack));
+}`,
+      "26.3": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+${j.ServerLevel} level = serverLevel(world);
+if (level == null || stack.isEmpty()) return 0;
+net.minecraft.world.item.component.CookingFuel fuel = stack.get(net.minecraft.core.component.DataComponents.COOKING_FUEL);
+if (fuel == null) return 0;
+net.minecraft.world.level.storage.loot.LootContext context = new net.minecraft.world.level.storage.loot.LootContext.Builder(new net.minecraft.world.level.storage.loot.LootParams.Builder(level).create(net.minecraft.world.level.storage.loot.parameters.LootContextParamSets.EMPTY)).create(java.util.Optional.empty());
+return Math.max(0, fuel.burnTime().get(context, 0));
+}`,
+    },
   },
   entityInTag: {
     uses: ["rl"],
@@ -1017,6 +1087,38 @@ if (entity != null && !entity.level.isClientSide() && !(entity instanceof ${j.Pl
 }`,
       (j) => `static void despawn(${j.Entity} entity) {
 if (entity != null && !entity.level().isClientSide() && !(entity instanceof ${j.Player})) entity.discard();
+}`),
+  },
+  // Q435: the stack of a dropped item (a copy; empty for any other entity).
+  entityItemStack: {
+    code: all((j) => `static ${j.ItemStack} entityItemStack(${j.Entity} entity) {
+return entity instanceof ${j.ItemEntity} ? ((${j.ItemEntity}) entity).getItem().copy() : ${j.ItemStack}.EMPTY;
+}`),
+  },
+  // Q443: writes a stack back onto the same dropped item (what a machine left of it); an empty stack discards the entity. Server only,
+  // any other entity is ignored.
+  entityItemSetStack: {
+    uses: ["despawn"],
+    code: legacyModern(
+      (j) => `static void entityItemSetStack(${j.Entity} entity, ${j.ItemStack} stack) {
+if (!(entity instanceof ${j.ItemEntity}) || entity.level.isClientSide()) return;
+if (stack == null || stack.isEmpty()) despawn(entity);
+else ((${j.ItemEntity}) entity).setItem(stack.copy());
+}`,
+      (j) => `static void entityItemSetStack(${j.Entity} entity, ${j.ItemStack} stack) {
+if (!(entity instanceof ${j.ItemEntity}) || entity.level().isClientSide()) return;
+if (stack == null || stack.isEmpty()) despawn(entity);
+else ((${j.ItemEntity}) entity).setItem(stack.copy());
+}`),
+  },
+  // Q443: the same stack with another count; 0 or less discards the entity.
+  entityItemSetCount: {
+    uses: ["entityItemSetStack"],
+    code: all((j) => `static void entityItemSetCount(${j.Entity} entity, double count) {
+if (!(entity instanceof ${j.ItemEntity})) return;
+${j.ItemStack} stack = ((${j.ItemEntity}) entity).getItem().copy();
+stack.setCount((int) Math.min(Math.max(count, 0), stack.getMaxStackSize()));
+entityItemSetStack(entity, stack);
 }`),
   },
   hurt: {
@@ -1885,6 +1987,27 @@ ${j.BlockPos} pos = pos(x, y, z);
 return world.getBlockState(pos).getDestroySpeed(world, pos);
 }`),
   },
+  // Q439: what a comparator reads from the block (container fill level, stored energy, ...). 26.x asks for a side.
+  analogOutput: {
+    uses: ["level", "pos"],
+    code: legacyModern(
+      (j) => `static double analogOutput(${j.LevelAccessor} world, double x, double y, double z) {
+${j.Level} level = level(world);
+${j.BlockPos} pos = pos(x, y, z);
+return level == null ? 0 : level.getBlockState(pos).getAnalogOutputSignal(level, pos);
+}`,
+      (j) => `static double analogOutput(${j.LevelAccessor} world, double x, double y, double z) {
+${j.Level} level = level(world);
+${j.BlockPos} pos = pos(x, y, z);
+return level == null ? 0 : level.getBlockState(pos).getAnalogOutputSignal(level, pos);
+}`,
+      (j) => `static double analogOutput(${j.LevelAccessor} world, double x, double y, double z) {
+${j.Level} level = level(world);
+${j.BlockPos} pos = pos(x, y, z);
+return level == null ? 0 : level.getBlockState(pos).getAnalogOutputSignal(level, pos, net.minecraft.core.Direction.NORTH);
+}`,
+    ),
+  },
   // ---- client only ----
   clientPlayer: {
     client: true,
@@ -2115,6 +2238,78 @@ if (!(world instanceof ${j.Level})) return;
 ${j.BlockPos} pos = pos(x, y, z);
 ${j.Block}.dropResources(world.getBlockState(pos), (${j.Level}) world, pos);
 world.destroyBlock(pos, false);
+}`),
+  },
+  // Q437: what the block at a position would drop when broken with the tool, as its loot table rolls it now (a list of stacks).
+  blockDrops: {
+    uses: ["pos"],
+    code: all((j) => `static java.util.List<Object> blockDrops(${j.LevelAccessor} world, double x, double y, double z, ${j.ItemStack} tool) {
+java.util.List<Object> drops = new java.util.ArrayList<>();
+if (!(world instanceof ${j.ServerLevel})) return drops;
+${j.BlockPos} pos = pos(x, y, z);
+for (${j.ItemStack} drop : ${j.Block}.getDrops(world.getBlockState(pos), (${j.ServerLevel}) world, pos, world.getBlockEntity(pos), null, tool == null ? ${j.ItemStack}.EMPTY : tool)) if (!drop.isEmpty()) drops.add(drop.copy());
+return drops;
+}`),
+  },
+  // Q437: puts a stack into the inventory of the block at a position through the engine's item capability, as a pipe does: the
+  // face rules of `side` (the face of that block the stack enters through) apply, and any mod's inventory works. Returns what did not fit.
+  blockInsertStack: {
+    uses: ["pos", "level"],
+    code: {
+      "1.16.5": (j) => `static ${j.ItemStack} blockInsertStack(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+${j.ItemStack} rest = stack.copy();
+if (rest.isEmpty() || world.isClientSide()) return rest;
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+if (entity == null) return rest;
+final ${j.ItemStack}[] result = {rest};
+entity.getCapability(net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side).ifPresent(handler -> result[0] = net.minecraftforge.items.ItemHandlerHelper.insertItem(handler, result[0], false));
+return result[0];
+}`,
+      "neoforge-1.21.5": (j) => `static ${j.ItemStack} blockInsertStack(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+${j.Level} level = level(world);
+if (level == null || level.isClientSide() || stack.isEmpty()) return stack.copy();
+var handler = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, pos(x, y, z), side);
+return handler == null ? stack.copy() : net.neoforged.neoforge.items.ItemHandlerHelper.insertItem(handler, stack.copy(), false);
+}`,
+      "neoforge-26.3": (j) => `static ${j.ItemStack} blockInsertStack(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+${j.Level} level = level(world);
+if (level == null || level.isClientSide() || stack.isEmpty()) return stack.copy();
+var handler = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Item.BLOCK, pos(x, y, z), side);
+if (handler == null) return stack.copy();
+try (var transaction = net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+int moved = net.neoforged.neoforge.transfer.ResourceHandlerUtil.insertStacking(handler, net.neoforged.neoforge.transfer.item.ItemResource.of(stack), stack.getCount(), transaction);
+transaction.commit();
+return stack.copyWithCount(stack.getCount() - moved);
+}
+}`,
+      fabric: (j) => `static ${j.ItemStack} blockInsertStack(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+${j.Level} level = level(world);
+if (level == null || level.isClientSide() || stack.isEmpty()) return stack.copy();
+net.fabricmc.fabric.api.transfer.v1.storage.Storage<net.fabricmc.fabric.api.transfer.v1.item.ItemVariant> storage = net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos(x, y, z), side);
+if (storage == null) return stack.copy();
+try (net.fabricmc.fabric.api.transfer.v1.transaction.Transaction transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+long moved = net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil.tryInsertStacking(storage, net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(stack), stack.getCount(), transaction);
+transaction.commit();
+return stack.copyWithCount(stack.getCount() - (int) moved);
+}
+}`,
+    },
+  },
+  // Q437: breaks the block (unbreakable ones and air stay), collects its drops (bare hands) and inserts them into the inventory of
+  // the target block through `side`; what does not fit drops where the block stood.
+  blockBreakToInventory: {
+    uses: ["pos", "blockDrops", "blockInsertStack", "dropItem"],
+    code: all((j) => `static void blockBreakToInventory(${j.LevelAccessor} world, double x, double y, double z, double tx, double ty, double tz, ${j.Direction} side) {
+if (!(world instanceof ${j.ServerLevel})) return;
+${j.BlockPos} pos = pos(x, y, z);
+${j.BlockState} state = world.getBlockState(pos);
+if (state.isAir() || state.getDestroySpeed(world, pos) < 0) return;
+java.util.List<Object> drops = blockDrops(world, x, y, z, ${j.ItemStack}.EMPTY);
+world.destroyBlock(pos, false);
+for (Object drop : drops) {
+${j.ItemStack} rest = blockInsertStack(world, tx, ty, tz, side, (${j.ItemStack}) drop);
+if (!rest.isEmpty()) dropItem(world, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, rest);
+}
 }`),
   },
   // ---- crops in front of an entity (G7) ----
@@ -2385,7 +2580,7 @@ ${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
 return entity == null ? null : entity.getCapability(net.minecraftforge.energy.CapabilityEnergy.ENERGY, null).orElse(null);
 }`,
       fabric: (j) => `static BlockDataHolder energyHandler(${j.LevelAccessor} world, double x, double y, double z) {
-return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? holder : null;
+return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? holder.energyHolder() : null;
 }`,
       "neoforge-1.21.5": (j) => `static net.neoforged.neoforge.energy.IEnergyStorage energyHandler(${j.LevelAccessor} world, double x, double y, double z) {
 ${j.Level} level = level(world);
@@ -2397,6 +2592,25 @@ return level == null ? null : level.getCapability(net.neoforged.neoforge.capabil
 }`,
     },
   },
+  // ---- multiblock structures (Q441): the controller and member block entities answer through StructurePart ----
+  structureFormed: {
+    uses: ["pos"],
+    code: all((j) => `static boolean structureFormed(${j.LevelAccessor} world, double x, double y, double z) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof StructurePart && ((StructurePart) entity).structureController() != null;
+}`),
+  },
+  structureMembers: {
+    uses: ["pos"],
+    code: all((j) => `static double structureMembers(${j.LevelAccessor} world, double x, double y, double z) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof StructurePart ? ((StructurePart) entity).structureMembers() : 0;
+}`),
+  },
+  // Energy of an item stack (Q434): the engine's item energy API, so items of any mod work (see stackEnergy.ts).
+  itemEnergyAmount: { code: stackEnergyDef("amount") },
+  itemEnergyReceive: { code: stackEnergyDef("receive") },
+  itemEnergyExtract: { code: stackEnergyDef("extract") },
   energyStored: {
     uses: ["pos", "energyHandler"],
     code: {
@@ -2415,7 +2629,7 @@ var energy = energyHandler(world, x, y, z);
 return energy == null ? 0 : capacity ? energy.getCapacityAsInt() : energy.getAmountAsInt();
 }`,
       fabric: (j) => `static double energyStored(${j.LevelAccessor} world, double x, double y, double z, boolean capacity) {
-return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? holder.energy(capacity) : 0;
+return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? holder.energyHolder().energy(capacity) : 0;
 }`,
     },
   },
@@ -2439,7 +2653,7 @@ transaction.commit();
 }
 }`,
       fabric: (j) => `static void extractEnergy(${j.LevelAccessor} world, double x, double y, double z, double amount) {
-if (world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder) holder.extractEnergy((int) amount);
+if (world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder) holder.energyHolder().extractEnergy((int) amount);
 }`,
     },
   },
@@ -2486,7 +2700,8 @@ transaction.commit();
 }
 }`,
       fabric: (j) => `static void receiveEnergy(${j.LevelAccessor} world, double x, double y, double z, double amount) {
-if (!(world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder)) return;
+if (!(world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder found)) return;
+BlockDataHolder holder = found.energyHolder();
 if (amount < 0) {
 // Negatif miktar enerjiyi düşürür; çekme sınırı tur başına olduğundan tekrarlanır.
 // A negative amount drains; extract is limited per call, so it repeats.
@@ -2928,6 +3143,157 @@ if (handler instanceof net.minecraftforge.items.IItemHandlerModifiable) ((net.mi
       (j) => `static void setBlockSlotItem(${j.LevelAccessor} world, double x, double y, double z, double slot, ${j.ItemStack} stack) {
 if (world.getBlockEntity(pos(x, y, z)) instanceof net.minecraft.world.Container container && (int) slot >= 0 && (int) slot < container.getContainerSize()) container.setItem((int) slot, stack);
 }`),
+  },
+  // Q436: insert into / extract from a block's inventory as seen from one side (the item capability on Forge and NeoForge,
+  // ItemStorage.SIDED on Fabric), so the side's rules hold and any mod's inventory answers. A null side is the whole inventory.
+  itemHandler: {
+    uses: ["pos", "level"],
+    code: {
+      "1.16.5": (j) => `static net.minecraftforge.items.IItemHandler itemHandler(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity == null ? null : entity.getCapability(net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side).orElse(null);
+}`,
+      "neoforge-1.21.5": (j) => `static net.neoforged.neoforge.items.IItemHandler itemHandler(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side) {
+${j.Level} level = level(world);
+return level == null ? null : level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, pos(x, y, z), side);
+}`,
+      "neoforge-26.3": (j) => `static net.neoforged.neoforge.transfer.ResourceHandler<net.neoforged.neoforge.transfer.item.ItemResource> itemHandler(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side) {
+${j.Level} level = level(world);
+return level == null ? null : level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Item.BLOCK, pos(x, y, z), side);
+}`,
+      fabric: (j) => `static net.fabricmc.fabric.api.transfer.v1.storage.Storage<net.fabricmc.fabric.api.transfer.v1.item.ItemVariant> itemHandler(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side) {
+${j.Level} level = level(world);
+return level == null ? null : net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos(x, y, z), side);
+}`,
+    },
+  },
+  // An extract filter: empty is any item, "#tag" an item tag, else an item id (a bare id is a minecraft one).
+  itemMatchesFilter: {
+    uses: ["itemId", "itemInTag"],
+    code: all((j) => `static boolean itemMatchesFilter(${j.ItemStack} stack, String filter) {
+String wanted = filter == null ? "" : filter.trim();
+if (wanted.isEmpty()) return true;
+if (wanted.startsWith("#")) return itemInTag(stack, wanted.substring(1).contains(":") ? wanted.substring(1) : "minecraft:" + wanted.substring(1));
+return itemId(stack).equals(wanted.contains(":") ? wanted : "minecraft:" + wanted);
+}`),
+  },
+  // Gives back what did not fit (empty when it all did).
+  insertItem: {
+    uses: ["itemHandler"],
+    code: {
+      "1.16.5": (j) => `static ${j.ItemStack} insertItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+net.minecraftforge.items.IItemHandler handler = itemHandler(world, x, y, z, side);
+if (handler == null || stack.isEmpty()) return stack.copy();
+return net.minecraftforge.items.ItemHandlerHelper.insertItemStacked(handler, stack.copy(), false);
+}`,
+      "neoforge-1.21.5": (j) => `static ${j.ItemStack} insertItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+var handler = itemHandler(world, x, y, z, side);
+if (handler == null || stack.isEmpty()) return stack.copy();
+return net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(handler, stack.copy(), false);
+}`,
+      "neoforge-26.3": (j) => `static ${j.ItemStack} insertItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+var handler = itemHandler(world, x, y, z, side);
+if (handler == null || stack.isEmpty()) return stack.copy();
+return net.neoforged.neoforge.transfer.item.ItemUtil.insertItemReturnRemaining(handler, stack, false, null);
+}`,
+      fabric: (j) => `static ${j.ItemStack} insertItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, ${j.ItemStack} stack) {
+var storage = itemHandler(world, x, y, z, side);
+if (storage == null || stack.isEmpty()) return stack.copy();
+try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+long inserted = storage.insert(net.fabricmc.fabric.api.transfer.v1.item.ItemVariant.of(stack), stack.getCount(), transaction);
+transaction.commit();
+return stack.copyWithCount(stack.getCount() - (int) inserted);
+}
+}`,
+    },
+  },
+  // Takes up to count of one item type (at most one stack) from one slot, or from the slots in order when slot is below 0.
+  extractItem: {
+    uses: ["itemHandler", "itemMatchesFilter"],
+    code: {
+      "1.16.5": (j) => `static ${j.ItemStack} extractItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, double slot, String filter, double count) {
+net.minecraftforge.items.IItemHandler handler = itemHandler(world, x, y, z, side);
+${j.ItemStack} result = ${j.ItemStack}.EMPTY;
+int left = (int) count;
+if (handler == null || left <= 0) return result;
+int to = slot >= 0 ? Math.min((int) slot + 1, handler.getSlots()) : handler.getSlots();
+for (int i = slot >= 0 ? (int) slot : 0; i < to && left > 0; i++) {
+${j.ItemStack} inSlot = handler.getStackInSlot(i);
+if (inSlot.isEmpty() || !itemMatchesFilter(inSlot, filter)) continue;
+if (!result.isEmpty() && !net.minecraftforge.items.ItemHandlerHelper.canItemStacksStack(result, inSlot)) continue;
+if (result.isEmpty()) left = Math.min(left, inSlot.getMaxStackSize());
+${j.ItemStack} taken = handler.extractItem(i, left, false);
+if (taken.isEmpty()) continue;
+if (result.isEmpty()) result = taken; else result.grow(taken.getCount());
+left -= taken.getCount();
+}
+return result;
+}`,
+      "neoforge-1.21.5": (j) => `static ${j.ItemStack} extractItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, double slot, String filter, double count) {
+var handler = itemHandler(world, x, y, z, side);
+${j.ItemStack} result = ${j.ItemStack}.EMPTY;
+int left = (int) count;
+if (handler == null || left <= 0) return result;
+int to = slot >= 0 ? Math.min((int) slot + 1, handler.getSlots()) : handler.getSlots();
+for (int i = slot >= 0 ? (int) slot : 0; i < to && left > 0; i++) {
+${j.ItemStack} inSlot = handler.getStackInSlot(i);
+if (inSlot.isEmpty() || !itemMatchesFilter(inSlot, filter)) continue;
+if (!result.isEmpty() && !${j.ItemStack}.isSameItemSameComponents(result, inSlot)) continue;
+if (result.isEmpty()) left = Math.min(left, inSlot.getMaxStackSize());
+${j.ItemStack} taken = handler.extractItem(i, left, false);
+if (taken.isEmpty()) continue;
+if (result.isEmpty()) result = taken; else result.grow(taken.getCount());
+left -= taken.getCount();
+}
+return result;
+}`,
+      "neoforge-26.3": (j) => `static ${j.ItemStack} extractItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, double slot, String filter, double count) {
+var handler = itemHandler(world, x, y, z, side);
+${j.ItemStack} result = ${j.ItemStack}.EMPTY;
+int left = (int) count;
+if (handler == null || left <= 0) return result;
+int to = slot >= 0 ? Math.min((int) slot + 1, handler.size()) : handler.size();
+try (var transaction = net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
+for (int i = slot >= 0 ? (int) slot : 0; i < to && left > 0; i++) {
+var resource = handler.getResource(i);
+if (resource.isEmpty() || handler.getAmountAsInt(i) <= 0 || !itemMatchesFilter(resource.toStack(1), filter)) continue;
+if (!result.isEmpty() && !resource.matches(result)) continue;
+if (result.isEmpty()) left = Math.min(left, resource.getMaxStackSize());
+int taken = handler.extract(i, resource, left, transaction);
+if (taken <= 0) continue;
+result = result.isEmpty() ? resource.toStack(taken) : result.copyWithCount(result.getCount() + taken);
+left -= taken;
+}
+transaction.commit();
+}
+return result;
+}`,
+      fabric: (j) => `static ${j.ItemStack} extractItem(${j.LevelAccessor} world, double x, double y, double z, ${j.Direction} side, double slot, String filter, double count) {
+var storage = itemHandler(world, x, y, z, side);
+${j.ItemStack} result = ${j.ItemStack}.EMPTY;
+int left = (int) count;
+if (storage == null || left <= 0) return result;
+try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+int index = 0;
+for (var view : storage) {
+int at = index++;
+if (slot >= 0 && at != (int) slot) continue;
+if (left <= 0) break;
+if (view.isResourceBlank() || view.getAmount() <= 0) continue;
+var variant = view.getResource();
+if (!itemMatchesFilter(variant.toStack(), filter)) continue;
+if (!result.isEmpty() && !variant.matches(result)) continue;
+if (result.isEmpty()) left = Math.min(left, variant.toStack(1).getMaxStackSize());
+int taken = (int) view.extract(variant, left, transaction);
+if (taken <= 0) continue;
+result = result.isEmpty() ? variant.toStack(taken) : result.copyWithCount(result.getCount() + taken);
+left -= taken;
+}
+transaction.commit();
+}
+return result;
+}`,
+    },
   },
 };
 

@@ -41,6 +41,7 @@ const widget = z.object({
   id: z.number().int().min(0).optional().describe("slot index"), output: z.boolean().optional(), limit: z.string().optional().describe("slot: only this item"),
   allowed: z.array(z.object({ item: z.string().min(1).describe("item id, or #tag for an item tag (#forge:battery is #c:battery on 1.21+)") }).strict()).optional().describe("slot (Q257): place filter: items and #tags the slot accepts (with limit, any of them matches; none: anything). It combines with locked/lockCondition (a locked slot takes nothing; an unlocked one only what matches) and shift click only moves a stack into a slot that accepts it"),
   locked: z.boolean().optional().describe("slot: no placing or taking"), lockCondition: z.string().optional().describe("slot: logic procedure, locked while it is true"),
+  filterCondition: z.string().optional().describe("slot (Q447): logic procedure with itemstack, world, x, y, z (dependencies); the slot accepts an item only while it returns true (e.g. item_burn_time > 0 for a fuel slot, recipe_find for an input slot). Players and, in a block's GUI, hoppers and pipes; together with limit/allowed an item must pass both. Not asked on the client"),
   keepOnClose: z.boolean().optional().describe("slot: an unbound GUI does not give this item back when it closes (display slots)"),
   layer: z.string().optional().describe("editor layer name (see layers); none or unknown means the first layer"),
   editLocked: z.boolean().optional().describe("editor only: the canvas selects but does not move or resize this widget"),
@@ -95,7 +96,7 @@ export function guiProblems(root: string, type: "gui" | "overlay", widgets: Widg
     });
     if (w.kind === "toggle_button" && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
     for (const key of ["hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"] as const) if (w[key] && !existsSync(join(root, w[key]))) problems.push(`${i}: ${key} "${w[key]}" not in the project`);
-    for (const key of ["procedure", "textProcedure", "condition", "lockCondition", "stateProcedure"] as const) if (w[key] && !procedures.has(w[key])) problems.push(`${i}: no procedure "${w[key]}"`);
+    for (const key of ["procedure", "textProcedure", "condition", "lockCondition", "filterCondition", "stateProcedure"] as const) if (w[key] && !procedures.has(w[key])) problems.push(`${i}: no procedure "${w[key]}"`);
     if (w.allowed && w.kind !== "slot") problems.push(`${i}: allowed is for slot only`);
     (w.allowed ?? []).forEach((r, k) => { if (!/^#?[a-z0-9_.-]+(:[a-z0-9_./-]+)?$/.test(r.item)) problems.push(`${i}: allowed ${k}: "${r.item}" is not an item id or #tag`); });
     if (w.kind === "slot") {

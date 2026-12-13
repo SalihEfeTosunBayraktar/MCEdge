@@ -282,7 +282,7 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       { block: "entity_plant_seeds", fields: { from: "rider", item: "" }, inputs: { entity: dep, forward: -2, width: 3, depth: 1 } },
       { block: "entity_plant_seeds", fields: { from: "inventory", item: "minecraft:wheat_seeds" }, inputs: { entity: dep, forward: -2, width: 3, depth: 1 } },
     ] }] } },
-    seat_probe: { title: "Seat probe", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+    seat_switch: { title: "Seat switch", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
       { block: "run_on_server", inputs: { do: ["1.16.5", "1.21.5", "26.3"].map((gen) => ({ block: "java_code", fields: { code: 'System.out.println("seat " + entity);', deps: "entity", imports: "", gen, loader: "any" } })) } },
     ] }] } },
@@ -862,6 +862,10 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     energy_puller: { texture: "textures/ruby_block.png", name: "Energy Puller", hasEnergyStorage: true, energyCapacity: 100000, energyInitial: 0, energyMaxReceive: 1000, energyMaxExtract: 0, energyTransfer: "pull", energyTransferRate: 50, energyTransferSides: ["west"] },
     ruby_safe: { texture: "textures/ruby_block.png", name: "Ruby Safe", hasInventory: true, guiBoundTo: "ruby_gui", openGUIOnRightClick: true, inventoryDropWhenDestroyed: false, inventoryComparatorPower: false, onRightClicked: "entity_log" },
   },
+  // Q451: a machine recipe for the rv_press machine (item and tag inputs, a chance output, energy).
+  machine_recipe: {
+    press_ruby: { machine: "rv_press", inputs: [{ item: "ruby", count: 1 }, { item: "#minecraft:logs", count: 2 }], outputs: [{ item: "gem_a", count: 1, chance: 100 }, { item: "minecraft:stick", count: 2, chance: 50 }], time: 80, usesEnergy: true, energy: 600 },
+  },
   game_rule: { snake_probe_rule: { displayName: "Snake probe rule", description: "KUYRUK 46 R1: a name that is not camelCase", category: "PLAYER", type: "Number", defaultValueNumber: 7, ruleName: "snake_probe_rule" }, probe_rule: { displayName: "Probe rule", description: "KUYRUK 37", category: "PLAYER", type: "Number", defaultValueNumber: 5 } },
   command: {
     // Runtime check of KUYRUK #37 on every engine (commands-rules-*.txt, expected lines in tools/codegen-test/rules-check.sh).
@@ -1183,7 +1187,7 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
   },
   function: { ruby_reward: { name: "ruby_reward", namespace: "mod", code: "say Ruby reward\nxp add @s 1 points" } },
   key_binding: { ruby_key: { triggerKey: "G", keyBindingName: "Ruby action", keyBindingCategoryKey: "gameplay", onKeyPressed: "entity_log", onKeyReleased: "entity_log" },
-    seat_key: { triggerKey: "H", keyBindingName: "Seat probe", keyBindingCategoryKey: "gameplay", onKeyPressed: "seat_probe" } },
+    seat_key: { triggerKey: "H", keyBindingName: "Seat probe", keyBindingCategoryKey: "gameplay", onKeyPressed: "seat_switch" } },
   loot_table: {
     ruby_loot: { name: "ruby_loot", namespace: "mod", type: "Chest", pools: [
       { minrolls: 1, maxrolls: 3, hasbonusrolls: true, minbonusrolls: 0, maxbonusrolls: 1, entries: [{ item: "ruby", weight: 5, minCount: 1, maxCount: 3 }, { item: "minecraft:diamond_sword", weight: 1, minEnchantmentLevel: 5, maxEnchantmentLevel: 20 }] },

@@ -111,11 +111,26 @@ const blockBlocks: BlockDef[] = [
   stmt("block_set_slot_item", "blocks", "both", {
     deps: W, inputs: [...xyz(), num("slot", 0), stack()], code: (c) => `${h(c, "setBlockSlotItem")}(${world(c)}, ${at(c)}, ${c.i.slot}, ${c.i.itemstack});`,
   }),
+  // Q436: through the engine's item capability / storage, so the face's rules hold and other mods' inventories work.
+  value("block_insert_item", "blocks", "server", "itemstack", {
+    deps: W, inputs: [...xyz(), { ...dir("side"), shadowBlock: "direction" }, stack()],
+    code: (c) => `${h(c, "insertItem")}(${world(c)}, ${at(c)}, ${c.i.side}, ${c.i.itemstack})`,
+  }),
+  value("block_extract_item", "blocks", "server", "itemstack", {
+    deps: W, inputs: [...xyz(), { ...dir("side"), shadowBlock: "direction" }, num("slot", -1), txt("filter", ""), num("count", 1)],
+    code: (c) => `${h(c, "extractItem")}(${world(c)}, ${at(c)}, ${c.i.side}, ${c.i.slot}, ${c.i.filter}, ${c.i.count})`,
+  }),
   stmt("block_place", "blocks", "server", {
     deps: W, fields: [idField("block", "block", "minecraft:stone")], inputs: xyz(),
     code: (c) => `${world(c)}.setBlock(${pos(c)}, ${h(c, "blockState")}(${qid(c, "block")}), 3);`,
   }),
   stmt("block_break_dropping", "blocks", "server", { deps: W, inputs: xyz(), code: (c) => `${h(c, "breakDropping")}(${world(c)}, ${at(c)});` }),
+  // Q437: what a block would drop (a list of item stacks), and breaking it into the inventory of another block.
+  value("block_drops", "blocks", "server", "list", { deps: W, inputs: [...xyz(), stack("tool")], code: (c) => `${h(c, "blockDrops")}(${world(c)}, ${at(c)}, ${c.i.tool})` }),
+  stmt("block_break_to_inventory", "blocks", "server", {
+    deps: W, inputs: [...xyz(), num("tx", 0), num("ty", 0), num("tz", 0), dir("side")],
+    code: (c) => `${h(c, "blockBreakToInventory")}(${world(c)}, ${at(c)}, ${c.i.tx}, ${c.i.ty}, ${c.i.tz}, ${c.i.side});`,
+  }),
   stmt("block_set_property", "blocks", "server", { deps: W, fields: [textField("property", "power")], inputs: [...xyz(), num("value", 15)], code: (c) => `${h(c, "setBlockProperty")}(${world(c)}, ${at(c)}, ${c.s(String(c.f.property))}, ${c.i.value});` }),
   stmt("block_set_property_logic", "blocks", "server", { deps: W, fields: [textField("property", "powered")], inputs: [...xyz(), logic("value", true)], code: (c) => `${h(c, "setBlockPropertyLogic")}(${world(c)}, ${at(c)}, ${c.s(String(c.f.property))}, ${c.i.value});` }),
   stmt("block_place_keeping", "blocks", "server", {
@@ -133,6 +148,12 @@ const blockBlocks: BlockDef[] = [
   value("block_is_air", "blocks", "both", "logic", { deps: W, inputs: xyz(), code: (c) => `${world(c)}.isEmptyBlock(${pos(c)})` }),
   value("block_is_fluid", "blocks", "both", "logic", { deps: W, inputs: xyz(), code: (c) => `!${world(c)}.getFluidState(${pos(c)}).isEmpty()` }),
   value("block_hardness", "blocks", "both", "number", { deps: W, inputs: xyz(), code: (c) => `${h(c, "hardness")}(${world(c)}, ${at(c)})` }),
+  // Q439: the signal a comparator would read from the block (0-15).
+  value("block_analog_output", "blocks", "server", "number", { deps: W, inputs: xyz(), code: (c) => `${h(c, "analogOutput")}(${world(c)}, ${at(c)})` }),
+  // Q441: whether the block is part of a formed multiblock structure (its controller or a member), and how many blocks
+  // besides the controller the structure has (0 when not formed).
+  value("structure_formed", "blocks", "server", "logic", { deps: W, inputs: xyz(), code: (c) => `${h(c, "structureFormed")}(${world(c)}, ${at(c)})` }),
+  value("structure_members", "blocks", "server", "number", { deps: W, inputs: xyz(), code: (c) => `${h(c, "structureMembers")}(${world(c)}, ${at(c)})` }),
   value("block_in_tag", "blocks", "both", "logic", { inputs: [state()], fields: [idField("tag", "tag", "minecraft:logs")], code: (c) => `${h(c, "blockInTag")}(${c.i.blockstate}, ${qtag(c, "tag")})` }),
   value("block_state_of", "blocks", "both", "blockstate", { fields: [idField("block", "block", "minecraft:stone")], code: (c) => `${h(c, "blockState")}(${qid(c, "block")})` }),
   // Q265: read a structure template (.nbt) block by block. A structure without a namespace is this mod's (project structures/<name>.nbt).
@@ -215,6 +236,9 @@ const entityBlocks: BlockDef[] = [
   value("entity_is_animal", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)} instanceof ${c.j.Animal}` }),
   value("entity_is_monster", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)} instanceof ${c.j.Monster}` }),
   value("entity_is_living", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)} instanceof ${c.j.LivingEntity}` }),
+  // Q435: dropped items, for conveyors, vacuums and collectors.
+  value("entity_is_item", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)} instanceof ${c.j.ItemEntity}` }),
+  value("entity_item_stack", "entity", "both", "itemstack", { inputs: [ent()], code: (c) => `${h(c, "entityItemStack")}(${E(c)})` }),
   value("entity_is_baby", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${h(c, "isBaby")}(${E(c)})` }),
   value("entity_is_tamed", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${h(c, "isTamed")}(${E(c)})` }),
   stmt("entity_tame", "entity", "server", { inputs: [ent(), ent("owner")], code: (c) => `${h(c, "tame")}(${E(c)}, ${c.i.owner});` }),
@@ -232,6 +256,10 @@ const entityBlocks: BlockDef[] = [
   stmt("entity_extinguish", "entity", "server", { inputs: [ent()], code: (c) => `${E(c)}.clearFire();` }),
   stmt("entity_kill", "entity", "server", { inputs: [ent()], code: (c) => `${h(c, "kill")}(${E(c)});` }),
   stmt("entity_despawn", "entity", "server", { inputs: [ent()], code: (c) => `${h(c, "despawn")}(${E(c)});` }),
+  stmt("entity_discard", "entity", "server", { inputs: [ent()], code: (c) => `${h(c, "despawn")}(${E(c)});` }),
+  // Q443: write what a machine left of a dropped item back onto the same entity (count 0 or an empty stack discards it).
+  stmt("entity_item_set_stack", "entity", "server", { inputs: [ent(), stack()], code: (c) => `${h(c, "entityItemSetStack")}(${E(c)}, ${c.i.itemstack});` }),
+  stmt("entity_item_set_count", "entity", "server", { inputs: [ent(), num("count", 1)], code: (c) => `${h(c, "entityItemSetCount")}(${E(c)}, ${c.i.count});` }),
   stmt("entity_teleport", "entity", "server", { inputs: [ent(), ...xyz()], code: (c) => `${h(c, "teleport")}(${E(c)}, ${at(c)});` }),
   stmt("entity_set_no_gravity", "entity", "server", { inputs: [ent(), logic("value", true)], code: (c) => `${E(c)}.setNoGravity(${c.i.value});` }),
   stmt("entity_set_invisible", "entity", "server", { inputs: [ent(), logic("value", true)], code: (c) => `${E(c)}.setInvisible(${c.i.value});` }),
@@ -424,6 +452,10 @@ const itemBlocks: BlockDef[] = [
   }),
   stmt("item_cooldown", "items", "server", { inputs: [ent(), stack(), num("ticks", 20)], code: (c) => `${h(c, "cooldown")}(${E(c)}, ${S(c)}, ${c.i.ticks});` }),
   value("item_on_cooldown", "items", "both", "logic", { inputs: [ent(), stack()], code: (c) => `${h(c, "onCooldown")}(${E(c)}, ${S(c)})` }),
+  // Q434: the energy an item holds, through the engine's item energy API (items of any mod); receive and extract give what moved.
+  value("item_energy", "items", "both", "number", { inputs: [stack()], fields: [dropdown("what", ["stored", "capacity"])], code: (c) => `${h(c, "itemEnergyAmount")}(${S(c)}, ${c.f.what === "capacity"})` }),
+  value("item_energy_receive", "items", "both", "number", { inputs: [stack(), num("amount", 100)], code: (c) => `${h(c, "itemEnergyReceive")}(${S(c)}, (int) ${c.i.amount})` }),
+  value("item_energy_extract", "items", "both", "number", { inputs: [stack(), num("amount", 100)], code: (c) => `${h(c, "itemEnergyExtract")}(${S(c)}, (int) ${c.i.amount})` }),
   value("item_data_number", "items", "both", "number", { inputs: [stack()], fields: [textField("key", "charge")], code: (c) => `${h(c, "stackDataNumber")}(${S(c)}, ${c.s(String(c.f.key))})` }),
   value("item_data_text", "items", "both", "text", { inputs: [stack()], fields: [textField("key", "owner")], code: (c) => `${h(c, "stackDataText")}(${S(c)}, ${c.s(String(c.f.key))})` }),
   value("item_data_logic", "items", "both", "logic", { inputs: [stack()], fields: [textField("key", "active")], code: (c) => `${h(c, "stackDataLogic")}(${S(c)}, ${c.s(String(c.f.key))})` }),
@@ -693,8 +725,28 @@ const directionBlocks: BlockDef[] = [
   value("direction_name", "directions", "both", "text", { inputs: [dir()], code: (c) => `${D(c)}.getName()` }),
 ];
 
+// Q438: machine recipes (the machine_recipe element type, found through the recipe manager so datapacks extend them) and
+// the vanilla smelting recipe and fuel tables. Server side: recipes are not sent to clients.
+const recipeBlocks: BlockDef[] = [
+  value("recipe_find", "items", "server", "itemstack", {
+    deps: W, inputs: [txt("machine", "grinder"), stack(), stack("itemstack2")],
+    code: (c) => `${h(c, "recipeOutput")}(${world(c)}, ${c.i.machine}, ${c.i.itemstack}, ${c.i.itemstack2}, 0, false)`,
+  }),
+  value("recipe_find_output", "items", "server", "itemstack", {
+    deps: W, inputs: [txt("machine", "grinder"), stack(), stack("itemstack2"), num("index", 1)],
+    code: (c) => `${h(c, "recipeOutput")}(${world(c)}, ${c.i.machine}, ${c.i.itemstack}, ${c.i.itemstack2}, ${c.i.index}, true)`,
+  }),
+  value("recipe_find_number", "items", "server", "number", {
+    deps: W, inputs: [txt("machine", "grinder"), stack(), stack("itemstack2")], fields: [dropdown("what", ["recipe_time", "recipe_energy", "recipe_outputs", "recipe_uses_first", "recipe_uses_second"])],
+    code: (c) => `${h(c, "recipeNumber")}(${world(c)}, ${c.i.machine}, ${c.i.itemstack}, ${c.i.itemstack2}, ${c.s(String(c.f.what).replace(/^recipe_/, ""))})`,
+  }),
+  value("smelting_result", "items", "server", "itemstack", { deps: W, inputs: [stack()], code: (c) => `${h(c, "smeltingResult")}(${world(c)}, ${S(c)})` }),
+  value("item_burn_time", "items", "server", "number", { deps: W, inputs: [stack()], code: (c) => `${h(c, "itemBurnTime")}(${world(c)}, ${S(c)})` }),
+];
+
 export const MINECRAFT_BLOCKS: BlockDef[] = [
   ...worldBlocks, ...blockBlocks, ...entityBlocks, ...playerBlocks, ...bubbleBlocks, ...hologramBlocks, ...toastBlocks, ...radialBlocks, ...itemBlocks, ...effectBlocks, ...damageBlocks,
   ...energyBlocks, ...projectileBlocks, ...particleBlocks, ...soundBlocks, ...commandBlocks, ...advancementBlocks, ...scoreBlocks,
   ...guiBlocks, ...directionBlocks,
+  ...recipeBlocks,
 ];

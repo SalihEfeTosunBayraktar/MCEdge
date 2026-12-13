@@ -7,6 +7,7 @@ import { procedureBuild, procedureCall, procedureCallById } from "./procedures.t
 import { modClassName } from "./registries.ts";
 import { openGuiCall } from "./types/gui.ts";
 import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
+import { controllerMembers, legacyStructureForward, memberMembers, memberStorageInit, structurePartSource, structureSaving, structuresSource, type StructureRole } from "./structures.ts";
 
 /**
  * Block inventories: a block with `hasInventory` gets a block entity (<Block>BlockEntity) that is a sided container
@@ -49,7 +50,7 @@ export function blockInventory(env: GenEnv, block: Element): BlockInventory | un
   const S = legacy ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
   const P = legacy ? "net.minecraft.util.math.BlockPos" : "net.minecraft.core.BlockPos";
   const L = legacy ? "net.minecraft.world.World" : "net.minecraft.world.level.Level";
-  const comparator = hasItems(block) && block.inventoryComparatorPower === true;
+  const comparator = (hasItems(block) && block.inventoryComparatorPower === true) || energyComparator(block);
   if (legacy) {
     members.push(`
     @Override
@@ -67,6 +68,8 @@ export function blockInventory(env: GenEnv, block: Element): BlockInventory | un
         if (state.getBlock() != newState.getBlock()) {
 ${hasItems(block) && block.inventoryDropWhenDestroyed === true ? `            net.minecraft.tileentity.TileEntity blockEntity = world.getBlockEntity(pos);
             if (blockEntity instanceof net.minecraft.inventory.IInventory) net.minecraft.inventory.InventoryHelper.dropContents(world, pos, (net.minecraft.inventory.IInventory) blockEntity);
+` : ""}${roleOf(block) === "controller" ? `            net.minecraft.tileentity.TileEntity controller = world.getBlockEntity(pos);
+            if (controller instanceof ${be}) ((${be}) controller).structureRemoved();
 ` : ""}            world.updateNeighbourForOutputSignal(pos, this);
         }
         super.onRemove(state, world, pos, newState, moving);
@@ -91,14 +94,16 @@ ${hasItems(block) && block.inventoryDropWhenDestroyed === true ? `            ne
   // A block listening to vibrations ticks its vibration system on the server (Q395); one moving energy to and from
   // its neighbours (Q401) ticks that transfer. 1.16.5 block entities tick themselves (ITickableTileEntity).
   const vibrates = !legacy && block.sensitiveToVibration === true;
-  if (vibrates || (!legacy && transfersEnergy(block))) {
+  // A structure controller (Q441) checks its structure from its tick.
+  const controls = roleOf(block) === "controller";
+  if (vibrates || (!legacy && (ticksEnergy(block) || controls))) {
     const BE = "net.minecraft.world.level.block.entity";
     members.push(`
     @Override
     public <T extends ${BE}.BlockEntity> ${BE}.BlockEntityTicker<T> getTicker(${L} world, ${S} state, ${BE}.BlockEntityType<T> type) {
         if (world.isClientSide()) return null;
         return (level, pos, blockState, blockEntity) -> {
-${vibrates ? `            if (blockEntity instanceof ${VIBRATION} system) ${VIBRATION}.Ticker.tick(level, system.getVibrationData(), system.getVibrationUser());\n` : ""}${transfersEnergy(block) ? `            if (blockEntity instanceof ${be} machine) machine.transferEnergy();\n` : ""}        };
+${vibrates ? `            if (blockEntity instanceof ${VIBRATION} system) ${VIBRATION}.Ticker.tick(level, system.getVibrationData(), system.getVibrationUser());\n` : ""}${transfersEnergy(block) ? `            if (blockEntity instanceof ${be} machine) machine.transferEnergy();\n` : ""}${chargesItem(block) ? `            if (blockEntity instanceof ${be} machine) machine.chargeItem();\n` : ""}${controls ? `            if (blockEntity instanceof ${be} machine) machine.structureTick();\n` : ""}        };
     }
 `);
   }
@@ -112,7 +117,10 @@ ${vibrates ? `            if (blockEntity instanceof ${VIBRATION} system) ${VIBR
 
     @Override
     ${legacy ? "public" : "protected"} int getAnalogOutputSignal(${S} state, ${L} world, ${P} pos${env.mc === "26.3" ? ", net.minecraft.core.Direction direction" : ""}) {
-        return ${menu}.getRedstoneSignalFromBlockEntity(world.getBlockEntity(pos));
+        ${energyComparator(block)
+          ? `${legacy ? "net.minecraft.tileentity.TileEntity" : "net.minecraft.world.level.block.entity.BlockEntity"} blockEntity = world.getBlockEntity(pos);
+        return blockEntity instanceof ${be} ? ((${be}) blockEntity).energyComparatorSignal() : 0;`
+          : `return ${menu}.getRedstoneSignalFromBlockEntity(world.getBlockEntity(pos));`}
     }
 `);
   }
@@ -156,6 +164,13 @@ const FLUID_CAP = "net.minecraftforge.fluids.capability.CapabilityFluidHandler.F
 const DROPLETS_PER_MB = 81;
 
 const hasEnergy = (block: ElementContext) => block.hasEnergyStorage === true;
+/** The block's part in a multiblock structure (Q441), set by the block generator. */
+const roleOf = (block: Record<string, unknown>) => (str(block.structureRole) || undefined) as StructureRole | undefined;
+/**
+ * Comparators read the stored energy (Q439): 0 when empty, 15 when full, in between like vanilla's container signal
+ * (1 + floor(fill * 14)). It wins over the item fill level (`inventoryComparatorPower`) of a block that has both.
+ */
+export const energyComparator = (block: Record<string, unknown>) => block.hasInventory === true && block.hasEnergyStorage === true && block.energyComparatorPower === true;
 const hasTank = (block: ElementContext) => block.isFluidTank === true;
 
 /** Directions in the order of the energyTransferSides options (Direction constant names). */
@@ -169,12 +184,24 @@ export const transfersEnergy = (block: ElementContext) =>
   hasEnergy(block) && ["push", "pull", "both"].includes(energyMode(block)) && Number(block.energyTransferRate) > 0 && transferSides(block).length > 0;
 
 /**
+ * True when the block charges the item in one of its inventory slots from its own energy each tick (Q434, a charging
+ * station): through the item's energy API like a push to a neighbour, so it honours the block's max output.
+ */
+export const chargesItem = (block: ElementContext) => hasEnergy(block) && hasItems(block) && Number(block.energyChargeSlot) >= 0 && Number(block.energyChargeRate) > 0;
+/** True when the block entity has an energy tick (transfer with neighbours and/or charging an item). */
+export const ticksEnergy = (block: ElementContext) => transfersEnergy(block) || chargesItem(block);
+
+/**
  * Energy transfer with the neighbours (Q401): each server tick, through each chosen side, the block pushes up to the
  * rate into the neighbour's energy storage and/or pulls up to the rate out of it, within both storages' input and output
  * limits, through the engine's energy API (Forge/NeoForge capability, Team Reborn Energy on Fabric), so other mods'
- * blocks take part. Between two blocks of this mod that transfer (EnergyNode) energy only flows from the fuller one (by
- * fill ratio) to the emptier one, so cables do not hand energy back and forth or back into a generator. In "both" mode
- * a neighbour of another mod is pulled from only when nothing could be pushed into it.
+ * blocks take part. Between two blocks of this mod that transfer (EnergyNode), roles decide (Q450): nothing is pushed into
+ * a block that only pushes (a generator) and nothing is pulled from one that only pulls, so energy never flows back into
+ * a source. Two "both" blocks (a cable and a battery set to both) are relays: energy moves from the fuller one (by fill
+ * ratio) to the emptier one, and only as much as makes the ratios equal, so a small cable next to a big battery does not
+ * overshoot and hand everything back. A pusher or a puller ignores the ratio: a nearly empty generator still fills a
+ * cable and the battery behind it. In "both" mode a neighbour of another mod is pulled from only when nothing could be
+ * pushed into it.
  */
 function energyTransferMembers(env: GenEnv, block: ElementContext): string {
   const legacy = env.mc === "1.16.5";
@@ -186,9 +213,82 @@ function energyTransferMembers(env: GenEnv, block: ElementContext): string {
   const rate = Math.max(0, Math.floor(Number(block.energyTransferRate)));
   const BEc = legacy ? "net.minecraft.tileentity.TileEntity" : "net.minecraft.world.level.block.entity.BlockEntity";
   const other = `${BEc} other = this.level.getBlockEntity(this.worldPosition.relative(side));`;
+  const { Storage, target, fill, stored, capacity, move } = energyApi(env);
+  const self = "this.energyStorage";
+  const nodeOf = legacy ? `other instanceof ${node} ? (${node}) other : null` : `other instanceof ${node} n ? n : null`;
+  const steps = [
+    push ? `${pull ? "int pushed = 0;\n            " : ""}if (node == null || node.energyTakes()) {
+                int limit = relay ? balance(energyStored(), energyCapacity(), node.energyStored(), node.energyCapacity(), ${rate}) : ${rate};
+                if (limit > 0) ${pull ? "pushed = " : ""}moveEnergy(${self}, target, limit);
+            }` : "",
+    pull ? `if (${push ? "pushed == 0 && " : ""}(node == null || node.energyGives())) {
+                int limit = relay ? balance(node.energyStored(), node.energyCapacity(), energyStored(), energyCapacity(), ${rate}) : ${rate};
+                if (limit > 0) moveEnergy(target, ${self}, limit);
+            }` : "",
+  ].filter(Boolean).map((s) => `            ${s}`).join("\n");
+  return `
+    /** Sides this block moves energy through (Q401). */
+    private static final ${Dir}[] ENERGY_SIDES = {${transferSides(block).map((s) => `${Dir}.${s.toUpperCase()}`).join(", ")}};
+
+    @Override
+    public double energyFill() {
+        return ${fill};
+    }
+
+    @Override
+    public double energyStored() {
+        return ${stored};
+    }
+
+    @Override
+    public double energyCapacity() {
+        return ${capacity};
+    }
+
+    @Override
+    public boolean energyGives() {
+        return ${push};
+    }
+
+    @Override
+    public boolean energyTakes() {
+        return ${pull};
+    }
+
+    /** Runs each server tick: ${[push && "pushes energy into", pull && "pulls energy out of"].filter(Boolean).join(" and ")} the neighbours on ENERGY_SIDES, up to ${rate} per side. */
+    public void transferEnergy() {
+        if (this.level == null || this.level.isClientSide${legacy ? "" : "()"}) return;
+        for (${Dir} side : ENERGY_SIDES) {
+            ${other}
+            ${Storage} target = ${target};
+            if (target == null) continue;
+            ${node} node = ${nodeOf};
+            // Two blocks that give and take (relays) go by fill ratio; any other neighbour of this mod by its role.
+            boolean relay = ${push && pull} && node != null && node.energyGives() && node.energyTakes();
+${steps}
+        }
+    }
+
+    /** How much moves from one relay to the other so that both end at the same fill ratio, at most max. */
+    private static int balance(double fromStored, double fromCapacity, double toStored, double toCapacity, int max) {
+        if (fromCapacity <= 0 || toCapacity <= 0) return 0;
+        return (int) Math.min(max, Math.floor((fromStored * toCapacity - toStored * fromCapacity) / (fromCapacity + toCapacity)));
+    }
+
+    private static int moveEnergy(${Storage} from, ${Storage} to, int max) {
+        ${move}
+    }
+`;
+}
+
+/** The energy API of the engine as Java text: the storage type, how a neighbour's storage is found (`other` and `side` in scope), the fill ratio of this block's own storage and the body of moveEnergy(from, to, max). */
+function energyApi(env: GenEnv): { Storage: string; target: string; fill: string; stored: string; capacity: string; move: string } {
+  const legacy = env.mc === "1.16.5";
   let Storage: string;
   let target: string;
   let fill: string;
+  let stored = "this.energyStorage.getEnergyStored()";
+  let capacity = "this.energyStorage.getMaxEnergyStored()";
   let move: string;
   const forgeMove = `int amount = to.receiveEnergy(from.extractEnergy(max, true), true);
         return amount > 0 ? to.receiveEnergy(from.extractEnergy(amount, false), false) : 0;`;
@@ -201,12 +301,16 @@ function energyTransferMembers(env: GenEnv, block: ElementContext): string {
   } else if (env.loader === "fabric") {
     Storage = "team.reborn.energy.api.EnergyStorage";
     target = `${Storage}.SIDED.find(this.level, this.worldPosition.relative(side), side.getOpposite())`;
+    stored = "this.energyStorage.getAmount()";
+    capacity = "this.energyStorage.getCapacity()";
     fill = "this.energyStorage.getCapacity() <= 0 ? 1 : (double) this.energyStorage.getAmount() / this.energyStorage.getCapacity()";
     move = "return (int) team.reborn.energy.api.EnergyStorageUtil.move(from, to, max, null);";
   } else if (env.mc === "26.3") {
     Storage = "net.neoforged.neoforge.transfer.energy.EnergyHandler";
     const T = "net.neoforged.neoforge.transfer.transaction.Transaction";
     target = `this.level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Energy.BLOCK, this.worldPosition.relative(side), side.getOpposite())`;
+    stored = "this.energyStorage.getAmountAsInt()";
+    capacity = "this.energyStorage.getCapacityAsInt()";
     fill = "this.energyStorage.getCapacityAsInt() <= 0 ? 1 : (double) this.energyStorage.getAmountAsInt() / this.energyStorage.getCapacityAsInt()";
     // A first transaction finds what both sides allow and is rolled back; the second moves exactly that.
     move = `int amount;
@@ -227,39 +331,43 @@ function energyTransferMembers(env: GenEnv, block: ElementContext): string {
     fill = forgeFill;
     move = forgeMove;
   }
-  const self = "this.energyStorage";
-  const nodeFill = legacy ? `other instanceof ${node} ? ((${node}) other).energyFill() : -1` : `other instanceof ${node} node ? node.energyFill() : -1`;
-  const steps = [
-    push && pull ? `int pushed = fill < 0 || fill < own ? moveEnergy(${self}, target, ${rate}) : 0;` : "",
-    push && !pull ? `if (fill < 0 || fill < own) moveEnergy(${self}, target, ${rate});` : "",
-    pull ? (push ? `if (pushed == 0 && (fill < 0 || fill > own)) moveEnergy(target, ${self}, ${rate});` : `if (fill < 0 || fill > own) moveEnergy(target, ${self}, ${rate});`) : "",
-  ].filter(Boolean).map((s) => `            ${s}`).join("\n");
+  return { Storage, target, fill, stored, capacity, move };
+}
+
+/**
+ * Charging station (Q434): each server tick the item in the chosen slot is filled from the block's energy, up to the
+ * rate, through the item's own energy API (Forge/NeoForge item capability, Team Reborn Energy item storage on Fabric),
+ * with the same move as a push to a neighbour (Q401): both sides' limits hold, and items of any mod can be charged.
+ * `own` also writes moveEnergy, which a block that does not transfer has not got.
+ */
+function chargeMembers(env: GenEnv, block: ElementContext, own: boolean): string {
+  const legacy = env.mc === "1.16.5";
+  const slot = Math.floor(Number(block.energyChargeSlot));
+  const rate = Math.max(0, Math.floor(Number(block.energyChargeRate)));
+  const Stack = legacy ? "net.minecraft.item.ItemStack" : "net.minecraft.world.item.ItemStack";
+  const { Storage, move } = energyApi(env);
+  let find: string;
+  if (legacy) find = `stack.getCapability(${ENERGY_CAP}).orElse(null)`;
+  else if (env.loader === "fabric") find = `${Storage}.ITEM.find(stack, net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofSingleSlot(net.fabricmc.fabric.api.transfer.v1.item.${env.mc === "26.3" ? "ContainerStorage" : "InventoryStorage"}.of(this, null).getSlot(CHARGE_SLOT)))`;
+  else if (env.mc === "26.3") find = "net.neoforged.neoforge.capabilities.Capabilities.Energy.ITEM.getCapability(stack, net.neoforged.neoforge.transfer.access.ItemAccess.forStack(stack))";
+  else find = "stack.getCapability(net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.ITEM)";
   return `
-    /** Sides this block moves energy through (Q401). */
-    private static final ${Dir}[] ENERGY_SIDES = {${transferSides(block).map((s) => `${Dir}.${s.toUpperCase()}`).join(", ")}};
+    /** Inventory slot whose item this block charges (Q434). */
+    private static final int CHARGE_SLOT = ${slot};
 
-    @Override
-    public double energyFill() {
-        return ${fill};
+    /** Runs each server tick: fills the item in slot ${slot} from the block's energy, up to ${rate} per tick. */
+    public void chargeItem() {
+        if (this.level == null || this.level.isClientSide${legacy ? "" : "()"} || CHARGE_SLOT >= this.items.size()) return;
+        ${Stack} stack = this.items.get(CHARGE_SLOT);
+        if (stack.isEmpty()) return;
+        ${Storage} target = ${find};
+        if (target != null && moveEnergy(this.energyStorage, target, ${rate}) > 0) setChanged();
     }
-
-    /** Runs each server tick: ${[push && "pushes energy into", pull && "pulls energy out of"].filter(Boolean).join(" and ")} the neighbours on ENERGY_SIDES, up to ${rate} per side. */
-    public void transferEnergy() {
-        if (this.level == null || this.level.isClientSide${legacy ? "" : "()"}) return;
-        for (${Dir} side : ENERGY_SIDES) {
-            ${other}
-            ${Storage} target = ${target};
-            if (target == null) continue;
-            double fill = ${nodeFill};
-            double own = energyFill();
-${steps}
-        }
-    }
-
+${own ? `
     private static int moveEnergy(${Storage} from, ${Storage} to, int max) {
         ${move}
     }
-`;
+` : ""}`;
 }
 
 /** Marker of this mod's block entities that move energy, so two of them compare fill ratios (see energyTransferMembers). */
@@ -270,6 +378,16 @@ function energyNodeSource(pkg: string): JavaSourceFile {
 public interface EnergyNode {
     /** Stored energy over capacity, 0 to 1. */
     double energyFill();
+
+    /** Stored energy and capacity, for two relays to even out their fill ratios (Q450). */
+    double energyStored();
+
+    double energyCapacity();
+
+    /** Whether the block pushes energy out (push or both) and whether it takes energy in (pull or both). */
+    boolean energyGives();
+
+    boolean energyTakes();
 }
 ` };
 }
@@ -345,6 +463,23 @@ function fabricEnergy(block: ElementContext): string {
 
 ${move("receiveEnergy", "insert")}
 ${move("extractEnergy", "extract")}`;
+}
+
+/** The comparator signal of the stored energy (Q439) and the last one sent, so neighbours are told only when it changes. */
+function energyComparatorMembers(env: GenEnv): string {
+  const stored = env.mc === "1.16.5" || (env.mc === "1.21.5" && env.loader !== "fabric") ? ["this.energyStorage.getEnergyStored()", "this.energyStorage.getMaxEnergyStored()"]
+    : env.loader === "fabric" ? ["this.energyStorage.getAmount()", "this.energyStorage.getCapacity()"]
+      : ["this.energyStorage.getAmountAsInt()", "this.energyStorage.getCapacityAsInt()"];
+  return `
+    private int comparatorSignal = -1;
+
+    /** What a comparator reads (Q439): 0 when empty, 15 when full. */
+    public int energyComparatorSignal() {
+        long amount = ${stored[0]};
+        long capacity = ${stored[1]};
+        return amount <= 0 || capacity <= 0 ? 0 : (int) Math.min(15L, 1L + amount * 14L / capacity);
+    }
+`;
 }
 
 function energyMembers(env: GenEnv, block: ElementContext): string {
@@ -475,10 +610,19 @@ function bigSlotMembers(env: GenEnv, Stack: string, NNL: string): string {
 /** Energy and tank fields of a block entity, with the change hook they call. */
 function storageMembers(env: GenEnv, block: ElementContext): string {
   if (!hasEnergy(block) && !hasTank(block)) return "";
+  const comparator = energyComparator(block);
   return `${hasEnergy(block) ? energyMembers(env, block) : ""}${hasTank(block) ? `\n${tankMembers(env, block)}` : ""}
+${comparator ? energyComparatorMembers(env) : ""}
     private void storageChanged() {
         this.setChanged();
-        if (this.level != null) this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(), 2);
+        if (this.level != null) this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(), 2);${comparator ? `
+        if (this.level != null && !${env.mc === "1.16.5" ? "this.level.isClientSide" : "this.level.isClientSide()"}) {
+            int signal = energyComparatorSignal();
+            if (signal != this.comparatorSignal) {
+                this.comparatorSignal = signal;
+                this.level.updateNeighbourForOutputSignal(this.worldPosition, this.getBlockState().getBlock());
+            }
+        }` : ""}
     }
 `;
 }
@@ -518,7 +662,7 @@ function storageSaving(env: GenEnv, block: ElementContext): { load: string; save
  * whole inventory (MCreator's LockableTileEntity did; procedures ask with a null side), and the block entity sends its
  * whole tag to clients, which screens read.
  */
-export function legacyCapabilities(energy: boolean, tank: boolean, items = true): string {
+export function legacyCapabilities(energy: boolean, tank: boolean, items = true, forward = ""): string {
   const Handler = "net.minecraftforge.items.IItemHandler";
   const Lazy = "net.minecraftforge.common.util.LazyOptional";
   return `${items ? `    private final ${Lazy}<? extends ${Handler}>[] handlers = net.minecraftforge.items.wrapper.SidedInvWrapper.create(this, net.minecraft.util.Direction.values());
@@ -526,7 +670,7 @@ export function legacyCapabilities(energy: boolean, tank: boolean, items = true)
 
 ` : ""}    @Override
     public <T> ${Lazy}<T> getCapability(net.minecraftforge.common.capabilities.Capability<T> capability, net.minecraft.util.Direction side) {
-${items ? `        if (!this.remove && capability == net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) return side == null ? this.unsidedHandler.cast() : this.handlers[side.ordinal()].cast();
+${forward}${items ? `        if (!this.remove && capability == net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY) return side == null ? this.unsidedHandler.cast() : this.handlers[side.ordinal()].cast();
 ` : ""}${energy ? `        if (!this.remove && capability == ${ENERGY_CAP}) return ${Lazy}.of(() -> this.energyStorage).cast();\n` : ""}${tank ? `        if (!this.remove && capability == ${FLUID_CAP}) return ${Lazy}.of(() -> this.fluidTank).cast();\n` : ""}        return super.getCapability(capability, side);
     }
 
@@ -662,9 +806,16 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   const has = (ids: number[]) => (ids.length ? ids.map((i) => `index == ${i}`).join(" || ") : "false");
   // Hoppers and pipes also ask the block's insert and extract conditions (Q301), on top of the slot ids.
   const automation = (field: string, ids: number[]) => {
-    const condition = procedureCallById(env, block[field], { slot: "index", itemstack: "stack", direction: "side" }, `block/${String(block.id)}: ${field}`, "logic");
+    const condition = procedureCallById(env, block[field], { slot: "index", itemstack: "stack", direction: "side", x: "this.getBlockPos().getX()", y: "this.getBlockPos().getY()", z: "this.getBlockPos().getZ()", world: "this.getLevel()" }, `block/${String(block.id)}: ${field}`, "logic");
     return condition ? `(${has(ids)}) && ${condition}` : has(ids);
   };
+  // Q447: the bound GUI's slots with a filter condition also decide what hoppers and pipes may insert there.
+  const boundGui = (env.generated.gui ?? []).find((g) => g.id === str(block.guiBoundTo));
+  const slotFilters = list<Record<string, unknown>>(boundGui?.components).filter((w) => w.kind === "slot" && str(w.filterCondition)).flatMap((w) => {
+    const rule = procedureCallById(env, w.filterCondition, { itemstack: "stack", x: "this.getBlockPos().getX()", y: "this.getBlockPos().getY()", z: "this.getBlockPos().getZ()", world: "this.getLevel()" }, `gui/${String(boundGui?.id)}: filterCondition`, "logic");
+    return rule ? [`(index != ${Number(w.id ?? 0)} || ${rule})`] : [];
+  });
+  const slotRule = slotFilters.length ? ` && ${slotFilters.join(" && ")}` : "";
   const Stack = legacy ? "net.minecraft.item.ItemStack" : "net.minecraft.world.item.ItemStack";
   const NNL = legacy ? "net.minecraft.util.NonNullList" : "net.minecraft.core.NonNullList";
   const Dir = legacy ? "net.minecraft.util.Direction" : "net.minecraft.core.Direction";
@@ -676,13 +827,23 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   const transfer = transfersEnergy(block);
   const node = transfer ? `, ${pkg}.block.entity.EnergyNode` : "";
   // 1.16.5 tile entities tick themselves; later versions tick through the block's ticker (blockInventory).
-  const transferMembers = transfer ? energyTransferMembers(env, block) + (legacy ? `
+  const charge = chargesItem(block);
+  // Q441: a structure controller checks its structure each tick; a member keeps its link to the controller.
+  const role = roleOf(block);
+  const controls = role === "controller";
+  const structure = role === "controller" ? controllerMembers(env, block) : role === "member" ? memberMembers(env, block, hasEnergy(block), hasTank(block)) : "";
+  const transferMembers = (transfer ? energyTransferMembers(env, block) : "") + (charge ? chargeMembers(env, block, !transfer) : "") + (legacy && (transfer || charge || controls) ? `
     @Override
-    public void tick() {
-        transferEnergy();
+    public void tick() {${transfer ? "\n        transferEnergy();" : ""}${charge ? "\n        chargeItem();" : ""}${controls ? "\n        structureTick();" : ""}
     }
-` : "") : "";
+` : "");
   const saving = storageSaving(env, block);
+  if (role) {
+    const roleSaving = structureSaving(env, role);
+    saving.load += roleSaving.load;
+    saving.save += roleSaving.save;
+  }
+  const part = role ? `${pkg}.procedures.StructurePart` : "";
   const saved = big ? "savedItems()" : "this.items";
   if (big) {
     saving.load = `\n        readCounts(${legacy ? 'tag.getIntArray("counts")' : v26 ? 'input.getIntArray("counts").orElse(new int[0])' : 'tag.getIntArray("counts").orElse(new int[0])'});${saving.load}`;
@@ -701,7 +862,7 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   let head: string;
   let nbt: string;
   if (legacy) {
-    const interfaces = [items ? "net.minecraft.inventory.ISidedInventory" : "", transfer ? "net.minecraft.tileentity.ITickableTileEntity" : "", transfer ? `${pkg}.block.entity.EnergyNode` : "", sign?.interface ?? ""].filter(Boolean);
+    const interfaces = [items ? "net.minecraft.inventory.ISidedInventory" : "", transfer || charge || controls ? "net.minecraft.tileentity.ITickableTileEntity" : "", transfer ? `${pkg}.block.entity.EnergyNode` : "", sign?.interface ?? "", part].filter(Boolean);
     head = `public class ${cls} extends net.minecraft.tileentity.TileEntity${interfaces.length ? ` implements ${interfaces.join(", ")}` : ""} {
 ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
 ` : ""}${storage}
@@ -722,9 +883,9 @@ ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack
         return tag;
     }
 
-${legacyCapabilities(hasEnergy(block), hasTank(block), items)}`;
+${legacyCapabilities(hasEnergy(block), hasTank(block), items, role === "member" ? legacyStructureForward() : "")}`;
   } else {
-    head = `public class ${cls} extends net.minecraft.world.level.block.entity.BlockEntity implements ${items ? "net.minecraft.world.WorldlyContainer, " : ""}${pkg}.procedures.BlockDataHolder${node}${vibration ? `, ${vibration.interfaces}` : ""}${sign ? `, ${sign.interface}` : ""} {
+    head = `public class ${cls} extends net.minecraft.world.level.block.entity.BlockEntity implements ${items ? "net.minecraft.world.WorldlyContainer, " : ""}${pkg}.procedures.BlockDataHolder${node}${vibration ? `, ${vibration.interfaces}` : ""}${sign ? `, ${sign.interface}` : ""}${part ? `, ${part}` : ""} {
 ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
 ` : ""}    private net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
 ${vibration?.fields ?? ""}${storage}
@@ -765,11 +926,13 @@ ${vibration?.fields ?? ""}${storage}
     ? `this.level != null && this.level.getBlockEntity(this.worldPosition) == this && player.distanceToSqr(this.worldPosition.getX() + 0.5D, this.worldPosition.getY() + 0.5D, this.worldPosition.getZ() + 0.5D) <= 64.0D`
     : "net.minecraft.world.Container.stillValidBlockEntity(this, player)";
   // 1.21.5+ block entities drop their container when removed; keeping the items means emptying it first.
-  const keep = items && !legacy && block.inventoryDropWhenDestroyed !== true
+  // A broken structure controller unlinks its members (Q441; 1.16.5 does it in the block's onRemove).
+  const clears = items && !legacy && block.inventoryDropWhenDestroyed !== true;
+  const unlinks = controls && !legacy;
+  const keep = clears || unlinks
     ? `
     @Override
-    public void preRemoveSideEffects(net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {
-        this.items.clear();
+    public void preRemoveSideEffects(net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {${unlinks ? "\n        structureRemoved();" : ""}${clears ? "\n        this.items.clear();" : ""}
         super.preRemoveSideEffects(pos, state);
     }
 ` : "";
@@ -863,7 +1026,7 @@ ${big && !legacy ? `
 
     @Override
     public boolean canPlaceItemThroughFace(int index, ${Stack} stack, ${Dir} side) {
-        return ${automation("inventoryAutomationPlaceCondition", ins)};
+        return ${slotRule ? `(${automation("inventoryAutomationPlaceCondition", ins)})${slotRule}` : automation("inventoryAutomationPlaceCondition", ins)};
     }
 
     @Override
@@ -871,7 +1034,7 @@ ${big && !legacy ? `
         return ${automation("inventoryAutomationTakeCondition", outs)};
     }
 ` : ""}
-${keep}${transferMembers}${displayMembers(env, block)}${vibration?.members ?? ""}${sign?.member ?? ""}}
+${keep}${transferMembers}${displayMembers(env, block)}${vibration?.members ?? ""}${sign?.member ?? ""}${structure}}
 `;
   return { path: `${pkg.replaceAll(".", "/")}/block/entity/${cls}.java`, code };
 }
@@ -915,7 +1078,9 @@ ${fields}
 }
 `;
   return {
-    sources: [...withInventory.map((b) => beSource(env, b)), ...(withInventory.some(transfersEnergy) ? [energyNodeSource(pkg)] : []), ...(env.mc === "1.16.5" ? [] : [blockDataHolderSource(pkg)]), { path: `${pkg.replaceAll(".", "/")}/init/${cls}.java`, code }],
+    sources: [...withInventory.map((b) => beSource(env, b)), ...(withInventory.some(transfersEnergy) ? [energyNodeSource(pkg)] : []), ...(env.mc === "1.16.5" ? [] : [blockDataHolderSource(pkg)]),
+      ...(withInventory.some((b) => roleOf(b)) ? [structurePartSource(env)] : []), ...(withInventory.some((b) => roleOf(b) === "controller") ? [structuresSource(env)] : []),
+      { path: `${pkg.replaceAll(".", "/")}/init/${cls}.java`, code }],
     init: [init, ...storageInit(env, withInventory)],
   };
 }
@@ -925,10 +1090,15 @@ ${fields}
 function storageInit(env: GenEnv, blocks: ElementContext[]): string[] {
   const constant = (b: ElementContext) => `${owner(env)}.${String(b.id).toUpperCase()}`;
   if (env.mc === "1.16.5") return [];
+  // Q441: structure members forward their storages to the controller (on Fabric they also answer for their own).
+  const members = blocks.filter((b) => roleOf(b) === "member");
+  const forwards = memberStorageInit(env, members, constant);
   if (env.loader === "fabric") {
+    const own = (b: ElementContext) => roleOf(b) !== "member";
     return [
-      ...blocks.filter(hasEnergy).map((b) => `team.reborn.energy.api.EnergyStorage.SIDED.registerForBlockEntity((entity, side) -> entity.energyStorage(), ${constant(b)});`),
-      ...blocks.filter(hasTank).map((b) => `net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.registerForBlockEntity((entity, side) -> entity.fluidTank(), ${constant(b)});`),
+      ...forwards,
+      ...blocks.filter(hasEnergy).filter(own).map((b) => `team.reborn.energy.api.EnergyStorage.SIDED.registerForBlockEntity((entity, side) -> entity.energyStorage(), ${constant(b)});`),
+      ...blocks.filter(hasTank).filter(own).map((b) => `net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.registerForBlockEntity((entity, side) -> entity.fluidTank(), ${constant(b)});`),
     ];
   }
   const Caps = "net.neoforged.neoforge.capabilities.Capabilities";
@@ -939,6 +1109,7 @@ function storageInit(env: GenEnv, blocks: ElementContext[]): string[] {
     ? `${Caps}.Item.BLOCK, %s, (entity, side) -> side == null ? net.neoforged.neoforge.transfer.item.VanillaContainerWrapper.of(entity) : new net.neoforged.neoforge.transfer.item.WorldlyContainerWrapper(entity, side)`
     : `${Caps}.ItemHandler.BLOCK, %s, (entity, side) -> side == null ? new net.neoforged.neoforge.items.wrapper.InvWrapper(entity) : new net.neoforged.neoforge.items.wrapper.SidedInvWrapper(entity, side)`;
   const lines = [
+    ...forwards,
     ...blocks.filter(hasItems).map((b) => `event.registerBlockEntity(${items.replace("%s", `${constant(b)}.get()`)});`),
     ...blocks.filter(hasEnergy).map((b) => `event.registerBlockEntity(${energy}, ${constant(b)}.get(), (entity, side) -> entity.energyStorage());`),
     ...blocks.filter(hasTank).map((b) => `event.registerBlockEntity(${fluid}, ${constant(b)}.get(), (entity, side) -> entity.fluidTank());`),

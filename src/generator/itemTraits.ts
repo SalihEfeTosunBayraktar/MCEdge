@@ -23,6 +23,8 @@ export interface TraitInput {
   immuneToFire?: unknown;
   glow?: unknown;
   tooltip?: unknown;
+  /** Statement adding one more tooltip line, `stack` being the stack variable's name (stored energy, Q434). */
+  tooltipExtra?: (stack: string) => string;
   enchantability?: number;
   /** Repair ingredients; with `durability` > 0 they become a repair tag (1.21+) or isValidRepairItem (1.16.5). */
   repairItems?: string[];
@@ -45,7 +47,7 @@ export function itemTraits(env: GenEnv, input: TraitInput): ItemTraits {
   if (input.rarity && input.rarity !== "COMMON") props.push(`.rarity(${pkg}.Rarity.${str(input.rarity)})`);
   if (input.immuneToFire === true) props.push(".fireResistant()");
   if (input.glow === true) members.push(override(`public boolean isFoil(${stack} stack)`, "return true;"));
-  const tooltip = tooltipMethod(env, str(input.tooltip), "item");
+  const tooltip = tooltipMethod(env, str(input.tooltip), "item", input.tooltipExtra?.("stack"));
   if (tooltip) members.push(tooltip);
 
   if (!input.materialHandled) {

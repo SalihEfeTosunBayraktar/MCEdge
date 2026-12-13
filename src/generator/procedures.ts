@@ -6,6 +6,7 @@ import { DEPENDENCIES, type Dependency } from "../procedures/model.ts";
 import { compileScope, globalVars, type FieldUse } from "../procedures/project.ts";
 import { BLOCK_PLACE_LISTENERS, HOE_USE_LISTENERS } from "../procedures/triggers.ts";
 import { FABRIC_HOOKS, hookMixins, hookSource, usedHooks } from "../procedures/fabricHooks.ts";
+import { structurePartSource } from "./structures.ts";
 import { blockDataHolderSource, blockPlaceEventsSource, blockPlaceMixin, helperSources, hoeUseEventsSource, hoeUseMixin, networkSources, procedureSources, registrationSource, SYNC_SEGMENT, variablesSource, type JavaSource } from "../procedures/runtime.ts";
 import { elementTriggers, GLOBAL_TRIGGERS_BY_ID, triggerCode, type ElementTrigger, type ElementTriggerCtx } from "../procedures/triggers.ts";
 import { commonTag } from "./commonTags.ts";
@@ -152,6 +153,8 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
     for (const c of compiled.values()) sources.push(...procedureSources(penv, c));
     sources.push(...helperSources(penv, helpers));
     if (penv.gen !== "1.16.5") sources.push(blockDataHolderSource(penv.pkg));
+    // The structure blocks (Q441) read the controller and member block entities through their interface.
+    if (helpers.has("structureFormed") || helpers.has("structureMembers")) sources.push(structurePartSource(env));
     sources.push(...networkSources(penv, segments));
     if (syncsGuiText) sources.push(guiTextSource(penv));
     // Session blocks without a session GUI still need the store (the GUI module writes it otherwise).

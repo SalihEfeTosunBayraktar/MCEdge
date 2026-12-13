@@ -193,6 +193,14 @@ and `sound`. `procedure_blocks` `category: "toasts"` lists `toast_show` and `toa
 `toast_element`; `title` and `text` fill the designed `{title}` / `{text}`); `find_references` lists the procedures
 showing a toast. Check: `node tools/codegen-test/toast-mcp-check.ts`.
 
+Inventory automation (Q436): `procedure_blocks` `category: "blocks"` lists `block_insert_item` (x, y, z, `side`, `itemstack`; gives back the remainder, an empty stack when all fit) and `block_extract_item` (x, y, z, `side`, `slot` -1 for any, `filter` empty, an item id or `#tag`, `count`; gives the stack taken). They go through the engine's item capability (NeoForge item handler / 26.3 `Capabilities.Item`, Forge 1.16.5 `ITEM_HANDLER_CAPABILITY`, Fabric `ItemStorage.SIDED`), so the `side` face rules of an MCEdge block's `inventoryInSlotIDs` / `inventoryOutSlotIDs` hold and vanilla chests, hoppers and other mods' inventories answer. Server side only. Check: `node tools/codegen-test/q436-item-transfer-check.ts [--run engine...]`.
+
+Comparator output from stored energy (Q439): the block field `energyComparatorPower` (on a block with `hasEnergyStorage`) makes comparators read the stored energy: 0 when empty, 15 when full, otherwise 1 + floor(fill * 14) like a container. It works with or without items; a block that has both items (`inventoryComparatorPower`) and this field gives the energy signal, the item fill level is then not used. The signal is sent to neighbouring comparators whenever the stored energy changes, with no tick procedure. `procedure_blocks` `category: "blocks"` also lists `block_analog_output` (x, y, z; gives the 0-15 signal a comparator would read from that block, a container's fill level too; on 26.x the block is asked for its north side). Check: `node tools/codegen-test/q439-comparator-glow-check.ts [--run engine...]`.
+
+Glow per block state (Q440): a `states` row of a block has `emissive` (`inherit` default, `on`, `off`). The block's `emissiveRendering` is then a per-state test: the first row matching the state decides (`on`: drawn at full brightness, `off`: not, `inherit`: the block's own `emissiveRendering`), so a machine glows only while its `lit` property is true. Rows also give the state its own model and textures as before. The check asks the game's own emissive test for each state on a headless server; that a client draws it at full brightness is not verified.
+
+Multiblock structures (Q441): `update_element` a plain block (no `blockBase`) with `structureController: true` and `structurePattern` `{ "layers": [["ccc","cCc","ccc"], ...], "legend": [{ "key": "c", "block": "<mod>:casing" }, { "key": "C", "block": "controller" }, { "key": "g", "block": "#minecraft:logs" }] }`: layers bottom to top, rows north to south, characters west to east; a legend `block` is a block id, a `#tag`, `controller` (exactly one cell) or `any`, and a space is any block. `element_type_schema` gives the JSON schema; `validate_element` reports `patternShape`, `patternLegendKey`, `patternKey`, `patternController` and `patternEmpty`. The structure forms in any of the four horizontal turns; the controller and the mod blocks the legend names get the `formed` block-state property (use it in a `states` row for the formed look), and those members forward right-clicks (GUI), items, fluids and energy to the controller. `procedure_blocks` `category: "blocks"` lists `structure_formed` (x, y, z of a controller or a member; logic) and `structure_members` (x, y, z; number of member cells, 0 unformed). Check: `node tools/codegen-test/q441-multiblock-check.ts [--run engine...]`; `run_scenario` reads the state with `read` `what: "block"`.
+
 Seatable blocks (Q225) are block fields: `update_element` a block with `seatable: true` and `seats` (rows `x`, `y`, `z` in
 block pixels for the block facing north, `yaw` from its front, `pose` `sit` or `lie`), `seatHeightMode` (`auto` from the boxes, `manual` uses
 `y`), `seatEmptyHand`, `seatDismount` (`top`, `front`, `back`); `element_type_schema` `block` lists them on the `extra`
@@ -203,6 +211,11 @@ page, group Seat (see docs/ELEMENT-TYPES.md). `procedure_blocks` `category: "ent
 Block scale (Q297) is block fields too: `update_element` a block with `scaleX`, `scaleY`, `scaleZ` (0.0625 to 8, default 1;
 `scaleLinked` is the editor's lock) scales its project model, bounding boxes, seats and multi-block cells together
 (see docs/ELEMENT-TYPES.md).
+Items and tools that store energy (Q434) are fields too: `update_element` an `item` or `tool` with `hasEnergyStorage: true`,
+`energyCapacity`, `energyMaxReceive`, `energyMaxExtract`, `energyShowBar` (charge bar and tooltip line) and `energyBarColor`;
+a block with `hasEnergyStorage` and `hasInventory` charges the item in a slot with `energyChargeSlot` and `energyChargeRate`
+(`element_type_schema` `item`, `tool`, `block`; see docs/ELEMENT-TYPES.md). `procedure_blocks` `category: "items"` lists
+`item_energy`, `item_energy_receive` and `item_energy_extract`. Check: `node tools/codegen-test/q434-item-energy-check.ts`.
 
 Vehicles (Q369, Q406) are living entity fields: `update_element` a `living_entity` with `ridable: true`, `vehicle: true`
 and `seats` (rows `x`, `y`, `z` in blocks from the feet, `exit` `auto`, `left`, `right`, `front` or `back`), the hull as
@@ -234,6 +247,23 @@ towable vehicle), `canBeTowed` with `trailerHitchX/Y/Z`, `hitchItem` (a click on
 free hitch in reach, again lets go) and `hitchReach`; a hitch Z of 0 is just past the hull's end. `procedure_blocks`
 `category: "entity"` lists `entity_hitch_trailer` (entity = trailer, tower), `entity_unhitch`, `entity_trailer_of` and
 `entity_tower_of`. Check: `node tools/codegen-test/q412-vehicle-tow-check.ts [--run <engine>...]`.
+
+Dropped items and block drops (Q435, Q437) are procedure blocks, the same on every engine, for conveyors, vacuums, miners
+and quarries: `procedure_blocks` `category: "entity"` lists `entity_is_item`, `entity_item_stack` (a copy of the stack a
+dropped item holds; empty for any other entity) and `entity_discard` (removes the entity at once, no death, no drops;
+players are never removed, server only), `category: "blocks"` lists `block_drops` (x, y, z and a tool stack, an empty
+tool is bare hands: a list of the stacks the block would drop now, tool enchantments such as Silk Touch included; read
+the list with `list_get_itemstack`) and `block_break_to_inventory` (x, y, z of the block, tx, ty, tz of the target block
+and the `side` of the target the stacks enter through: it breaks the block, air and bedrock stay, inserts the drops
+through the engine's item capability so the face rules of that side and any mod's inventory apply, and drops what does not
+fit where the block stood). Check: `node tools/codegen-test/q435-item-entity-drops-check.ts [--run <engine>...]`.
+
+Writing a remainder back onto a dropped item (Q443): `category: "entity"` also lists `entity_item_set_stack` (entity, item
+stack: writes the stack onto the same item entity, so a conveyor whose next machine took only part of it leaves the rest
+on that entity and loses nothing; an empty stack discards the entity) and `entity_item_set_count` (entity, count: keeps
+the stack, changes its count up to the item's stack size; 0 discards the entity). Other entities are ignored, server
+only. The same check covers it: a stack of 10 inserted with `block_insert_item` into a chest with room for 4 returns 6,
+which `entity_item_set_stack` writes back onto the same entity.
 
 Radial menus (Q227) are ordinary elements of type `radial_menu`: `create_element` / `update_element` / `read_element` with
 the fields of `element_type_schema` `radial_menu` (tabs with slices, see docs/ELEMENT-TYPES.md). `procedure_blocks`
@@ -307,6 +337,10 @@ it after the idle time of `config/addons.json`.
 | `list_addons` | - | Add-ons in the catalogue and installed ones: version, healthy, folder, running process, available update, and the slots provided now. |
 | `generate_texture` | `prompt`, `language?` (`en`, `tr`), `size?` (8, 16, 32, 64), `count?` (1-4), `seed?`, `path` | Slot `texture.generate`: the add-on draws the images, MCEdge checks each is a `size` x `size` PNG and saves it (`<name>_2.png` ... for more); never overwrites. |
 
+## Machine recipes (Q438)
+
+`create_element` with type `machine_recipe` (fields in `element_type_schema`) makes one recipe of a machine: `machine`, `inputs`, `outputs`, `time`, `usesEnergy`, `energy`. The procedure blocks `recipe_find`, `recipe_find_output`, `recipe_find_number`, `smelting_result` and `item_burn_time` (category Items, server) read them; `procedure_blocks` lists them. `tools/codegen-test/q438-machine-recipe-check.ts` checks the generated recipe type and serializer on all engines; with `--run <engine...>` it also runs a headless dedicated server per engine and calls `run_scenario` before and after `/reload`.
+
 ## Pixel art (Q271)
 
 Tools for drawing good pixel art, on the same project PNGs. `pixel_art_guide` is the guidance (config/pixel-art-guide.json): read its workflow before drawing. Every drawing tool takes `frame?` for one frame of an animated strip and `rect?` {x, y, width, height} to limit the area.
@@ -331,7 +365,7 @@ Tools for drawing good pixel art, on the same project PNGs. `pixel_art_guide` is
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `read_gui_layout` | `type` (`gui` or `overlay`), `id` | Widgets, canvas size (overlays 427x240), the player inventory frame of GUIs with slots, grid settings. |
-| `write_gui_layout` | `type`, `id`, `widgets` | Replaces the widgets (format: ELEMENT-TYPES.md "GUI widgets"). Overlays take labels, images and state images only; slot indexes are unique; images (a state image's states too) and procedures must exist. `opacity`, `tint` and `tintStrength` (Q273) only on images, image buttons, toggle buttons and state images. |
+| `write_gui_layout` | `type`, `id`, `widgets` | Replaces the widgets (format: ELEMENT-TYPES.md "GUI widgets"). Overlays take labels, images and state images only; slot indexes are unique; images (a state image's states too) and procedures must exist (a slot's `lockCondition` and `filterCondition` too; `filterCondition`, Q447, is a logic procedure with `itemstack`, `world`, `x`, `y`, `z` that the slot asks before accepting an item: players and hoppers, see ELEMENT-TYPES.md). `opacity`, `tint` and `tintStrength` (Q273) only on images, image buttons, toggle buttons and state images. |
 | `overlay_layout` | `id`, `screens` (window sizes, optional), `guiScale` (0 auto) | Where an overlay's widgets land on players' screens: the GUI scale the game picks, the screen in canvas pixels, window pixels per canvas pixel, each widget's anchor and top left, flagged `outside` when it reaches past the screen. The overlay's `anchor`, `scaleMode`, `fixedScale` are fields (`update_element`). |
 | `read_tab_order` | `tab` | A mod creative tab's contents in order: elements (`type`, `id`) whose `creativeTabs` name it, titled sections, section ends and spacers; elements not ordered yet come last. |
 | `write_tab_order` | `tab`, `order` | Sets the order (entries `{kind: "element", type, id}`, `{kind: "section", title}`, `{kind: "spacer", slots?}`, `{kind: "end"}`: the rows after it stand outside sections, an end closing no section is dropped); elements must be in the tab, members left out are appended. Sections and section ends start a new row and spacers leave empty slots on 1.16.5; from 1.20 only the order shows. |
@@ -406,7 +440,7 @@ running `run_server` must be stopped first.
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `run_scenario` | `engine`, `scenario` or `file` (absolute or project-relative JSON), `timeoutSeconds?` | Runs the scenario and returns `{ ok, passed, failed, errors, steps }`: per step its `value`, `pass` and `expected` when it has `expect`, an `error`, the `messages` the fake players received during it (chat and action bar, every engine; Q423), the server `tick` and `ms`. A malformed scenario is refused before any build. A run never uses an old jar: it generates the project again and Gradle compiles it before the server starts (an unchanged project is not compiled again), so a change made after `build` is in the run. (Q400) The server listens on a free loopback port for the run and run/server.properties is put back afterwards, so parallel runs and a server already on 25565 do not clash. (Q427) |
+| `run_scenario` | `engine`, `scenario` or `file` (absolute or project-relative JSON), `timeoutSeconds?` | Runs the scenario and returns `{ ok, passed, failed, errors, failures, steps }`: per step its `value`, `pass` and `expected` when it has `expect`, an `error` (a step that throws also fails its `expect`, never passes it; `ok` is false for any thrown step or `fatal`, and `failures` lists one line per failed or throwing step with the exception text; Q444), the `messages` the fake players received during it (chat and action bar, every engine; Q423), the server `tick` and `ms`. A malformed scenario is refused before any build. A run never uses an old jar: it generates the project again and Gradle compiles it before the server starts (an unchanged project is not compiled again), so a change made after `build` is in the run. (Q400) The server listens on a free loopback port for the run and run/server.properties is put back afterwards, so parallel runs and a server already on 25565 do not clash. (Q427) |
 | `tick_profile` | `engine`, `seconds?` (30), `warmupSeconds?` (5), `players?` (1), `top?` (10), `all?`, `timeoutSeconds?` | A profile build (every procedure times its calls) runs `players` ticking fake players for `seconds`; the answer lists the tick-triggered procedures (global player, world and server ticks, and element fields with a server tick trigger: block, item inventory and effect ticks) by `usPerTick`, with `calls`, `callsPerTick`, `usPerCall`, `totalMs` and the `triggers` that run each. Times include procedures a procedure calls; `all` also lists procedures no tick trigger runs. |
 | `list_scenarios` | none | The project's scenario files, `scenarios/*.json` (the folder the app's Scenarios panel uses): `{ file, name, steps, problems }` each, `problems` from the same check `run_scenario` makes. Run one with `run_scenario` `file`. (Q241) |
 | `reload_data` | `engine` | Reload without a restart on the server started by `run_server`: generates the project again into the engine's folder, copies its data and assets into the server's resources and runs `/reload` over RCON. Returns the server's reply. Java code (procedures) still needs a restart; a client's integrated server has no command channel (restart it), assets of a running client reload with F3+T in the game. (Q241) |
@@ -451,7 +485,7 @@ Steps run in order, each on the server thread; a failing step does not stop the 
 | `call` | `procedure`, `args?`, `pos?`, `dimension?`, `player?` | Calls a procedure by element id. `args` are by dependency name: `world` (dimension), `x`, `y`, `z` (default the player's or `pos`), `entity`, `sourceentity` (fake player names; the single player by default), numbers, text, `logic`. The procedure's return value. |
 | `set` | `name`, `value`, `player?`, `dimension?` | Writes a project variable (player, world or global). Needs a project with procedures (the variables class is generated with them). |
 | `setBlockData` | `pos`, `key`, `value`, `type?` | Writes a value a procedure keeps at a block position. |
-| `read` | `what`, ... | `var` (`name`), `block` (`pos`: `id[state]`), `blockdata` (`pos`, `key`, `type?`: number, text, logic), `count` (`item?`), `inventory` (item -> count), `position`, `menu` (menu class and slot count), `slot` (`slot`: `5 x id`), `bubble` (icon or bubble id, caption, ticks left), `world` (entities, ticking block entities, loaded chunks and players summed over the dimensions, mean tick time `mspt`, `tick`; Q376 resource audit). |
+| `read` | `what`, ... | `var` (`name`), `block` (`pos`: `id[state]`), `blockdata` (`pos`, `key`, `type?`: number, text, logic), `count` (`item?`), `inventory` (item -> count), `position`, `menu` (menu class and slot count), `slot` (`slot`: `5 x id`), `mayPlace` (`slot`, `item`, `count?`: whether the open menu's slot accepts the item, Slot.mayPlace on the server; Q447), `bubble` (icon or bubble id, caption, ticks left), `world` (entities, ticking block entities, loaded chunks and players summed over the dimensions, mean tick time `mspt`, `tick`; Q376 resource audit). |
 | `wait` | `ticks` | Waits for server ticks. |
 | `profile` | `action` (`reset`, `report`), `all?` | Only in profile builds (what `tick_profile` runs). |
 

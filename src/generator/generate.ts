@@ -23,9 +23,11 @@ import { hologramDataPath, hologramOutputs } from "./holograms.ts";
 import { toastDataPath, toastOutputs } from "./toasts.ts";
 import { radialDataPath, radialOutputs } from "./radial.ts";
 import { usesHologramSigns } from "./hologramSigns.ts";
+import { usesMachineRecipes } from "./types/machine_recipe.ts";
 import { displayOutputs } from "./blockDisplay.ts";
 import { seatOutputs } from "./seats.ts";
 import { vehicleOutputs } from "./vehicles.ts";
+import { energyTexts, itemEnergyOutputs } from "./itemEnergy.ts";
 import { readPng, remapTexture, writePng, type Rgba } from "./png.ts";
 import { vanillaMcmeta } from "../resources/textureAnimation.ts";
 import { applyImageFilter } from "../resources/imageFilter.ts";
@@ -227,6 +229,8 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   if (byType.command?.length) byType.procedure ??= [];
   // Radial menus (Q227) run on the procedure runtime (packets, bubbles) even in a mod without procedures.
   if (byType.radial_menu?.length || usesHologramSigns(env)) byType.procedure ??= [];
+  // Machine recipes (Q438): the recipe_find blocks need the recipe class even in a mod without a machine recipe of its own.
+  if (usesMachineRecipes(env)) byType.machine_recipe ??= [];
   for (const [typeId, elements] of Object.entries(byType)) {
     const module = TYPE_MODULES.get(typeId)!;
     const contexts = elements.map((element) => ({
@@ -261,6 +265,10 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   javaSources.push(...vehicles.sources);
   runtimeInit.push(...vehicles.init);
   clientInit.push(...vehicles.clientInit);
+  // Items and tools that store energy (Q434): the stored-energy data component (NeoForge).
+  const itemEnergyCode = itemEnergyOutputs(env);
+  javaSources.push(...itemEnergyCode.sources);
+  runtimeInit.push(...itemEnergyCode.init);
   // Project block/item models the elements use (models/*.json, .obj): written once.
   const models = projectModelOutputs(env);
   resourceFiles.push(...models.files);
@@ -340,7 +348,7 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
       bothSideDependencies: dependencies.filter((d) => d.required && d.side === "both"),
       oneSideDependencies: dependencies.filter((d) => d.required && d.side !== "both"),
       optionalDependencies: dependencies.filter((d) => !d.required),
-      languages: buildLanguages(project, env.generated, elementContexts),
+      languages: buildLanguages(project, env.generated, elementContexts, (code) => energyTexts(env, code)),
       modClass: pascal(mod.id) + "Mod",
       packagePath: mod.package.replaceAll(".", "/"),
       authorsJson: JSON.stringify(mod.authors),
@@ -393,7 +401,7 @@ function buildTags(env: GenEnv, elementContexts: Record<string, ElementContext[]
 }
 
 /** One entry per language: generated element names, overridden or extended by the project's translations. */
-function buildLanguages(project: ModProject, generated: Record<string, Element[]>, elementContexts: Record<string, ElementContext[]>): Context[] {
+function buildLanguages(project: ModProject, generated: Record<string, Element[]>, elementContexts: Record<string, ElementContext[]>, builtIn: (code: string) => Record<string, string>): Context[] {
   const { mod } = project;
   const registry = typeRegistry();
   const names: Record<string, string> = {};
@@ -408,7 +416,8 @@ function buildLanguages(project: ModProject, generated: Record<string, Element[]
   for (const ctx of Object.values(elementContexts).flat()) Object.assign(names, ctx.lang);
   const languages = { [BASE_LANGUAGE]: {}, ...project.localization };
   return Object.entries(languages).map(([code, entries]) => {
-    const merged = code === BASE_LANGUAGE ? { ...names, ...entries } : entries;
+    // Another language gets the built-in texts of the generator (the energy line) unless the project translates them.
+    const merged = code === BASE_LANGUAGE ? { ...names, ...entries } : { ...builtIn(code), ...entries };
     return {
       id: code,
       entries: Object.entries(merged)

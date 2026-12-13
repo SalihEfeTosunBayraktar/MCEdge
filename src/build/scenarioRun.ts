@@ -27,6 +27,17 @@ export interface ProbeHost {
   stop(): Promise<void>;
 }
 
+/** True when no step failed or threw and the probe did not stop (Q444: an exception in a step fails the scenario). */
+export const probeOk = (result: ProbeResult): boolean => result.failed === 0 && result.errors === 0 && !result.fatal;
+
+/** One line per failed or throwing step (and the fatal error), with the exception text. */
+export function probeFailures(result: ProbeResult): string[] {
+  const lines = result.steps.flatMap((step, i) => step.error !== undefined || step.pass === false
+    ? [`steps[${i}] ${step.label ?? step.op}: ${step.error ?? `value ${JSON.stringify(step.value)} does not match ${JSON.stringify(step.expected)}`}`]
+    : []);
+  return result.fatal ? [`fatal: ${result.fatal}`, ...lines] : lines;
+}
+
 /**
  * Runs a scenario on a dedicated server: the scenario is written where the probe reads it, the host starts the server,
  * the answer is the probe's result file. The server is stopped at the end. Shared by MCP run_scenario / tick_profile
@@ -42,7 +53,7 @@ export async function runProbe(host: ProbeHost, engineDir: string, scenario: Sce
     const deadline = Date.now() + timeoutSeconds * 1000;
     for (;;) {
       const result = readResult(engineDir);
-      if (result) return { ...result, log: host.logFile() };
+      if (result) return { ...result, ok: probeOk(result), failures: probeFailures(result), log: host.logFile() };
       if (!host.running()) throw new Error(`the server ended (exit code ${host.exitCode()}) before the scenario finished\n${host.tail(40)}`);
       if (Date.now() > deadline) throw new Error(`no result after ${timeoutSeconds} s\n${host.tail(30)}`);
       await sleep(500);

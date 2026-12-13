@@ -701,8 +701,8 @@
             {
               "key": "connectedPattern",
               "type": "select",
-              "label": "Connected furniture",
-              "help": "Changes its look with the same block beside it. Table: legs only on the outer corners. Sofa: rows, corners and arms on the open ends. A cube model type draws a built-in model with the block's textures; a custom model is drawn for the block facing north.",
+              "label": "Connected model",
+              "help": "Changes its look with the blocks beside it. Table: legs only on the outer corners. Sofa: rows, corners and arms on the open ends. Cable (pipes, cables, fences): the block's model is the centre and an arm points to each neighbour it reaches. A cube model type draws a built-in model with the block's textures; a custom model is drawn for the block facing north.",
               "default": "",
               "options": [
                 {
@@ -716,6 +716,10 @@
                 {
                   "value": "Sofa",
                   "label": "Sofa"
+                },
+                {
+                  "value": "Cable",
+                  "label": "Cable or pipe"
                 }
               ],
               "showIf": {
@@ -834,6 +838,86 @@
                   {
                     "key": "connectedPattern",
                     "equals": "Sofa"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedArmModel",
+              "type": "model",
+              "label": "Arm model",
+              "help": "The arm toward the north, turned for the other five directions. The block's own model is the centre. Empty: the built-in arm.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Cable"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedEnergy",
+              "type": "boolean",
+              "label": "Connect to energy blocks",
+              "help": "An arm points to each neighbour that takes or gives energy on the face toward this block.",
+              "default": true,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Cable"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedItems",
+              "type": "boolean",
+              "label": "Connect to item blocks",
+              "help": "An arm points to each neighbour with an inventory (chests, hoppers, machines) on the face toward this block.",
+              "default": false,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Cable"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedSame",
+              "type": "boolean",
+              "label": "Connect to the same block",
+              "help": "An arm points to each neighbour that is this block.",
+              "default": true,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Cable"
                   }
                 ]
               }
@@ -1468,6 +1552,27 @@
                   "default": "",
                   "textureKind": "block",
                   "mcreator": "particleTexture"
+                },
+                {
+                  "key": "emissive",
+                  "type": "select",
+                  "label": "Glowing texture",
+                  "help": "Whether the block is drawn at full brightness in this state, so a machine can glow only while it works. Same as the block follows the block's own \"Glowing texture\" setting; the first matching entry decides.",
+                  "default": "inherit",
+                  "options": [
+                    {
+                      "value": "inherit",
+                      "label": "Same as the block"
+                    },
+                    {
+                      "value": "on",
+                      "label": "Glows"
+                    },
+                    {
+                      "value": "off",
+                      "label": "Does not glow"
+                    }
+                  ]
                 },
                 {
                   "key": "hasCustomBoundingBox",
@@ -2851,6 +2956,10 @@
               "default": "",
               "trigger": "block_inventory_extract",
               "dependencies": [
+                "world",
+                "x",
+                "y",
+                "z",
                 "slot",
                 "itemstack",
                 "direction"
@@ -2870,6 +2979,10 @@
               "default": "",
               "trigger": "block_inventory_insert",
               "dependencies": [
+                "world",
+                "x",
+                "y",
+                "z",
                 "slot",
                 "itemstack",
                 "direction"
@@ -3462,6 +3575,33 @@
               "showIf": {
                 "key": "blockBase",
                 "equals": ""
+              }
+            }
+          ],
+          "collapsed": true
+        },
+        {
+          "title": "Multiblock structure",
+          "fields": [
+            {
+              "key": "structureController",
+              "type": "boolean",
+              "label": "Structure controller",
+              "help": "The block controls a multiblock structure made of separate placed blocks (a large furnace, chest, tank or reactor): when the blocks of the pattern stand around it, in any of the four horizontal turns, the structure forms, and it comes apart when one of them is broken or replaced. The block gets a \"formed\" state property (true or false) for a formed look in State overrides. This mod's blocks named in the legend forward their right-click, items, energy and fluids to the controller, so hoppers and pipes on any part reach its inventory. Not the same as Spans several blocks, which is one block drawn over several cells.",
+              "default": false,
+              "showIf": {
+                "key": "blockBase",
+                "equals": ""
+              }
+            },
+            {
+              "key": "structurePattern",
+              "type": "structure_pattern",
+              "label": "Pattern",
+              "help": "Layers from the bottom up, each seen from above with north at the top. A character stands for what its legend entry names: a block, a block tag (#minecraft:logs), the controller (exactly one cell) or any block. A space is any block. The check runs from the controller when it is placed and every half second.",
+              "showIf": {
+                "key": "structureController",
+                "equals": true
               }
             }
           ],
@@ -4614,10 +4754,21 @@
               "mcreator": "energyMaxExtract"
             },
             {
+              "key": "energyComparatorPower",
+              "type": "boolean",
+              "label": "Comparator output",
+              "help": "Comparators read the stored energy: 0 when empty, 15 when full. With items too, this energy signal wins over the item fill level of \"Comparator output\" in the inventory settings.",
+              "default": false,
+              "showIf": {
+                "key": "hasEnergyStorage",
+                "equals": true
+              }
+            },
+            {
               "key": "energyTransfer",
               "type": "select",
               "label": "Transfer with neighbours",
-              "help": "Each tick the block moves energy to or from the energy blocks next to it (cables, batteries, machines of any mod), within both blocks' input and output limits. Between two blocks of this mod that transfer, energy flows from the fuller to the emptier one.",
+              "help": "Each tick the block moves energy to or from the energy blocks next to it (cables, batteries, machines of any mod), within both blocks' input and output limits. Between two blocks of this mod: a generator that only pushes never takes energy back, a block that only pulls never gives it, and two blocks set to both (a cable and a battery) even out their fill ratios. Use Push for generators and Pull for machines and batteries that only store.",
               "default": "none",
               "options": [
                 {
@@ -4692,7 +4843,35 @@
                 "key": "energyTransfer",
                 "notEquals": "none"
               }
-            }
+            },
+            {
+                "key": "energyChargeSlot",
+                "type": "integer",
+                "label": "Charge the item in slot",
+                "help": "Each tick the block fills the item in this inventory slot (slot numbers start at 0) from its own energy, like a charging station: through the item's energy API, so batteries and powered tools of any mod work. -1 turns it off. The block's max output above limits how fast.",
+                "default": -1,
+                "min": -1,
+                "max": 255,
+                "step": 1,
+                "showIf": {
+                  "key": "hasEnergyStorage",
+                  "equals": true
+                }
+              },
+            {
+                "key": "energyChargeRate",
+                "type": "integer",
+                "label": "Charge per tick",
+                "help": "Most energy given to the item in one tick; the item's own input limit and the block's max output still apply.",
+                "default": 100,
+                "min": 0,
+                "max": 2147483647,
+                "step": 1,
+                "showIf": {
+                  "key": "energyChargeSlot",
+                  "notEquals": -1
+                }
+              }
           ]
         },
         {

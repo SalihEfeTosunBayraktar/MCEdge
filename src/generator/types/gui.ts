@@ -44,6 +44,8 @@ import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../type
  *     the first frame until then). Toggle buttons play on the game clock, state images as restartAnimation says.
  *   { kind: "slot", x, y (18x18 frame), id (inventory slot), output (no placing), limit (only this item), allowed ([{ item }]: items or #tags it accepts),
  *     locked (no placing or taking), lockCondition (logic procedure: locked while it is true),
+ *     filterCondition (Q447: logic procedure with itemstack, world, x, y, z: the item is accepted while it returns true, for
+ *     players and, on a block's GUI, for hoppers and pipes too),
  *     keepOnClose (an unbound GUI does not give its item back when it closes: display slots) }
  * Q273: image, image_button, toggle_button and state_image take opacity (0-100), tint ("#rrggbb", multiplied) and
  * tintStrength (0-100), baked into their copied textures on visible pixels only (src/resources/imageFilter.ts).
@@ -94,6 +96,8 @@ export interface GuiWidget {
   allowed?: unknown;
   locked?: boolean;
   lockCondition?: string;
+  /** slot (Q447): logic procedure (itemstack, world, position) the item must pass, with `limit`/`allowed`. */
+  filterCondition?: string;
   keepOnClose?: boolean;
   /** button: draws nothing, only its area is clickable. */
   invisible?: boolean;
@@ -554,7 +558,10 @@ function menuSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
     const accepts = entries.map((ref) => ref.startsWith("#")
       ? (legacy ? `stack.getItem().is(${itemTagExpr(env, ref)})` : `stack.is(${itemTagExpr(env, ref)})`)
       : `${jstr(ref)}.equals(String.valueOf(${key}))`);
-    const filter = accepts.length ? `(${accepts.join(" || ")})` : undefined;
+    // Q447: a condition procedure (item, world, position) adds to the list: the item must match both. The client
+    // lets it pass (recipes and fuel values live on the server); the server's slot decides.
+    const rule = str(s.filterCondition) ? procedureCallById(env, s.filterCondition, { ...deps("this.entity"), itemstack: "stack" }, `gui/${gui.id}`, "logic")?.replaceAll("this.", `${cls}.this.`) : undefined;
+    const filter = [accepts.length ? `(${accepts.join(" || ")})` : "", rule ? `(${cls}.this.world.isClientSide() || ${rule})` : ""].filter(Boolean).join(" && ") || undefined;
     // Locks and the filter add up: a locked slot takes nothing, an unlocked one only what the filter lets in.
     if (s.locked === true) members.push(`@Override public boolean mayPlace(${N.Stack} stack) { return false; }`, `@Override public boolean mayPickup(${N.Player} player) { return false; }`);
     else if (lock) members.push(`@Override public boolean mayPlace(${N.Stack} stack) { return !${lock}${filter ? ` && ${filter}` : ""}; }`, `@Override public boolean mayPickup(${N.Player} player) { return !${lock}; }`);

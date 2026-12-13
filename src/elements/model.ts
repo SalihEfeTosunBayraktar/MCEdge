@@ -7,12 +7,13 @@
 import EN from "../../config/ui-strings/en.json" with { type: "json" };
 import { isPotionItem, parseItemRef, VANILLA_POTIONS } from "./itemData.ts";
 import { upgradeTimingFields } from "./transitions.ts";
+import { ANY, CONTROLLER, DEFAULT_PATTERN, patternProblems, readPattern } from "./structurePattern.ts";
 
 export const FIELD_TYPES = [
   "text", "multiline", "integer", "number", "boolean", "select", "multiselect", "texture", "model", "sound",
   "color", "item", "block", "entity", "biome", "effect", "enchantment", "potion", "particle", "dimension",
   "damage_type", "villager_profession", "structure", "attribute", "tag", "element", "procedure", "range", "vector",
-  "list", "map", "recipe_grid", "gui_layout", "blockly", "tab_order", "font",
+  "list", "map", "recipe_grid", "gui_layout", "blockly", "tab_order", "font", "structure_pattern",
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -178,6 +179,8 @@ export function defaultValue(field: FieldDef): unknown {
       return { x: 0, y: 0, z: 0 };
     case "recipe_grid":
       return Array((field.size ?? 3) ** 2).fill("");
+    case "structure_pattern":
+      return structuredClone(DEFAULT_PATTERN);
     default:
       return "";
   }
@@ -346,7 +349,7 @@ export interface ValidationContext {
 /** Registry kinds whose ids only the mod's elements can provide: an id of the mod's namespace that no element makes is broken. The others may come from data packs. */
 export const OWN_CHECKED_KINDS: readonly string[] = ["item", "block", "entity", "effect", "potion", "particle"];
 /** Widget keys of a GUI layout that name a procedure, and those that name a texture (shared with the reference scanner and the texture use). */
-export const GUI_WIDGET_PROCEDURES = ["procedure", "textProcedure", "condition", "lockCondition", "stateProcedure"];
+export const GUI_WIDGET_PROCEDURES = ["procedure", "textProcedure", "condition", "lockCondition", "filterCondition", "stateProcedure"];
 export const GUI_WIDGET_IMAGES = ["image", "hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"];
 const MODEL_EXTENSIONS = ["json", "obj", "java", "bbmodel"];
 
@@ -384,7 +387,9 @@ export type CheckCode =
   // A text's font the project does not have (Q359).
   | "fontMissing"
   // References to a sound event, a model file, a structure template or a translation key the project does not have (Q399).
-  | "soundMissing" | "modelMissing" | "structureMissing" | "translationKeyMissing";
+  | "soundMissing" | "modelMissing" | "structureMissing" | "translationKeyMissing"
+  // Multiblock structure patterns (Q441).
+  | "patternShape" | "patternLegendKey" | "patternKey" | "patternController" | "patternEmpty";
 export type CheckValues = Record<string, string | number | undefined>;
 /** A project-level problem: an English message (MCP, CLI) and, for the app, a check code with its values (KUYRUK 157). */
 export interface ProjectIssue { path: string; message: string; code?: CheckCode; values?: CheckValues }
@@ -535,6 +540,14 @@ function validateValue(field: FieldDef, value: unknown, path: string, scope: Sco
       if (!Array.isArray(value) || value.length !== size) return fail("slots", { count: size });
       value.forEach((slot, i) => slot === "" || checkRef("item", true, slot, `${path}[${i}]`, ctx, fail, !!field.potionData));
       if (value.every((slot) => slot === "")) fail("ingredient");
+      return;
+    }
+    case "structure_pattern": {
+      if (typeof value !== "object" || Array.isArray(value)) return fail("map");
+      const pattern = readPattern(value);
+      for (const problem of patternProblems(pattern)) fail(problem.code, problem.values);
+      // A legend entry names a block, a block tag, the controller or "any".
+      pattern.legend.forEach((entry, i) => entry.block !== CONTROLLER && entry.block !== ANY && checkRef("block", true, entry.block, `${path}.legend[${i}].block`, ctx, fail));
       return;
     }
     case "list": {

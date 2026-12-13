@@ -39,8 +39,8 @@ const STEPS: Record<string, string[]> = {
   profile: ["action"],
   wait: ["ticks"],
 };
-const READS = ["var", "block", "blockdata", "count", "inventory", "position", "menu", "slot", "bubble", "world"];
-const READ_NEEDS: Record<string, string[]> = { var: ["name"], block: ["pos"], blockdata: ["pos", "key"] };
+const READS = ["var", "block", "blockdata", "count", "inventory", "position", "menu", "slot", "mayPlace", "bubble", "world"];
+const READ_NEEDS: Record<string, string[]> = { var: ["name"], block: ["pos"], blockdata: ["pos", "key"], mayPlace: ["slot", "item"] };
 
 /** What is wrong with a scenario, so a run does not start a build and a server for a typo. */
 export function scenarioProblems(scenario: unknown): string[] {
@@ -96,6 +96,10 @@ export interface ProbeResult {
   failed: number;
   errors: number;
   fatal?: string;
+  /** Set by runProbe: no step failed or threw, no fatal error. */
+  ok?: boolean;
+  /** Set by runProbe: one line per failed or throwing step, with the exception text. */
+  failures?: string[];
   steps: { op: string; label?: string; value?: unknown; expected?: unknown; pass?: boolean; error?: string; messages?: Record<string, string[]>; tick: number; ms: number }[];
 }
 

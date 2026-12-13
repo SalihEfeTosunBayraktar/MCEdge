@@ -44,6 +44,7 @@ Common keys: `key` (property name in the element JSON), `type`, `label`, `help`,
 | `list` | array of objects | `fields`: sub-field definitions, `minItems`, `maxItems` |
 | `map` | object of key to value | `keyField`, `valueField`; `modelField` (a sibling `model` field) makes it the texture slots of that model, listed by the editor, e.g. the block's `customModelTextures` |
 | `recipe_grid` | 3x3 or 2x2 slots of item refs | `size` |
+| `structure_pattern` | `{ layers: string[][], legend: { key, block }[] }`, a multiblock shape (dedicated editor), see Multiblock structures | |
 | `gui_layout` | GUI widgets (dedicated editor): array of `{ kind, name?, x, y, ... }`, see below | |
 | `blockly` | procedure block tree (dedicated editor) | |
 
@@ -78,7 +79,7 @@ widget's lang key `gui.<modid>.<gui>.<name>`.
 | `checkbox` | `text`, `checked` |
 | `image` | `image` (project PNG), `width`, `height` (default: the image size, one frame of an animation), `condition`, `z`. A vertical strip with a `.mcmeta` animation (or `animated`, with `frameTime` ticks per frame and `frameCount` frames) plays one frame at a time, in the game and on the editor canvas |
 | `state_image` | KUYRUK 186: `width`, `height` (default 16), `states` (one or more `{ image, frame, condition }`: each state its own picture, a `.mcmeta` animation playing; `frame` shows only that square frame of a vertical strip, still), `stateProcedure` (number, read on the client: the state's index from 0, kept inside the list; with `stateValue` `percent` 0-100 spread evenly over the states), without it the first state whose `condition` (logic) holds, a state without one always qualifies, none: nothing drawn; `updateTicks` (read once every N ticks, default 0: every frame), `restartAnimation` (an animated state starts from its first frame when it becomes the shown one), `condition`, `z`; overlays too (a gauge of N pictures is one widget with a number `stateProcedure`, e.g. a fuel percentage with `stateValue` `percent`; the procedure may read the player, the world and its position). The editor lists the states with their previews, shows the chosen one (`previewState`, editor only) on the canvas and splits a strip into one state per frame |
-| `slot` | `id` (inventory slot), `output` (no placing), `limit` (only this item), `allowed` (place filter: rows `{ "item": "etreco:ticket" }` or `{ "item": "#forge:battery" }`, an item id or an item tag, `#forge:` tags become `#c:` from 1.21; any row matches, with `limit` too; none: anything; it adds to `locked`/`lockCondition`: a locked slot takes nothing, and shift click only moves a stack into a slot that accepts it), `locked` (no placing or taking), `lockCondition` (logic procedure: locked while it is true); x, y is the 18x18 frame |
+| `slot` | `id` (inventory slot), `output` (no placing), `limit` (only this item), `allowed` (place filter: rows `{ "item": "etreco:ticket" }` or `{ "item": "#forge:battery" }`, an item id or an item tag, `#forge:` tags become `#c:` from 1.21; any row matches, with `limit` too; none: anything; it adds to `locked`/`lockCondition`: a locked slot takes nothing, and shift click only moves a stack into a slot that accepts it), `locked` (no placing or taking), `lockCondition` (logic procedure: locked while it is true), `filterCondition` (Q447: logic procedure with `itemstack`, `world`, `x`, `y`, `z`: the slot accepts an item only while it returns true, e.g. `item_burn_time > 0` for a fuel slot or `recipe_find` not empty for an input slot; it adds to `limit`/`allowed`, applies to players, shift click and, in a block's bound GUI, to hoppers and pipes through the block's insert rules; the client does not ask it, the server decides); x, y is the 18x18 frame |
 
 `z` (image, state_image, label; integer -99 to 99, default 0) is the drawing order: higher draws on top, list order among equal
 ones. Above 0 draws over slots, items and buttons; 0 and below keeps the normal place (images under buttons and items,
@@ -327,7 +328,7 @@ leaves empty slots on 1.16.5 only, since newer tabs cannot show empty slots. MCP
 
 ### Block extra settings and scale
 
-A block's Extra settings page holds, in order: Scale, Spans several blocks (`multiBlock`), Seat, Advanced, then under one
+A block's Extra settings page holds, in order: Scale, Spans several blocks (`multiBlock`), Multiblock structure, Seat, Advanced, then under one
 "Block features" heading Ticking, Redstone, Light, Bonemeal, Flammability, Energy storage and Fluid tank, then the
 integration groups. Every group starts collapsed. The page replaces the former Seat, Advanced properties and Energy and
 fluid storage pages; field keys and `mcreator` mappings are unchanged. Scale (Q297): `scaleX`, `scaleY`, `scaleZ`
@@ -335,6 +336,48 @@ fluid storage pages; field keys and `mcreator` mappings are unchanged. Scale (Q2
 a tool that writes the fields sets each one). The scale applies to the model, boxes, seats and multi-block footprint
 around the bottom centre of the cell. The editor's 3D preview draws the scaled model with a one-block reference cube
 beside it (toggle).
+
+### Multiblock structures (Q441)
+
+A plain block (no base) becomes the controller of a structure with `structureController` (Extra settings page, group
+Multiblock structure); `structurePattern` (field type `structure_pattern`, shared rules `src/elements/structurePattern.ts`,
+generator `src/generator/structures.ts`) is its shape. `layers` go bottom to top; each layer is rows from north to south,
+each row a string from west to east, as seen from above. `legend` maps one character to a block id, a `#tag`,
+`controller` (exactly one cell) or `any`; a space is any block and `minecraft:air` must be air. Up to 16 on each side.
+Problems (`patternShape`, `patternLegendKey`, `patternKey`, `patternController`, `patternEmpty`) are validation errors.
+
+The controller's block entity checks the shape on its first tick and then every 10 ticks, in all four horizontal turns
+(a quarter clockwise turns `[x, z]` into `[-z, x]`); it checks the cached turn first, leaves the state alone while a
+cell is in an unloaded chunk, saves only the turn (`structure_turn`) and works the members out from it. Formed, it sets
+the `formed` block-state property (`true`/`false`, added to the controller and to every mod block the legend names by
+id), so a state override row (`states`, with the Q440 per-state glow) gives the formed look. Breaking a member or the
+controller unforms it at once. Members (mod blocks named by id; vanilla blocks and tags are only checked) get a block
+entity that links to the controller (`structure_link`) and forward to it: a right-click opens the controller's GUI or
+runs its right-click trigger, item and fluid access (hoppers, pipes) and energy reach the controller's storage
+(NeoForge capabilities registered ahead of the member's own, Fabric Transfer API and Team Reborn Energy, Forge 1.16.5
+`getCapability`). Procedures: `structure_formed(x, y, z)` (a controller or a member) and `structure_members(x, y, z)`
+(member cells, air cells left out; 0 unformed). Runtime check: `tools/codegen-test/q441-multiblock-check.ts --run`.
+
+### Items that store energy and charging stations (Q434)
+
+A tool's `usageCount` (Durability) of 0 makes it unbreakable (Q448), like an item without durability: 1.16.5 reads 0 uses as not damageable;
+the modern engines would make a tool that breaks at its first use, so the generator adds the `unbreakable` component there.
+
+`item` and `tool` have an Energy storage group (item: Inventory and more page; tool: Properties page): `hasEnergyStorage`
+(boolean), then, while it is on, `energyCapacity` (default 10000), `energyMaxReceive` and `energyMaxExtract` (the most one
+call moves in or out, default 500), `energyShowBar` (default on: a charge bar like a durability bar under the item and an
+"Energy: stored / capacity" tooltip line, English and Turkish in `config/item-energy.json`) and `energyBarColor` (default
+#d93a2b, shown while the bar is on). The bar replaces the durability bar of an item that also has durability. An energy
+item is one stack. Every engine keeps the amount where its energy API reads it and registers the item with that API, so
+chargers and machines of other mods fill and drain it: Forge 1.16.5 the `Energy` int of the stack's NBT and
+`CapabilityEnergy`; NeoForge a data component `<mod>:energy` with `Capabilities.EnergyStorage.ITEM` (1.21.5,
+`ComponentEnergyStorage`) or `Capabilities.Energy.ITEM` (26.3, `ItemAccessEnergyHandler`); Fabric Team Reborn Energy's own
+component with `EnergyStorage.ITEM` and `SimpleEnergyItem`. A block with energy storage and an inventory (`hasInventory`)
+can be a charging station: `energyChargeSlot` (the inventory slot, -1 off) and `energyChargeRate` (most energy per tick)
+fill the item in that slot through its energy API with the same move as the Q401 transfer, so the block's own max output
+limits it too. Procedure blocks (category `items`): `item_energy` (field `what`: stored or capacity), `item_energy_receive`
+and `item_energy_extract` (both give the amount that moved). Check: `node tools/codegen-test/q434-item-energy-check.ts`
+(`--run <engine>...` also runs a dedicated server per engine).
 
 ### Optional mod integrations
 
@@ -376,6 +419,20 @@ import menu. Per-face UV of a `.bbmodel` cube (`box_uv` off) reaches the ModelPa
 parts cannot take it, so those cubes use their box UV and the build warns. `translucentRender` draws the entity with
 the translucent render type (glass). With `ridable` on, the Behaviour page shows a 3D seat preview beside the fields:
 the model, the hit box, and a seated player dummy at each `seats` row (the driver row is marked).
+
+### Machine recipes (Q438)
+
+A `machine_recipe` element is one recipe of a machine you make: `machine` (an id such as `grinder`), `inputs` (items or
+`#tags`, each with a count), `outputs` (items with a count and a `chance` in percent), `time` in ticks and an optional
+energy cost (`usesEnergy`, then `energy`). It writes `data/<mod>/recipe(s)/<id>.json` of the recipe type `<mod>:machine`
+and, once on every engine, `<package>/procedures/MachineRecipes.java`: the recipe type, its serializer (Gson and
+`PacketBuffer` on 1.16.5, codecs on 1.21.5 and 26.3) and a lookup, so the recipes come from datapacks and reload with
+`/reload`. Procedures read them with `recipe_find` (the output stack of a machine and up to two input stacks, in either
+order), `recipe_find_output` (the second output and others, by index and a chance roll) and `recipe_find_number` (time,
+energy, number of outputs, how many of each input one run uses); `smelting_result` and `item_burn_time` are the vanilla
+furnace and fuel values. Recipe viewer (JEI / REI): a block with a recipe-viewer category lists the machine recipes of
+its `machine` id with plain item inputs; a recipe with a tag input is left out and the build warns, because the viewer
+pages take items only.
 
 ### Project block and item models
 
@@ -491,11 +548,33 @@ only; text: an enum of the allowed values) with their starting value. Each `stat
 or the block's own `facing`, `axis`, `face`, `waterlogged`) and gives the block another model (built-in shape,
 JSON/OBJ), textures and, with `hasCustomBoundingBox`, boxes while they all match; the first matching row wins. The
 blockstate file lists every combination of the properties the rows name (variants); `multipartModel` draws each
-matching row's model over the block's own instead. Item `customProperties` are numbers computed by procedures; a
+matching row's model over the block's own instead. A row's `emissive` (`inherit`, `on`, `off`, Q440) switches the glow of the block (`emissiveRendering`, full
+brightness) per state: the first matching row decides, `inherit` keeps the block's own setting. A block with
+`energyComparatorPower` (Q439) is a comparator output of its stored energy (0 empty, 15 full); it wins over the item
+fill level (`inventoryComparatorPower`) of a block that has both. Item `customProperties` are numbers computed by procedures; a
 `states` row switches the item to its model and texture while every listed property (custom, or `damaged`, `damage`,
 `lefthanded`, `cooldown`) is at least the listed value, first row first: model overrides on 1.16.5, nested
 `range_dispatch`/`condition`/`select` item models on 1.21.5 and 26.3, whose custom properties are registered range
 select properties (NeoForge event, Fabric client mixin). Code: `src/generator/states.ts`.
+
+Connected cable (Q449). Block states, `customProperties` and `states` rows already allow multipart models (`multipartModel`),
+but they only change through procedures. `connectedPattern` = `Cable` (pipes, cables, fences-like blocks) adds the
+automatic part: six boolean states `north`, `east`, `south`, `west`, `up`, `down` that say which neighbours the block
+reaches, kept up to date when it is placed and whenever a neighbour changes (updateShape). The block's own model is the
+centre; `connectedArmModel` (a project JSON/OBJ model drawn toward the north, turned by the blockstate for the other
+five; empty: a built-in 6x6 arm in the block's textures) is added for each true state, as multipart. A neighbour counts
+when it takes or gives energy on the face toward the block (`connectedEnergy`, default on: Forge capability, NeoForge
+`Capabilities.EnergyStorage`/`Energy`, Team Reborn Energy on Fabric), has an item inventory there
+(`connectedItems`, default off) or is the same block (`connectedSame`, default on). A cube model type also gets a
+built-in centre, the matching hitbox (one shape per combination) and an inventory model with two arms; a custom model
+keeps the block's `boundingBoxes`. Needs a plain block of one cell without rotation. Code:
+`src/generator/connectedBlock.ts`; check: `node tools/codegen-test/q448-tool-cable-energy-check.ts [--run <engine>]`.
+
+Energy between blocks of one mod (Q450). Roles decide: nothing is pushed into a block set to Push only and nothing is
+pulled from one set to Pull only, so a generator is never filled back. Two blocks set to Push and pull (a cable and a
+battery) are relays: energy goes from the fuller (by fill ratio) to the emptier, and only the amount that makes both
+ratios equal (capped by the rate), so a small cable next to a big battery no longer hands everything back and forth.
+A pusher or a puller ignores the ratio. Use Push for generators and Pull for machines and batteries that only store.
 
 ### showIf
 

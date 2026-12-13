@@ -972,9 +972,9 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       id: "item_tooltip", side: "client",
       member: {
         "1.16.5": (t) => ov(`public void appendHoverText(${LI}.ItemStack itemstack, net.minecraft.world.World world, java.util.List<net.minecraft.util.text.ITextComponent> tooltip, net.minecraft.client.util.ITooltipFlag flag)`,
-          `super.appendHoverText(itemstack, world, tooltip, flag);\nnet.minecraft.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.add(new net.minecraft.util.text.StringTextComponent(line));`),
+          `super.appendHoverText(itemstack, world, tooltip, flag);${more(t)}\nnet.minecraft.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.add(new net.minecraft.util.text.StringTextComponent(line));`),
         modern: (t) => ov(`public void appendHoverText(${MI}.ItemStack itemstack, ${MI}.Item.TooltipContext context, ${MI}.component.TooltipDisplay display, java.util.function.Consumer<net.minecraft.network.chat.Component> tooltip, ${MI}.TooltipFlag flag)`,
-          `super.appendHoverText(itemstack, context, display, tooltip, flag);\nnet.minecraft.world.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.accept(net.minecraft.network.chat.Component.literal(line));`),
+          `super.appendHoverText(itemstack, context, display, tooltip, flag);${more(t)}\nnet.minecraft.world.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.accept(net.minecraft.network.chat.Component.literal(line));`),
       },
     },
     {

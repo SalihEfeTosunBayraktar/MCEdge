@@ -64,7 +64,7 @@ export function registerScenarioTools(server: McpServer, root: string, runs: Run
       const problems = scenarioProblems(body);
       if (problems.length) throw new Error(`the scenario is not valid:\n${problems.join("\n")}`);
       const result = await runProbeOf(runs, root, engine, body, {}, timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS);
-      return json({ engine, ok: result.failed === 0 && result.errors === 0, ...result });
+      return json({ engine, ...result });
     }),
   );
 

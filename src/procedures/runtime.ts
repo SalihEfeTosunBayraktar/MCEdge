@@ -30,6 +30,11 @@ export function blockDataHolderSource(pkg: string): JavaSource {
 public interface BlockDataHolder {
 net.minecraft.nbt.CompoundTag blockData();
 
+/** The holder whose energy procedures move: this one, or the controller of the structure a member belongs to (Q441). */
+default BlockDataHolder energyHolder() {
+return this;
+}
+
 default int energy(boolean capacity) {
 return 0;
 }

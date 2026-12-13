@@ -65,13 +65,15 @@ for (const engine of engines) {
   assert.ok(cable.includes("dev.mcedge.et.block.entity.EnergyNode"), `${engine.id}: cable is an EnergyNode`);
   assert.ok(cable.includes(API[engine.id]), `${engine.id}: cable finds the neighbour through the engine's energy API`);
   assert.ok(cable.includes(`${Dir}.DOWN, ${Dir}.UP, ${Dir}.NORTH, ${Dir}.SOUTH, ${Dir}.WEST, ${Dir}.EAST}`), `${engine.id}: cable uses all six sides by default`);
-  assert.ok(cable.includes("if (fill < 0 || fill < own) moveEnergy(this.energyStorage, target, 64);"), `${engine.id}: cable pushes 64 per side, never into a fuller node`);
+  assert.ok(cable.includes("if (node == null || node.energyTakes())") && cable.includes("int limit = relay ? balance(") && cable.includes(": 64;") && cable.includes("if (limit > 0) moveEnergy(this.energyStorage, target, limit);"), `${engine.id}: cable pushes 64 per side, only into blocks that take energy`);
+  assert.ok(/energyGives\(\) \{\s*return true;/.test(cable) && /energyTakes\(\) \{\s*return false;/.test(cable) && cable.includes("boolean relay = false && "), `${engine.id}: a pusher is a source, not a relay`);
   assert.ok(!cable.includes("moveEnergy(target, this.energyStorage"), `${engine.id}: cable does not pull`);
   const puller = be("Puller");
   assert.ok(puller.includes(`ENERGY_SIDES = {${Dir}.UP, ${Dir}.WEST}`), `${engine.id}: puller sides west and up only`);
-  assert.ok(puller.includes("if (fill < 0 || fill > own) moveEnergy(target, this.energyStorage, 32);"), `${engine.id}: puller pulls 32 per side, never from an emptier node`);
+  assert.ok(puller.includes("if ((node == null || node.energyGives()))") && puller.includes("if (limit > 0) moveEnergy(target, this.energyStorage, limit);") && puller.includes(": 32;"), `${engine.id}: puller pulls 32 per side, only from blocks that give energy`);
   const hub = be("Hub");
-  assert.ok(hub.includes("int pushed = fill < 0 || fill < own ? moveEnergy(this.energyStorage, target, 10) : 0;") && hub.includes("if (pushed == 0 && (fill < 0 || fill > own)) moveEnergy(target, this.energyStorage, 10);"), `${engine.id}: hub pushes, then pulls when nothing was pushed`);
+  assert.ok(hub.includes("int pushed = 0;") && hub.includes("if (limit > 0) pushed = moveEnergy(this.energyStorage, target, limit);") && hub.includes("if (pushed == 0 && (node == null || node.energyGives()))"), `${engine.id}: hub pushes, then pulls when nothing was pushed`);
+  assert.ok(hub.includes("boolean relay = true && node != null && node.energyGives() && node.energyTakes();") && hub.includes("private static int balance(double fromStored"), `${engine.id}: two both-blocks balance their fill ratios`);
   for (const id of ["Store", "Idle"]) {
     assert.ok(!be(id).includes("transferEnergy") && !be(id).includes("EnergyNode"), `${engine.id}: ${id} has no transfer`);
     assert.ok(!block(id).includes("getTicker"), `${engine.id}: ${id} does not tick`);

@@ -29,6 +29,7 @@ const LEFT_OUT: Record<string, string> = {
   "etr-runtime-check.sh": "needs the ETREconomy project",
   "legacy-vars-check.sh": "prints values for a person to read, no pass or fail",
   "server-run-tests.sh": "prints a summary, no pass or fail; every check here starts a server",
+  "q413-tasit-check.ts": "needs the converted tasit_modu workspace as an argument",
 };
 /** Scenario checks whose `--run` part reads one Minecraft version only. */
 const ONLY_ENGINES: Record<string, string[]> = { "fixed-time-check.ts": ["fabric-26.3", "neoforge-26.3"] };
@@ -69,7 +70,7 @@ function checks(): Check[] {
     if (script) {
       const engines = scriptEngines(file);
       if (engines.length) list.push({ name: file.replace(/\.sh$/, ""), engines, project: true, command: (e) => [gitBash, [`tools/codegen-test/${file}`, e]] });
-    } else if (file.endsWith("-check.ts") && /indexOf\("--run"\)|includes\("--run"\)/.test(readFileSync(join(TESTS, file), "utf8"))) {
+    } else if (file.endsWith("-check.ts") && !LEFT_OUT[file] && /indexOf\("--run"\)|includes\("--run"\)/.test(readFileSync(join(TESTS, file), "utf8"))) {
       list.push({ name: file.replace(/\.ts$/, ""), engines: ONLY_ENGINES[file] ?? ENGINES, project: false, command: (e) => [process.execPath, [`tools/codegen-test/${file}`, "--run", e]] });
     }
   }

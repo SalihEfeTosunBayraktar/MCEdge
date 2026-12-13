@@ -362,6 +362,12 @@ ${legacy ? `        player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F :
         return describe(player.containerMenu.getSlot(index).getItem());
     }
 
+    /** Whether the open menu's slot takes the item (Slot.mayPlace, what a click and a shift click ask on the server). */
+    static boolean mayPlace(Object object, int index, String id, int count) {
+        ${N.Player} player = (${N.Player}) object;
+        return player.containerMenu.getSlot(index).mayPlace(stack(id, count, ""));
+    }
+
     static void setSlot(Object object, int index, String id, int count) {
         ${N.Player} player = (${N.Player}) object;
         player.containerMenu.getSlot(index).set(id.isEmpty() ? ${N.ItemStack}.EMPTY : stack(id, count, ""));

@@ -62,12 +62,12 @@ export function procedureFieldUses(project: ProjectLike, types: ReadonlyMap<stri
         for (const state of states) {
           if (typeof state.condition === "string" && state.condition) uses.push({ typeId, elementId: element.id, fieldKey: "states.condition", procedureId: state.condition, trigger: "gui_widget", provided: ["x", "y", "z", "world", "entity"], side: "client" });
         }
-        for (const fieldKey of ["condition", "textProcedure", "lockCondition", "stateProcedure"]) {
+        for (const fieldKey of ["condition", "textProcedure", "lockCondition", "filterCondition", "stateProcedure"]) {
           const procedureId = widget[fieldKey];
           if (typeof procedureId !== "string" || !procedureId) continue;
           // A label text that needs the server is computed there by the menu and synced (KUYRUK 105).
-          const side = fieldKey === "lockCondition" || (fieldKey === "textProcedure" && usesServerBlocks(procedureId, programs)) ? "server" : "client";
-          uses.push({ typeId, elementId: element.id, fieldKey, procedureId, trigger: "gui_widget", provided: ["x", "y", "z", "world", "entity"], side });
+          const side = fieldKey === "lockCondition" || fieldKey === "filterCondition" || (fieldKey === "textProcedure" && usesServerBlocks(procedureId, programs)) ? "server" : "client";
+          uses.push({ typeId, elementId: element.id, fieldKey, procedureId, trigger: "gui_widget", provided: fieldKey === "filterCondition" ? ["x", "y", "z", "world", "entity", "itemstack"] : ["x", "y", "z", "world", "entity"], side });
         }
       }
     }

@@ -27,7 +27,7 @@ copyFileSync(join(import.meta.dirname, "..", "..", "examples", "hello", "texture
 const types = [...typeRegistry().types];
 // Items and blocks first: a later type's required item or block field starts as the mod's first one, as in the editor.
 types.sort((a, b) => Number(b.id === "item" || b.id === "block") - Number(a.id === "item" || a.id === "block") || (a.id === "item" ? -1 : b.id === "item" ? 1 : 0));
-assert.equal(types.length, 41, "the check covers every element type");
+assert.equal(types.length, 42, "the check covers every element type");
 
 const made = new Map<string, Element[]>();
 const first = (kind: "item" | "block") => REGISTRY_PROVIDERS[kind].flatMap((typeId) => made.get(typeId) ?? [])[0];
@@ -67,6 +67,7 @@ const USER_INPUT: Record<string, Record<string, unknown>> = {
   fluid: { bucketName: "Bucket" },
   function: { name: "new_function" },
   game_rule: { description: "Description" },
+  machine_recipe: { inputs: [{ item: "minecraft:cobblestone", count: 1 }], outputs: [{ item: "minecraft:gravel", count: 1, chance: 100 }] },
   potion_item: { potionName: "Potion", splashName: "Splash Potion", lingeringName: "Lingering Potion", arrowName: "Tipped Arrow" },
   recipe: { recipeSlots: ["minecraft:stick", "", "", "", "", "", "", "", ""] },
   structure: { structure: "minecraft:igloo/top", restrictionBiomes: [{ biome: "minecraft:plains" }] },

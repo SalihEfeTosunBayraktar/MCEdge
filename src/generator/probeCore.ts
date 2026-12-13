@@ -106,6 +106,12 @@ ${table}
                     Throwable cause = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
                     record.addProperty("error", cause.getClass().getSimpleName() + ": " + cause.getMessage());
                     errors++;
+                    // A step that threw has no value to match: it fails its expectation (Q444), never passes it silently.
+                    if (step.has("expect")) {
+                        record.add("expected", step.get("expect"));
+                        record.addProperty("pass", false);
+                        failed++;
+                    }
                 }
                 record.addProperty("tick", tick);
                 record.addProperty("ms", Math.round((System.nanoTime() - started) / 1000.0) / 1000.0);
@@ -413,6 +419,7 @@ ${table}
                 case "position": return ${mod}ProbeGame.position(player(s, "player"));
                 case "menu": return ${mod}ProbeGame.menu(player(s, "player"));
                 case "slot": return ${mod}ProbeGame.slot(player(s, "player"), (int) number(s, "slot", 0));
+                case "mayPlace": return ${mod}ProbeGame.mayPlace(player(s, "player"), (int) number(s, "slot", 0), required(s, "item"), (int) number(s, "count", 1));
                 case "bubble": return bubble(player(s, "player"));
                 case "world": return ${mod}ProbeGame.world(server);
                 default: throw new IllegalArgumentException("unknown read \"" + what + "\"");

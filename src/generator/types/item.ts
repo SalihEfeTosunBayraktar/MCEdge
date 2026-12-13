@@ -3,6 +3,7 @@ import { idExpr, itemExpr, itemTagExpr, itemForm, itemPkg, jfloat, list, meleeMo
 import { guiIcon, isBuiltinItemModel, itemRows, itemTraits, modelParent, override } from "../itemTraits.ts";
 import { isJavaItemModel, javaItemModel } from "../javaModels.ts";
 import { itemStates } from "../states.ts";
+import { energyTexts, itemEnergy } from "../itemEnergy.ts";
 import { procedureBuild, procedureCallById, procedureMembers } from "../procedures.ts";
 import { qualifiedName } from "../../procedures/javaNames.ts";
 import { guiSlots, menusClass, openGuiCall } from "./gui.ts";
@@ -36,6 +37,8 @@ function element(item: Element, env: GenEnv) {
   const ranged = item.enableRanged === true;
   const useTicks = Number(item.useDuration) > 0 || !ranged ? Number(item.useDuration) : RANGED_USE_TICKS;
   const disc = item.isMusicDisc === true;
+  const energy = itemEnergy(env, item);
+  const energyLine = energy && item.energyShowBar !== false ? energy.tooltip : undefined;
   const traits = itemTraits(env, {
     id: item.id,
     rarity: item.rarity,
@@ -43,6 +46,7 @@ function element(item: Element, env: GenEnv) {
     glow: item.glowCondition,
     // A tooltip procedure replaces the fixed lines.
     tooltip: str(item.specialInformationProcedure) ? "" : item.specialInformation,
+    tooltipExtra: str(item.specialInformationProcedure) ? undefined : energyLine,
     enchantability: Number(item.enchantability),
     repairItems: itemRows(item.repairItems),
     durability,
@@ -69,6 +73,7 @@ function element(item: Element, env: GenEnv) {
     {
       ...(rightClick ? { onRightClickedInAir: rightClick } : {}), ...(eatRef ? { onFinishUsingItem: stackExpr(env, eatRef) } : {}),
       ...(shooting?.release ? { onStoppedUsing: shooting.release } : {}), ...(shooting?.tick ? { everyTickWhileUsing: shooting.tick } : {}),
+      ...(energyLine ? { specialInformationProcedure: energyLine("itemstack") } : {}),
     });
   if (opensGui && !procedures.handled.has("onRightClickedInAir")) members.push(useOpensGui(env, openGui, startUse));
   if (shooting) {
@@ -76,12 +81,16 @@ function element(item: Element, env: GenEnv) {
     if (shooting.release && !procedures.handled.has("onStoppedUsing")) members.push(releaseOverride(env, shooting.release));
     if (shooting.tick && !procedures.handled.has("everyTickWhileUsing")) members.push(useTickOverride(env, shooting.tick));
   }
-  if (legacy && opensGui && guiSlots(env.generated.gui!.find((g) => g.id === gui)!) > 0) members.push(legacyInventory(Number(item.inventorySize) || 1, Number(item.inventoryStackSize) || 64));
+  const legacyGui = legacy && opensGui && guiSlots(env.generated.gui!.find((g) => g.id === gui)!) > 0;
+  if (legacyGui) members.push(legacyInventory(Number(item.inventorySize) || 1, Number(item.inventoryStackSize) || 64, energy?.storage));
+  if (energy) members.push(...energy.members, ...(legacyGui || !energy.capabilityMember ? [] : [energy.capabilityMember]));
   const tags: TagEntry[] = [...traits.tags];
   const lang: Record<string, string> = {};
 
   // Durability makes an item unstackable; the stack size only applies without it.
-  if (durability <= 0 && Number(item.stackSize) !== 64) props.push(`.stacksTo(${item.stackSize})`);
+  // An item that stores energy is one stack (its amount belongs to the stack).
+  if (durability <= 0 && (energy || Number(item.stackSize) !== 64)) props.push(`.stacksTo(${energy ? 1 : item.stackSize})`);
+  if (energyLine) Object.assign(lang, energyTexts(env, "en_us"));
 
   if (food) {
     if (legacy) {
@@ -187,6 +196,8 @@ function element(item: Element, env: GenEnv) {
   return {
     ...itemForm(env, item.id, item.creativeTabs),
     superClass,
+    implementsClause: energy?.implementsClause ?? "",
+    ...(energy?.init.length ? { init: energy.init } : {}),
     superArgs: superArgs.replace("properties", ["properties", ...props].join("\n                ")),
     propsType: `${pkg}.Item.Properties`,
     members: [...members, ...procedures.members].join(""),
@@ -236,7 +247,7 @@ function itemGuiOpen(env: GenEnv, item: Element, gui: string): string {
  * 1.16.5: the inventory is an item handler capability, which Forge saves under the stack's `ForgeCaps.Parent` (the format
  * MCreator worlds use); the handler refuses the item itself, and the share tag carries the contents to the client.
  */
-function legacyInventory(size: number, limit: number): string {
+function legacyInventory(size: number, limit: number, energyStorage?: string): string {
   const ST = "net.minecraft.item.ItemStack";
   const NBT = "net.minecraft.nbt.CompoundNBT";
   const CAP = "net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY";
@@ -260,9 +271,11 @@ function legacyInventory(size: number, limit: number): string {
                 }
             });
 
-            @Override
+${energyStorage ? `            private final net.minecraftforge.common.util.LazyOptional<net.minecraftforge.energy.IEnergyStorage> energy = net.minecraftforge.common.util.LazyOptional.of(() -> ${energyStorage});
+
+` : ""}            @Override
             public <T> net.minecraftforge.common.util.LazyOptional<T> getCapability(net.minecraftforge.common.capabilities.Capability<T> capability, net.minecraft.util.Direction side) {
-                return capability == ${CAP} ? this.inventory.cast() : net.minecraftforge.common.util.LazyOptional.empty();
+                ${energyStorage ? `if (capability == net.minecraftforge.energy.CapabilityEnergy.ENERGY) return this.energy.cast();\n                ` : ""}return capability == ${CAP} ? this.inventory.cast() : net.minecraftforge.common.util.LazyOptional.empty();
             }
 
             @Override

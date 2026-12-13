@@ -164,16 +164,16 @@ export function resultJson(env: GenEnv, ref: string, count = 1): unknown {
  * Tooltip override adding the lines of a "specialInformation" field. 1.21.5+ hands a line consumer to items;
  * blocks get the same call through their block item.
  */
-export function tooltipMethod(env: GenEnv, text: string, target: "item" | "block"): string {
+export function tooltipMethod(env: GenEnv, text: string, target: "item" | "block", extra = ""): string {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
-  if (!lines.length) return "";
+  if (!lines.length && !extra) return "";
   if (env.mc === "1.16.5") {
     const getter = target === "item" ? "net.minecraft.world.World" : "net.minecraft.world.IBlockReader";
     return `
     @Override
     public void appendHoverText(net.minecraft.item.ItemStack stack, ${getter} world, java.util.List<net.minecraft.util.text.ITextComponent> tooltip, net.minecraft.client.util.ITooltipFlag flag) {
         super.appendHoverText(stack, world, tooltip, flag);
-${lines.map((line) => `        tooltip.add(${literal(env, line)});`).join("\n")}
+${[...lines.map((line) => `        tooltip.add(${literal(env, line)});`), ...(extra ? [`        ${extra}`] : [])].join("\n")}
     }
 `;
   }
@@ -181,7 +181,7 @@ ${lines.map((line) => `        tooltip.add(${literal(env, line)});`).join("\n")}
     @Override
     public void appendHoverText(net.minecraft.world.item.ItemStack stack, net.minecraft.world.item.Item.TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display, java.util.function.Consumer<net.minecraft.network.chat.Component> tooltip, net.minecraft.world.item.TooltipFlag flag) {
         super.appendHoverText(stack, context, display, tooltip, flag);
-${lines.map((line) => `        tooltip.accept(${literal(env, line)});`).join("\n")}
+${[...lines.map((line) => `        tooltip.accept(${literal(env, line)});`), ...(extra ? [`        ${extra}`] : [])].join("\n")}
     }
 `;
 }

@@ -220,6 +220,15 @@ function fieldSchema(field: FieldDef): object {
       };
     case "map":
       return { ...base, type: "object", additionalProperties: field.valueField ? fieldSchema(field.valueField) : {} };
+    case "structure_pattern":
+      // src/elements/structurePattern.ts: layers bottom to top of rows north to south, each a string west to east.
+      return {
+        ...base, type: "object", required: ["layers", "legend"],
+        properties: {
+          layers: { type: "array", items: { type: "array", items: { type: "string" } } },
+          legend: { type: "array", items: { type: "object", required: ["key", "block"], properties: { key: { type: "string", minLength: 1, maxLength: 1 }, block: { type: "string" } } } },
+        },
+      };
     case "gui_layout":
       return base;
     case "tab_order":

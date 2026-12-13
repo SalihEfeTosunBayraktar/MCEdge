@@ -4,6 +4,7 @@ import { layoutOf, preview, type Pixels } from "../../elements/guiDesign.ts";
 import type { Element } from "../../elements/model.ts";
 import { idExpr, itemExpr, jstr, list, pascal, str } from "../java.ts";
 import { readPng, writePng } from "../png.ts";
+import { buildWarning } from "../procedures.ts";
 import { modClassName } from "../registries.ts";
 import { imageStates, stateDraw, stateTextures, type GuiWidget } from "../types/gui.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
@@ -115,6 +116,22 @@ function guiPage(env: GenEnv, block: Element, recipes: Recipe[]): GuiPage | unde
   };
 }
 
+/**
+ * Q438: the machine_recipe elements of a machine block, the same data recipe_find reads, shown on its page. A recipe whose
+ * input is an item tag is left out (the page draws plain item stacks), with a build warning.
+ */
+function machineRecipes(env: GenEnv, block: Element, stacks: (rows: unknown) => Stack[]): Recipe[] {
+  const names = [String(block.id), `${env.modId}:${block.id}`];
+  return (env.generated.machine_recipe ?? []).filter((r: Element) => names.includes(str(r.machine).trim())).flatMap((r: Element) => {
+    if (list<Record<string, unknown>>(r.inputs).some((input) => str(input.item).startsWith("#"))) {
+      buildWarning(env, `machine_recipe/${r.id}: an input is an item tag, which the recipe viewer page of ${block.id} cannot draw; the recipe is left out there`);
+      return [];
+    }
+    const recipe = { inputs: stacks(r.inputs), outputs: stacks(r.outputs), time: Math.max(0, num(r.time)), energy: r.usesEnergy === true ? Math.max(0, num(r.energy)) : 0 };
+    return recipe.inputs.length && recipe.outputs.length ? [recipe] : [];
+  });
+}
+
 function machines(env: GenEnv): Machine[] {
   const stacks = (rows: unknown): Stack[] =>
     list<Record<string, unknown>>(rows).filter((r) => str(r.item)).map((r) => ({ item: str(r.item), count: Math.max(1, Math.min(64, Math.round(Number(r.count) || 1))) }));
@@ -122,6 +139,7 @@ function machines(env: GenEnv): Machine[] {
     const recipes = list<Record<string, unknown>>(b.rvRecipes).map((r) => ({
       inputs: stacks(r.inputs), outputs: stacks(r.outputs), time: Math.max(0, Math.round(Number(r.time) || 0)), energy: Math.max(0, Math.round(Number(r.energy) || 0)),
     })).filter((r) => r.inputs.length || r.outputs.length);
+    recipes.push(...machineRecipes(env, b, stacks));
     const gui = guiPage(env, b, recipes);
     return {
       id: b.id,

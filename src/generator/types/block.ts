@@ -19,8 +19,12 @@ import { tooltipProcedureMember } from "../tooltips.ts";
 import type { ElementContext, GenEnv, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
 import { isMultiBlock } from "../../elements/multiBlock.ts";
 import { multiBlockBase, multiBlockCells, PART_PROPERTY, multiBlockClass, multiBlockFields, multiBlockMembers, multiBlockstate, partBoxes } from "../multiBlock.ts";
+import { formedProperty, memberUseMembers, memberUseStatement, structureRole } from "../structures.ts";
 
 /** MCreator step sound names that differ from the SoundType constant. */
+/** Stands for the glow predicate of a block with state overrides until its rows are read (Q440). */
+const EMISSIVE_TOKEN = "@@glow@@";
+
 const SOUNDS: Record<string, string> = {
   GROUND: "GRAVEL", PLANT: "GRASS", LILY_PADS: "LILY_PAD", CLOTH: "WOOL", SLIME: "SLIME_BLOCK", HONEY: "HONEY_BLOCK",
   CORAL: "CORAL_BLOCK", STEM: "HARD_CROP", HYPHAE: "STEM", ROOT: "ROOTS", NETHER_VINE: "WEEPING_VINES",
@@ -164,8 +168,11 @@ function element(block: Element, env: GenEnv): ElementContext {
   // A Java model (type 4) is drawn by a block entity renderer, so the block gets a block entity (without slots when it
   // has no inventory); a missing model falls back to the cube.
   if (render === 4 && !(base === "" && javaBlockModel(env, block, `${env.modId}:textures/block/${block.id}.png`))) render = 10;
+  // Q441: a structure controller or member keeps its structure in its block entity.
+  const role = structureRole(env, block);
+  block = { ...block, structureRole: role ?? "" };
   // Energy, tanks and the vibration listener (Q395) live in the block entity as well.
-  if ((render === 4 || isHologramSign(block) || block.hasEnergyStorage === true || block.isFluidTank === true || (block.sensitiveToVibration === true && !legacy)) && block.hasInventory !== true) {
+  if ((render === 4 || isHologramSign(block) || block.hasEnergyStorage === true || block.isFluidTank === true || (block.sensitiveToVibration === true && !legacy) || role) && block.hasInventory !== true) {
     block = { ...block, hasInventory: true, inventorySize: 0, guiBoundTo: "", openGUIOnRightClick: false, inventoryInSlotIDs: [], inventoryOutSlotIDs: [], noItemContainer: true };
   }
   const javaItem = render === 4 && !str(block.itemTexture) ? javaItemModel(env, block.id, str(block.customModelName), `${env.modId}:textures/block/${block.id}.png`) : undefined;
@@ -233,7 +240,10 @@ function element(block: Element, env: GenEnv): ElementContext {
   const furniture = builtInFurniture(pattern, render);
   const customShape = base === "" && (furniture || [2, 3, 4].includes(render) || !!scale);
   if ((block.hasTransparency === true || customShape || ["Leaves", "Door", "TrapDoor", "FlowerPot"].includes(base)) && block.isNotColidable !== true) props.push(".noOcclusion()");
-  if (block.emissiveRendering === true) props.push(env.mc === "26.3" ? ".emissiveRendering(s -> true)" : ".emissiveRendering((s, w, p) -> true)");
+  // Q440: state overrides can switch the glow on or off per state; the predicate is built once the rows are known.
+  const stateGlow = base === "" && !pattern && list<Record<string, unknown>>(block.states).some((row) => ["on", "off"].includes(str(row.emissive)));
+  if (stateGlow) props.push(env.mc === "26.3" ? `.emissiveRendering(state -> ${EMISSIVE_TOKEN})` : `.emissiveRendering((state, w, p) -> ${EMISSIVE_TOKEN})`);
+  else if (block.emissiveRendering === true) props.push(env.mc === "26.3" ? ".emissiveRendering(s -> true)" : ".emissiveRendering((s, w, p) -> true)");
   // 26.x marks the position to post-process (vanilla's postProcessSelf); before, a predicate.
   if (block.hasPostProcess === true) props.push(env.mc === "26.3" ? ".postProcess((s, w, p) -> p)" : ".hasPostProcess((s, w, p) -> true)");
   if (block.forceRedstoneConductor === true) props.push(".isRedstoneConductor((s, w, p) -> true)");
@@ -329,14 +339,19 @@ function element(block: Element, env: GenEnv): ElementContext {
     stateProps.push("WATERLOGGED");
   }
   if (pattern) {
-    const code = patternCode(env, pattern);
+    const code = patternCode(env, pattern, block);
     fields.push(...code.fields);
     defaults.push(...code.defaults);
     stateProps.push(...code.stateProps);
     members.push(...code.members);
   }
   // Custom properties and state rows (plain blocks): extra state properties, per-state models and boxes.
-  const customProps = base === "" ? blockProperties(env, block) : [];
+  const formed = role ? formedProperty(env) : undefined;
+  const customProps = (base === "" ? blockProperties(env, block) : []).filter((p) => {
+    if (!formed || p.name !== formed.known[0]) return true;
+    procedureBuild(env).warnings.push(`block/${id}: the custom property "${p.name}" is the structure's own formed property; it is left out`);
+    return false;
+  });
   if (base !== "" && list(block.customProperties).length) procedureBuild(env).warnings.push(`block/${id}: custom properties are only generated for blocks without a base`);
   const propCode = propertyCode(env, customProps);
   fields.push(...propCode.fields);
@@ -349,6 +364,12 @@ function element(block: Element, env: GenEnv): ElementContext {
   if (rotation === 5) known.set("axis", ["x", "y", "z"]);
   if ((rotation === 1 || rotation === 3) && block.enablePitch === true) known.set("face", ["floor", "wall", "ceiling"]);
   if (waterlogged) known.set("waterlogged", ["false", "true"]);
+  if (formed) {
+    fields.push(formed.field);
+    defaults.push(formed.default);
+    stateProps.push(formed.name);
+    known.set(...formed.known);
+  }
   const rows = base === "" && !pattern ? stateRows(env, block, known) : [];
   if (pattern && list(block.states).length) procedureBuild(env).warnings.push(`block/${id}: connected furniture has no state overrides; they are left out`);
   if (stateProps.length) {
@@ -440,7 +461,10 @@ ${facings("ceiling")}
       : shapeBody(boxes);
     members.push(override(`public ${n.shape} getShape(${S} state, ${n.getter} world, ${n.pos} pos, ${n.ctx} context)`, own + body));
   }
-  if (stateShapes.length) members.push(stateHelper(env));
+  if (stateShapes.length || stateGlow) members.push(stateHelper(env));
+  // The first matching row decides, as for its model; a row that leaves the glow as it is gives the block's own setting.
+  const blockGlow = String(block.emissiveRendering === true);
+  const glow = rows.reduceRight((rest, r) => `${stateCondition(r)} ? ${{ on: "true", off: "false" }[str(r.row.emissive)] ?? blockGlow} : ${rest}`, blockGlow);
   if (block.hasTransparency === true && base === "" && !legacy) {
     members.push(override(`public ${n.shape} getVisualShape(${S} state, ${n.getter} world, ${n.pos} pos, ${n.ctx} context)`, `return ${n.shapes}.empty();`));
   }
@@ -650,6 +674,11 @@ ${facings("ceiling")}
     const rowBlock = { ...block, ...r.row, id, blockBase: "", customModelTextures: {} } as Element;
     models.push(...blockModels(rowBlock, env, rowRender, rside, rtex, scale).map((m) => ({ name: m.name === id ? `${id}_${sfx}` : m.name.replace(id, `${id}_${sfx}`), json: m.json })));
   }
+  // A structure member's right-click goes to the controller first (Q441), inside the block's own right-click if it has one.
+  const ownClick = signOpen(env, block) || (inventory?.openGui ?? "");
+  const ownUse = ownClick !== "" || str(block.onRightClicked) !== "";
+  const rightClick = role === "member" && ownUse ? [memberUseStatement(env), ownClick].filter(Boolean).join("\n        ") : ownClick;
+  if (role === "member") members.push(memberUseMembers(env, !ownUse));
   const blockRef = blockExpr(env, id);
   const client: Required<NonNullable<ElementContext["client"]>> = { colors: [], itemColors: [], setup: [] };
   // Q308: Fabric hooks for the beacon colour, enchanting power and fluid overlay.
@@ -694,15 +723,16 @@ ${facings("ceiling")}
     hasItem,
     hasInventory: block.hasInventory === true,
     noItemContainer: block.noItemContainer === true,
+    structureRole: role ?? "",
     itemConstant: derivedConstant(pascalConst(block), "Item"),
     wallConstant: derivedConstant(pascalConst(block), "Wall"),
     superClass: classes[base],
     interfaces: interfaceList([waterlogged ? (legacy ? "net.minecraft.block.IWaterLoggable" : `${blk}.SimpleWaterloggedBlock`) : "", inventory?.interface ?? "", plant?.interface ?? "", bonemeal?.interface ?? "", ...hooks.interfaces]),
-    superArgs,
+    superArgs: superArgs.replace(EMISSIVE_TOKEN, glow),
     propsType: legacy ? "net.minecraft.block.AbstractBlock.Properties" : `${blk}.state.BlockBehaviour.Properties`,
     fields: fields.map((f) => `    ${f}\n`).join(""),
     defaultState: (defaults.length ? `\n        this.registerDefaultState(this.stateDefinition.any()${defaults.join("")});` : "") + ctor.map((line) => `\n        ${line}`).join(""),
-    members: [...members, ...(plant ? [] : [placingCondition(env, block)]), ...(bonemeal ? [bonemeal.members] : []), ...blockProcedureMembers(env, block, signOpen(env, block) || (inventory?.openGui ?? ""), stripped !== "")].join(""),
+    members: [...members, ...(plant ? [] : [placingCondition(env, block)]), ...(bonemeal ? [bonemeal.members] : []), ...blockProcedureMembers(env, block, rightClick, stripped !== "")].join(""),
     // A sign item places the standing or the wall sign.
     itemSuperArgs: sign ? (legacy ? `properties${itemProps.join("")}, block, ${blockExpr(env, `${id}_wall`)}`
       : `block, ${blockExpr(env, `${id}_wall`)}, ${base === "Sign" && env.mc === "26.3" ? "net.minecraft.core.Direction.DOWN, " : ""}properties${itemProps.join("")}`)

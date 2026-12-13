@@ -111,6 +111,8 @@ if (runEngines.length) {
     const isCrop = (label: string, x: number, z: number, age: number) => command(label, `execute if block ${x} 101 ${z} minecraft:wheat[age=${age}]`, 1);
     const steps = [
       { op: "command", command: "forceload add 0 0 40 40" },
+      // Random ticks would grow a replanted seed to age 1 before the check reads it (flaked on fabric-26.3).
+      command("no crop growth", `gamerule ${engine.endsWith("26.3") ? "random_tick_speed" : "randomTickSpeed"} 0`),
       { op: "wait", ticks: 20 },
       command("floor", "fill 0 100 0 40 100 40 minecraft:farmland[moisture=7]"),
       command("stone under the carts", "fill 4 100 4 4 100 4 minecraft:stone"),

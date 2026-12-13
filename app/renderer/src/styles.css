@@ -295,6 +295,24 @@ input[type="number"]::-webkit-inner-spin-button { opacity: .5; }
 .check-list { display: flex; flex-direction: column; gap: 0; max-height: 260px; overflow: auto; padding: 4px 8px; background: var(--slot); box-shadow: var(--well); }
 .check-list code { font-size: 11px; }
 .recipe-grid { display: grid; width: max-content; grid-template-columns: repeat(3, 44px); gap: 4px; padding: 4px; background: var(--slot); box-shadow: var(--well); }
+/* Multiblock structure pattern (Q441): size, layer tabs, the painted grid and its legend. */
+.spattern { display: flex; flex-direction: column; gap: 6px; }
+.spattern-size { display: flex; gap: 12px; }
+.spattern-size label { display: flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.spattern-size input { width: 56px; }
+.spattern-layers { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.spattern-layers .mbtn.on { color: var(--accent-fg); background: var(--accent); }
+.spattern-layers .fmeta { font-size: 11px; }
+.spattern-grid { display: grid; width: max-content; gap: 2px; padding: 4px; background: var(--slot); box-shadow: var(--well); }
+.spattern-cell { width: 24px; height: 24px; padding: 0; font: bold 12px var(--mono); color: var(--fg); background: var(--plank-2); box-shadow: var(--bevel); }
+.spattern-cell:hover { background: var(--hi); }
+.spattern-cell.k-any { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.spattern-cell.k-controller { color: var(--accent-fg); background: var(--accent); }
+.spattern-cell.k- { color: var(--danger); }
+.spattern-legend { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 4px 8px; }
+.spattern-key { width: 28px; height: 24px; padding: 0; font: bold 12px var(--mono); color: var(--fg); background: var(--plank-2); box-shadow: var(--bevel); }
+.spattern-key.on { color: var(--accent-fg); background: var(--accent); }
+.spattern-any { color: var(--fg-2); }
 .issues { margin: 0 0 8px; padding: 0; list-style: none; color: var(--danger); }
 .issues li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
 .issues code { color: var(--fg-2); }

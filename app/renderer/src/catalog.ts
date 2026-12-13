@@ -45,6 +45,7 @@ const KNOWN: CatalogEntry[] = [
   { typeId: "key_binding", key: "k", group: "interface", sprite: "key", label: "keyBinding" },
   { typeId: "living_entity", key: "e", group: "entities", sprite: "stalker", label: "livingEntity" },
   { typeId: "loot_table", key: "l", group: "world", sprite: "loot", label: "lootTable" },
+  { typeId: "machine_recipe", key: "", group: "world", sprite: "infuser", label: "machineRecipe" },
   { typeId: "overlay", key: "v", group: "interface", sprite: "gui", label: "overlay" },
   { typeId: "painting", key: "", group: "blocks", sprite: "flag", label: "painting" },
   { typeId: "particle", key: "y", group: "effects", sprite: "particle", label: "particle" },

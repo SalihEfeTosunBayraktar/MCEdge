@@ -30,8 +30,15 @@ if (-not (Test-Path (Join-Path $snapshot ".git"))) {
 Get-ChildItem $snapshot -Force | Where-Object Name -ne ".git" | Remove-Item -Recurse -Force
 $archive = Join-Path ([IO.Path]::GetTempPath()) "mcedge-public.tar"
 git -C $repo archive --format=tar -o $archive $Source
-tar -xf $archive -C $snapshot
+if ($LASTEXITCODE) { throw "git archive failed" }
+# Windows' own tar: Git's GNU tar (first on PATH under Git Bash) reads "C:\..." as a remote host and extracts nothing.
+$tar = Join-Path $env:SystemRoot "System32\tar.exe"
+& $tar -xf $archive -C $snapshot
+if ($LASTEXITCODE) { throw "tar failed" }
 Remove-Item $archive
+$expected = (git -C $repo ls-tree -r --name-only $Source | Measure-Object).Count
+$extracted = (Get-ChildItem $snapshot -Recurse -File -Force | Where-Object { $_.FullName -notmatch '\\\.git\\' } | Measure-Object).Count
+if ($extracted -lt $expected) { throw "snapshot has $extracted of $expected files; not committed" }
 
 # Drop the private paths.
 $ignored = Get-Content (Join-Path $repo ".publicignore") | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { $_.Trim() }

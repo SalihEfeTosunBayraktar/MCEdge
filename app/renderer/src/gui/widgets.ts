@@ -44,6 +44,7 @@ export interface Widget {
   limit?: string;
   locked?: boolean;
   lockCondition?: string;
+  filterCondition?: string;
   keepOnClose?: boolean;
   /** Editor only: the layer the widget is on (gui/layers.ts) and whether the canvas leaves it alone. */
   layer?: string;
@@ -412,6 +413,7 @@ export function widgetFields(kind: WidgetKind, overlay: boolean): FieldDef[] {
         ] }),
         f("locked", "boolean", "gui.field.locked", { help: t("gui.field.lockedHelp") }),
         f("lockCondition", "procedure", "gui.field.lockCondition", { help: t("gui.field.lockConditionHelp"), ...deps }),
+        f("filterCondition", "procedure", "gui.field.filterCondition", { help: t("gui.field.filterConditionHelp"), dependencies: ["x", "y", "z", "world", "entity", "itemstack"] }),
         f("keepOnClose", "boolean", "gui.field.keepOnClose", { help: t("gui.field.keepOnCloseHelp") })];
   }
 }

@@ -4,6 +4,7 @@ import { guiIcon, isBuiltinItemModel, itemRows, itemTraits, override } from "../
 import { isJavaItemModel, javaItemModel, type JavaItemModel } from "../javaModels.ts";
 import { customModel } from "../models.ts";
 import { procedureMembers } from "../procedures.ts";
+import { energyTexts, itemEnergy } from "../itemEnergy.ts";
 import type { GenEnv, TagEntry, TypeModule } from "../typeModule.ts";
 
 /** Vanilla tier -> block tag of blocks it cannot drop (1.21+) and harvest level (1.16.5). */
@@ -74,6 +75,10 @@ function element(tool: Element, env: GenEnv) {
     }
   }
 
+  // Durability 0 means unbreakable. The modern engines would build a component with 0 uses, which breaks the tool at
+  // the first use (damage 1 >= max 0); 1.16.5 reads 0 uses as "not damageable" by itself.
+  if (!legacy && tiered && !(durability > 0)) props.push(".component(net.minecraft.core.component.DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE)");
+
   let superClass = `${pkg}.Item`;
   let superArgs = "properties";
   const extraModifiers = modifierRows(tool.attributeModifiers);
@@ -141,12 +146,15 @@ function element(tool: Element, env: GenEnv) {
   const melee = (type === "Special" || type === "MultiTool") && legacy ? meleeModifiers(tool.damageVsEntity, tool.attackSpeed) : [];
   // A later attributes() call replaces the tool's own damage and speed, so they are repeated there.
   const modern = !legacy && extraModifiers.length && tiered ? meleeModifiers(tool.damageVsEntity, tool.attackSpeed) : [];
+  const energy = itemEnergy(env, tool);
+  const energyLine = energy && tool.energyShowBar !== false ? energy.tooltip : undefined;
   const traits = itemTraits(env, {
     id,
     rarity: tool.rarity,
     immuneToFire: tool.immuneToFire,
     glow: tool.glowCondition,
     tooltip: str(tool.specialInformationProcedure) ? "" : tool.specialInformation,
+    tooltipExtra: str(tool.specialInformationProcedure) ? undefined : energyLine,
     durability,
     stayInGrid: tool.stayInGridWhenCrafting,
     damageOnCrafting: tool.damageOnCrafting,
@@ -154,16 +162,20 @@ function element(tool: Element, env: GenEnv) {
     materialHandled: true,
   });
 
-  const procedures = procedureMembers(env, "tool", { ...tool, glowConditionProcedure: tool.glowCondition === true ? "" : tool.glowConditionProcedure }, dropTest ? { additionalDropCondition: dropTest } : {});
+  const procedures = procedureMembers(env, "tool", { ...tool, glowConditionProcedure: tool.glowCondition === true ? "" : tool.glowConditionProcedure },
+    { ...(dropTest ? { additionalDropCondition: dropTest } : {}), ...(energyLine ? { specialInformationProcedure: energyLine("itemstack") } : {}) });
   if (dropTest && !procedures.handled.has("additionalDropCondition")) members.push(override(`public boolean isCorrectToolForDrops(${state} blockstate)`, `return ${dropTest};`));
   const { javaProps, ...models } = toolModels(env, tool, type);
   return {
     ...itemForm(env, id, tool.creativeTabs),
     superClass,
+    implementsClause: energy?.implementsClause ?? "",
+    ...(energy?.init.length ? { init: energy.init } : {}),
+    ...(energyLine ? { lang: energyTexts(env, "en_us") } : {}),
     superArgs: superArgs.replace("properties", ["properties", ...props, ...traits.props, ...javaProps].join("\n                ")),
     propsType: `${pkg}.Item.Properties`,
     fields: fields.map((f) => `    ${f}\n`).join(""),
-    members: [...members, ...traits.members, ...procedures.members].join(""),
+    members: [...members, ...(energy ? [...energy.members, ...(energy.capabilityMember ? [energy.capabilityMember] : [])] : []), ...traits.members, ...procedures.members].join(""),
     ...models,
     tags: [...tags, ...traits.tags],
   };

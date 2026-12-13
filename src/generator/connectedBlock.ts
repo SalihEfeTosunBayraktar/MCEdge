@@ -13,10 +13,17 @@ import type { GenEnv } from "./typeModule.ts";
  * project model when one is chosen, else a built-in one with the block's textures, as the block itself is while its
  * model type is a full cube.
  *
+ * Cable (Q449): pipes, cables and fences-like blocks. The block's own model is the centre; six boolean states (north, east,
+ * south, west, up, down) say which neighbours it reaches and an arm model (drawn toward the north, turned for the others)
+ * is added for each. A neighbour counts when it takes energy (an energy capability on the face toward the cable), takes
+ * items (item capability) or is the same block, as the block's fields choose. The states are worked out when the block
+ * is placed and whenever a neighbour changes its shape update (the capability needs a real level, so a block read while
+ * the world is generated is left unconnected).
+ *
  * Models are drawn for a block facing north (the sofa's back to the south): the leg on the north west corner, the inner
  * corner with its second back on the west, the outer corner with its second front on the west.
  */
-export type Pattern = "Table" | "Sofa";
+export type Pattern = "Table" | "Sofa" | "Cable";
 
 const CORNERS: [string, string, string][] = [["leg_nw", "north", "west"], ["leg_ne", "north", "east"], ["leg_se", "south", "east"], ["leg_sw", "south", "west"]];
 const SHAPES = ["straight", "inner_left", "inner_right", "outer_left", "outer_right"];
@@ -25,7 +32,13 @@ const YAW: [string, number][] = [["north", 0], ["east", 90], ["south", 180], ["w
 const PARTS: Record<Pattern, Record<string, string>> = {
   Table: { leg: "connectedLegModel" },
   Sofa: { inner: "connectedInnerModel", outer: "connectedOuterModel", arm_left: "connectedLeftArmModel", arm_right: "connectedRightArmModel" },
+  Cable: { arm: "connectedArmModel" },
 };
+/** A cable's directions: blockstate turns (x for up and down, y around) and the arm box of each, in state bit order. */
+const REACH: { name: string; x?: number; y?: number; box: B }[] = [
+  { name: "north", box: [5, 5, 0, 11, 11, 5] }, { name: "east", y: 90, box: [11, 5, 5, 16, 11, 11] }, { name: "south", y: 180, box: [5, 5, 11, 11, 11, 16] },
+  { name: "west", y: 270, box: [0, 5, 5, 5, 11, 11] }, { name: "up", x: 270, box: [5, 11, 5, 11, 16, 11] }, { name: "down", x: 90, box: [5, 0, 5, 11, 5, 11] },
+];
 
 type B = [number, number, number, number, number, number];
 /** Boxes of the built-in models, facing north. */
@@ -37,6 +50,8 @@ const BOXES: Record<string, B[]> = {
   outer: [[0, 0, 0, 16, 8, 16], [12, 8, 12, 16, 16, 16]],
   arm_left: [[0, 8, 0, 2, 12, 12]],
   arm_right: [[14, 8, 0, 16, 12, 12]],
+  core: [[5, 5, 5, 11, 11, 11]],
+  arm: [[5, 5, 0, 11, 11, 5]],
 };
 /** Model part and extra turn of each sofa shape. */
 const SOFA_SHAPE: Record<string, [string, number]> = { straight: ["", 0], inner_left: ["inner", 0], inner_right: ["inner", 270], outer_left: ["outer", 0], outer_right: ["outer", 90] };
@@ -47,17 +62,17 @@ const turn = ([x1, y1, z1, x2, y2, z2]: B, quarters: number): B => (quarters % 4
 /** The block with its pattern's rotation, or without a pattern when it cannot have one. */
 export function connectedBlock(env: GenEnv, block: Element, oneCell: boolean, scaled: boolean): { block: Element; pattern?: Pattern } {
   const pattern = str(block.connectedPattern);
-  if (pattern !== "Table" && pattern !== "Sofa") return { block };
+  if (pattern !== "Table" && pattern !== "Sofa" && pattern !== "Cable") return { block };
   const warn = (text: string) => procedureBuild(env).warnings.push(`block/${block.id}: ${text}`);
   if (str(block.blockBase) !== "" || Number(block.renderType) === 4 || scaled || !oneCell) {
     warn("connected furniture needs a plain block of one cell, unscaled and without a Java model; the pattern is left out");
     return { block };
   }
   const rotation = Number(block.rotationMode);
-  const wanted = rotation === 1 || rotation === 3 ? rotation : pattern === "Sofa" ? 1 : 0;
+  const wanted = pattern === "Cable" ? 0 : rotation === 1 || rotation === 3 ? rotation : pattern === "Sofa" ? 1 : 0;
   const pitch = wanted !== 0 && block.enablePitch === true;
   if (wanted !== rotation || pitch) {
-    if (rotation !== 0) warn("connected furniture stands on the floor and faces horizontally; its other rotations are left out");
+    if (rotation !== 0) warn(pattern === "Cable" ? "a connected cable does not turn; its rotation is left out" : "connected furniture stands on the floor and faces horizontally; its other rotations are left out");
     return { block: { ...block, rotationMode: wanted, enablePitch: false }, pattern };
   }
   return { block, pattern };
@@ -67,7 +82,7 @@ export function connectedBlock(env: GenEnv, block: Element, oneCell: boolean, sc
 export const builtInFurniture = (pattern: Pattern | undefined, render: number) => pattern !== undefined && [10, 11, 110].includes(render);
 
 /** Fields, default state, state definition entries and members (the `connect` method the block's states go through). */
-export function patternCode(env: GenEnv, pattern: Pattern): { fields: string[]; defaults: string[]; stateProps: string[]; members: string[] } {
+export function patternCode(env: GenEnv, pattern: Pattern, block?: Element): { fields: string[]; defaults: string[]; stateProps: string[]; members: string[] } {
   const legacy = env.mc === "1.16.5";
   const P = legacy ? "net.minecraft.state" : "net.minecraft.world.level.block.state.properties";
   const S = legacy ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
@@ -76,6 +91,7 @@ export function patternCode(env: GenEnv, pattern: Pattern): { fields: string[]; 
   const Dir = legacy ? "net.minecraft.util.Direction" : "net.minecraft.core.Direction";
   const SR = legacy ? "net.minecraft.util.IStringSerializable" : "net.minecraft.util.StringRepresentable";
   const bool = (name: string) => `public static final ${P}.BooleanProperty ${name.toUpperCase()} = ${P}.BooleanProperty.create("${name}");`;
+  if (pattern === "Cable") return cableCode(env, block, bool);
   if (pattern === "Table") {
     const names = CORNERS.map(([name]) => name.toUpperCase());
     return {
@@ -154,9 +170,58 @@ ${YAW.map(([d]) => `        boolean ${d} = world.getBlockState(pos.${d}()).getBl
   };
 }
 
+/** The six connection states of a cable and the code that works them out from the neighbours. */
+function cableCode(env: GenEnv, block: Element | undefined, bool: (name: string) => string): { fields: string[]; defaults: string[]; stateProps: string[]; members: string[] } {
+  const legacy = env.mc === "1.16.5";
+  const S = legacy ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
+  const Getter = legacy ? "net.minecraft.world.IBlockReader" : "net.minecraft.world.level.BlockGetter";
+  const Pos = legacy ? "net.minecraft.util.math.BlockPos" : "net.minecraft.core.BlockPos";
+  const Dir = legacy ? "net.minecraft.util.Direction" : "net.minecraft.core.Direction";
+  const names = REACH.map((r) => r.name.toUpperCase());
+  const yes = (key: string, fallback: boolean) => (block?.[key] === undefined ? fallback : block[key] === true);
+  const checks: string[] = [];
+  if (yes("connectedEnergy", true)) checks.push(legacy ? "net.minecraftforge.energy.CapabilityEnergy.ENERGY"
+    : env.loader === "fabric" ? "team.reborn.energy.api.EnergyStorage.SIDED"
+      : `net.neoforged.neoforge.capabilities.Capabilities.${env.mc === "26.3" ? "Energy" : "EnergyStorage"}.BLOCK`);
+  if (yes("connectedItems", false)) checks.push(legacy ? "net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY"
+    : env.loader === "fabric" ? "net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED"
+      : `net.neoforged.neoforge.capabilities.Capabilities.${env.mc === "26.3" ? "Item" : "ItemHandler"}.BLOCK`);
+  const body = legacy
+    ? `net.minecraft.tileentity.TileEntity entity = world.getBlockEntity(other);
+        return entity != null && ${checks.length ? `(${checks.map((c) => `entity.getCapability(${c}, face).isPresent()`).join(" || ")})` : "false"};`
+    : `if (!(world instanceof net.minecraft.world.level.Level level)) return false;
+        return ${checks.length ? checks.map((c) => (env.loader === "fabric" ? `${c}.find(level, other, face) != null` : `level.getCapability(${c}, other, face) != null`)).join(" || ") : "false"};`;
+  return {
+    fields: REACH.map((r) => bool(r.name)),
+    defaults: names.map((n) => `.setValue(${n}, false)`),
+    stateProps: names,
+    members: [`
+    /** The state with an arm toward each neighbour this block reaches. */
+    private ${S} connect(${S} state, ${Getter} world, ${Pos} pos) {
+        if (state.getBlock() != this) return state;
+        return state${REACH.map((r) => `.setValue(${r.name.toUpperCase()}, joins(world, pos, ${Dir}.${r.name.toUpperCase()}))`).join("")};
+    }
+
+    private boolean joins(${Getter} world, ${Pos} pos, ${Dir} side) {
+        ${Pos} other = pos.relative(side);
+        ${Dir} face = side.getOpposite();${yes("connectedSame", true) ? `
+        if (world.getBlockState(other).getBlock() == this) return true;` : ""}
+        ${body}
+    }
+`],
+  };
+}
+
 /** The blockstate file: the block's own variants as multipart cases, with the pattern's parts. */
 export function patternBlockstate(pattern: Pattern, base: Record<string, unknown>, model: string): Record<string, unknown> {
   const turned = (name: string, y: number) => ({ model: name, ...(y % 360 ? { y: y % 360 } : {}) });
+  if (pattern === "Cable") {
+    const variants = Object.entries((base.variants ?? {}) as Record<string, unknown>);
+    return { multipart: [
+      ...variants.map(([key, apply]) => (key ? { when: Object.fromEntries(key.split(",").map((kv) => kv.split("="))), apply } : { apply })),
+      ...REACH.map((r) => ({ when: { [r.name]: "true" }, apply: { model: `${model}_arm`, ...(r.x ? { x: r.x } : {}), ...(r.y ? { y: r.y } : {}) } })),
+    ] };
+  }
   if (pattern === "Table") {
     const variants = Object.entries((base.variants ?? {}) as Record<string, unknown>);
     return { multipart: [
@@ -190,8 +255,8 @@ export function patternModels(env: GenEnv, pattern: Pattern, block: Element, bui
     out.push({ name: `${id}_${part}`, json: (kind && custom(name, kind)) || boxModel(BOXES[part], textures) });
   }
   if (builtIn) {
-    const own = pattern === "Table" ? "table" : "seat";
-    const extra = pattern === "Table" ? CORNERS.map((_, i) => turn(BOXES.leg[0], i)) : [...BOXES.arm_left, ...BOXES.arm_right];
+    const own = pattern === "Table" ? "table" : pattern === "Cable" ? "core" : "seat";
+    const extra = pattern === "Table" ? CORNERS.map((_, i) => turn(BOXES.leg[0], i)) : pattern === "Cable" ? [turn(BOXES.arm[0], 1), turn(BOXES.arm[0], 3)] : [...BOXES.arm_left, ...BOXES.arm_right];
     out.push({ name: id, json: boxModel(BOXES[own], textures) }, { name: `${id}_inventory`, json: boxModel([...BOXES[own], ...extra], textures) });
   }
   return out;
@@ -206,6 +271,19 @@ export function patternShape(env: GenEnv, pattern: Pattern): { fields: string[];
     const all = BOXES[key].map((b) => `${legacy ? "net.minecraft.block.Block" : "net.minecraft.world.level.block.Block"}.box(${turn(b, quarters).join(", ")})`);
     return all.length === 1 ? all[0] : `${Shapes}.or(${all.join(", ")})`;
   };
+  if (pattern === "Cable") {
+    const box = (b: B) => `${legacy ? "net.minecraft.block.Block" : "net.minecraft.world.level.block.Block"}.box(${b.join(", ")})`;
+    return {
+      fields: [`private static final ${Shape}[] BOXES = new ${Shape}[64];`, `static {
+        ${Shape}[] arms = {${REACH.map((r) => box(r.box)).join(", ")}};
+        for (int reach = 0; reach < 64; reach++) {
+            BOXES[reach] = ${box(BOXES.core[0])};
+            for (int i = 0; i < 6; i++) if ((reach >> i & 1) != 0) BOXES[reach] = ${Shapes}.or(BOXES[reach], arms[i]);
+        }
+    }`],
+      body: `return BOXES[${REACH.map((r, i) => `(state.getValue(${r.name.toUpperCase()}) ? ${1 << i} : 0)`).join(" + ")}];`,
+    };
+  }
   if (pattern === "Table") {
     return {
       fields: [`private static final ${Shape}[] BOXES = new ${Shape}[16];`, `static {

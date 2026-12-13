@@ -238,6 +238,7 @@
               "key": "usageCount",
               "type": "integer",
               "label": "Durability",
+              "help": "Uses before the tool breaks. 0 makes it unbreakable.",
               "default": 100,
               "min": 0,
               "max": 2147483647,
@@ -494,6 +495,86 @@
               "showIf": {
                 "key": "toolType",
                 "equals": "Special"
+              }
+            }
+          ]
+        },
+        {
+          "title": "Energy storage",
+          "fields": [
+            {
+              "key": "hasEnergyStorage",
+              "type": "boolean",
+              "label": "Stores energy",
+              "help": "The item holds energy like a battery: chargers and machines (of this mod or others) fill and drain it, and the procedure blocks 'energy of the item' work on it. The amount is kept on the stack across saves.",
+              "default": false
+            },
+            {
+              "key": "energyCapacity",
+              "type": "integer",
+              "label": "Capacity",
+              "default": 10000,
+              "min": 1,
+              "max": 2147483647,
+              "step": 1,
+              "showIf": {
+                "key": "hasEnergyStorage",
+                "equals": true
+              }
+            },
+            {
+              "key": "energyMaxReceive",
+              "type": "integer",
+              "label": "Max input per call",
+              "default": 500,
+              "min": 0,
+              "max": 2147483647,
+              "step": 1,
+              "showIf": {
+                "key": "hasEnergyStorage",
+                "equals": true
+              }
+            },
+            {
+              "key": "energyMaxExtract",
+              "type": "integer",
+              "label": "Max output per call",
+              "default": 500,
+              "min": 0,
+              "max": 2147483647,
+              "step": 1,
+              "showIf": {
+                "key": "hasEnergyStorage",
+                "equals": true
+              }
+            },
+            {
+              "key": "energyShowBar",
+              "type": "boolean",
+              "label": "Show charge bar",
+              "help": "Draws a bar under the item in inventories (like a durability bar) and adds an energy line to the tooltip. It replaces the durability bar of an item that also has durability.",
+              "default": true,
+              "showIf": {
+                "key": "hasEnergyStorage",
+                "equals": true
+              }
+            },
+            {
+              "key": "energyBarColor",
+              "type": "color",
+              "label": "Bar color",
+              "default": "#d93a2b",
+              "showIf": {
+                "all": [
+                  {
+                    "key": "hasEnergyStorage",
+                    "equals": true
+                  },
+                  {
+                    "key": "energyShowBar",
+                    "equals": true
+                  }
+                ]
               }
             }
           ]

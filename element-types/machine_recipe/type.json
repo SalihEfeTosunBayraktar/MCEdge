@@ -1,0 +1,120 @@
+{
+  "$schema": "../../schemas/element-type.schema.json",
+  "id": "machine_recipe",
+  "folder": "machine_recipes",
+  "name": "Machine recipe",
+  "icon": "gauge",
+  "langKey": null,
+  "description": "What a machine makes: the inputs it takes, the outputs it gives, how long it works and how much energy it uses. A datapack recipe that procedures look up with the Find machine recipe block.",
+  "pages": [
+    {
+      "id": "recipe",
+      "title": "Recipe",
+      "groups": [
+        {
+          "title": "Machine",
+          "fields": [
+            {
+              "key": "machine",
+              "type": "text",
+              "label": "Machine",
+              "default": "grinder",
+              "required": true,
+              "pattern": "^[a-z0-9_.:/-]+$",
+              "help": "The machine's name, written the same in the Find machine recipe block, for example the id of the machine block. Recipes of a machine block that has a recipe viewer category also show on its JEI / REI page."
+            },
+            {
+              "key": "inputs",
+              "type": "list",
+              "label": "Inputs",
+              "default": [],
+              "minItems": 1,
+              "help": "What the machine takes. An item tag takes any item of the tag. Every input needs a stack of at least its count.",
+              "fields": [
+                {
+                  "key": "item",
+                  "type": "item",
+                  "label": "Item or tag",
+                  "default": "",
+                  "allowTags": true
+                },
+                {
+                  "key": "count",
+                  "type": "integer",
+                  "label": "Count",
+                  "default": 1,
+                  "min": 1,
+                  "max": 64
+                }
+              ]
+            },
+            {
+              "key": "outputs",
+              "type": "list",
+              "label": "Outputs",
+              "default": [],
+              "minItems": 1,
+              "help": "What the machine gives. The first output is the main one; the others are extras a procedure can give out with their chance.",
+              "fields": [
+                {
+                  "key": "item",
+                  "type": "item",
+                  "label": "Item",
+                  "default": ""
+                },
+                {
+                  "key": "count",
+                  "type": "integer",
+                  "label": "Count",
+                  "default": 1,
+                  "min": 1,
+                  "max": 64
+                },
+                {
+                  "key": "chance",
+                  "type": "integer",
+                  "label": "Chance (%)",
+                  "default": 100,
+                  "min": 1,
+                  "max": 100,
+                  "help": "100: always. Find machine recipe output rolls this when asked for an output."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Processing",
+          "fields": [
+            {
+              "key": "time",
+              "type": "integer",
+              "label": "Time (ticks)",
+              "default": 100,
+              "min": 0,
+              "help": "How long one run takes, 20 ticks to a second."
+            },
+            {
+              "key": "usesEnergy",
+              "type": "boolean",
+              "label": "Uses energy",
+              "default": false
+            },
+            {
+              "key": "energy",
+              "type": "integer",
+              "label": "Energy (FE)",
+              "default": 2000,
+              "min": 0,
+              "showIf": {
+                "key": "usesEnergy",
+                "equals": true
+              },
+              "help": "Energy one run costs in total."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

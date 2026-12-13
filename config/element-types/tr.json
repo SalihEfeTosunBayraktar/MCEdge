@@ -1060,9 +1060,18 @@
       "Recipe viewer": "Tarif görüntüleyici",
       "Scale": "Ölçek",
       "Spans several blocks": "Birden çok bloğa yayılır",
+      "Multiblock structure": "Çok bloklu yapı",
       "Block features": "Blok özellikleri"
     },
     "fields": {
+      "energyChargeSlot": {
+        "label": "Yuvadaki eşyayı şarj et",
+        "help": "Blok her tik bu envanter yuvasındaki eşyayı (yuva numaraları 0'dan başlar) kendi enerjisiyle doldurur, şarj istasyonu gibi: eşyanın enerji API'si üzerinden, yani her modun pili ve enerjili aleti çalışır. -1 kapatır. Hızı yukarıdaki en çok çıkış sınırlar."
+      },
+      "energyChargeRate": {
+        "label": "Tik başına şarj",
+        "help": "Bir tikte eşyaya verilen en çok enerji; eşyanın kendi giriş sınırı ve bloğun en çok çıkışı yine geçerlidir."
+      },
       "blockBase": {
         "label": "Blok tabanı",
         "help": "Vanilla bir blok biçimi ve davranışından başla. Boş olursa düz özel blok olur.",
@@ -1229,12 +1238,13 @@
         }
       },
       "connectedPattern": {
-        "label": "Bağlanan mobilya",
-        "help": "Yanındaki aynı blokla görünüşü değişir. Masa: ayaklar yalnız dış köşelerde. Koltuk: sıra, köşe ve açık uçlarda kolçak. Küp model türünde bloğun dokularıyla hazır model çizilir; özel model kuzeye bakan blok için çizilir.",
+        "label": "Bağlanan model",
+        "help": "Yanındaki bloklarla görünüşü değişir. Masa: ayaklar yalnız dış köşelerde. Koltuk: sıra, köşe ve açık uçlarda kolçak. Kablo (boru, kablo, çit): bloğun modeli merkezdir, ulaştığı her komşuya bir kol uzanır. Küp model türünde bloğun dokularıyla hazır model çizilir; özel model kuzeye bakan blok için çizilir.",
         "options": {
           "": "Yok",
           "Table": "Masa",
-          "Sofa": "Koltuk"
+          "Sofa": "Koltuk",
+          "Cable": "Kablo veya boru"
         }
       },
       "connectedLegModel": {
@@ -1256,6 +1266,22 @@
       "connectedRightArmModel": {
         "label": "Sağ kolçak modeli",
         "help": "Kuzeye bakan koltuğun doğusundaki kolçak. Boşsa hazır kolçak."
+      },
+      "connectedArmModel": {
+        "label": "Kol modeli",
+        "help": "Kuzeye uzanan kol; öbür beş yön için döndürülür. Bloğun kendi modeli merkezdir. Boşsa hazır kol."
+      },
+      "connectedEnergy": {
+        "label": "Enerji bloklarına bağlan",
+        "help": "Bu bloğa bakan yüzünde enerji alan veya veren her komşuya bir kol uzanır."
+      },
+      "connectedItems": {
+        "label": "Eşya bloklarına bağlan",
+        "help": "Bu bloğa bakan yüzünde envanteri olan (sandık, huni, makine) her komşuya bir kol uzanır."
+      },
+      "connectedSame": {
+        "label": "Aynı bloğa bağlan",
+        "help": "Bu blok olan her komşuya bir kol uzanır."
       },
       "rotationMode": {
         "label": "Dönüş",
@@ -1366,6 +1392,14 @@
       "multiBlock": {
         "label": "Birden çok bloğa yayılır",
         "help": "Kutular bloğun kendi hücresinin dışına taşabilir (0'ın altı, 16'nın üstü): değdikleri her hücre bloğun parçası olur. Koymak için o hücreler boş olmalı, herhangi bir parçası kırılınca bütün blok kırılır ve bir kez düşer, yönüyle birlikte döner. Yalnız tabanı olmayan, yönü olmayan ya da dört yatay yöne bakan bloklar için."
+      },
+      "structureController": {
+        "label": "Yapı denetleyicisi",
+        "help": "Blok, ayrı ayrı yerleştirilmiş bloklardan oluşan çok bloklu bir yapıyı (büyük fırın, sandık, tank ya da reaktör) denetler: desendeki bloklar dört yatay dönüşünden birinde etrafında durunca yapı kurulur, biri kırılınca ya da değiştirilince dağılır. Bloğa \"formed\" (kuruldu) durum özelliği eklenir (true ya da false); Durum geçersiz kılmalarında kurulmuş görünüm için kullanılır. Açıklamada adı geçen bu modun blokları sağ tıklamayı, eşyaları, enerjiyi ve sıvıları denetleyiciye iletir; böylece herhangi bir parçaya bağlı huniler ve borular onun envanterine ulaşır. Birden çok bloğa yayılır ayarıyla aynı şey değildir; o, birkaç hücreye çizilen tek bir bloktur."
+      },
+      "structurePattern": {
+        "label": "Desen",
+        "help": "Katmanlar alttan üste; her biri yukarıdan, kuzey üstte olacak biçimde görülür. Bir karakter açıklamadaki karşılığını gösterir: bir blok, bir blok etiketi (#minecraft:logs), denetleyici (tam olarak bir hücre) ya da herhangi bir blok. Boşluk herhangi bir bloktur. Denetim denetleyiciden yapılır: yerleştirildiğinde ve her yarım saniyede bir."
       },
       "seatable": {
         "label": "Oturulabilir",
@@ -1513,6 +1547,15 @@
       },
       "states.particleTexture": {
         "label": "Parçacık dokusu"
+      },
+      "states.emissive": {
+        "label": "Parlayan doku",
+        "help": "Bloğun bu durumda tam parlaklıkta çizilip çizilmeyeceği; böylece makine yalnız çalışırken parlar. Bloğun gibi, bloğun kendi \"Parlayan doku\" ayarını izler; ilk eşleşen kayıt karar verir.",
+        "options": {
+          "inherit": "Bloğun gibi",
+          "on": "Parlar",
+          "off": "Parlamaz"
+        }
       },
       "states.hasCustomBoundingBox": {
         "label": "Kendi sınır kutuları"
@@ -2210,9 +2253,13 @@
       "energyMaxExtract": {
         "label": "Tik başına en çok çıkış"
       },
+      "energyComparatorPower": {
+        "label": "Karşılaştırıcı çıkışı",
+        "help": "Karşılaştırıcılar depolanan enerjiyi okur: boşken 0, doluyken 15. Eşyası da olan bir blokta bu enerji sinyali, envanter ayarlarındaki \"Karşılaştırıcı çıkışı\" eşya doluluk seviyesinin önüne geçer."
+      },
       "energyTransfer": {
         "label": "Komşularla aktarım",
-        "help": "Blok her tik yanındaki enerji bloklarına (herhangi bir modun kablo, batarya ve makinelerine) enerji verir ya da onlardan alır; iki bloğun giriş ve çıkış sınırları geçerlidir. Bu modun aktarım yapan iki bloğu arasında enerji, daha dolu olandan daha boş olana akar.",
+        "help": "Blok her tik yanındaki enerji bloklarına (herhangi bir modun kablo, batarya ve makinelerine) enerji verir ya da onlardan alır; iki bloğun giriş ve çıkış sınırları geçerlidir. Bu modun blokları arasında: yalnız veren jeneratör enerji geri almaz, yalnız çeken blok enerji vermez, ikisi de \"Ver ve çek\" olan blokların (kablo ve batarya) doluluk oranları eşitlenir. Jeneratörler için Ver, yalnız depolayan makine ve bataryalar için Çek kullan.",
         "options": {
           "none": "Yok",
           "push": "Komşulara ver",
@@ -3673,6 +3720,7 @@
       "Food": "Yiyecek",
       "Ranged": "Uzak",
       "Inventory": "Envanter",
+      "Energy storage": "Enerji depolama",
       "Music disc and banner patterns": "Müzik diski ve bayrak desenleri",
       "Melee": "Yakın dövüş",
       "Crafting": "Üretim",
@@ -3680,6 +3728,26 @@
       "Events": "Olaylar"
     },
     "fields": {
+      "hasEnergyStorage": {
+        "label": "Enerji depolar",
+        "help": "Eşya pil gibi enerji tutar: başka modların şarj aletleri ve makineleri (ya da bu modunkiler) onu doldurur ve boşaltır; 'eşyanın enerjisi' prosedür blokları üzerinde çalışır. Miktar kayıtlarda yığında saklanır."
+      },
+      "energyCapacity": {
+        "label": "Kapasite"
+      },
+      "energyMaxReceive": {
+        "label": "Çağrı başına en çok giriş"
+      },
+      "energyMaxExtract": {
+        "label": "Çağrı başına en çok çıkış"
+      },
+      "energyShowBar": {
+        "label": "Şarj çubuğunu göster",
+        "help": "Envanterde eşyanın altına dayanıklılık çubuğu gibi bir çubuk çizer ve ipucuna enerji satırı ekler. Dayanıklılığı da olan bir eşyada dayanıklılık çubuğunun yerini alır."
+      },
+      "energyBarColor": {
+        "label": "Çubuk rengi"
+      },
       "texture": {
         "label": "Doku"
       },
@@ -5045,6 +5113,58 @@
           "1": "Yalnızca ipek dokunuşla",
           "2": "Yalnızca ipek dokunuşsuz"
         }
+      }
+    }
+  },
+  "machine_recipe": {
+    "name": "Makine tarifi",
+    "description": "Bir makinenin ne yaptığı: aldığı girdiler, verdiği çıktılar, çalışma süresi ve enerji maliyeti. Prosedürlerin Makine tarifi bul bloğuyla aradığı bir veri paketi tarifi.",
+    "pages": {
+      "recipe": "Tarif"
+    },
+    "groups": {
+      "Machine": "Makine",
+      "Processing": "İşleme"
+    },
+    "fields": {
+      "machine": {
+        "label": "Makine",
+        "help": "Makinenin adı; Makine tarifi bul bloğunda aynı yazılır, örneğin makine bloğunun kimliği. Tarif görüntüleyici kategorisi olan bir makine bloğunun tarifleri JEI / REI sayfasında da görünür."
+      },
+      "inputs": {
+        "label": "Girdiler",
+        "help": "Makinenin aldığı şeyler. Bir eşya etiketi, etiketteki herhangi bir eşyayı kabul eder. Her girdi için en az sayısı kadar eşya gerekir."
+      },
+      "inputs.item": {
+        "label": "Eşya veya etiket"
+      },
+      "inputs.count": {
+        "label": "Sayı"
+      },
+      "outputs": {
+        "label": "Çıktılar",
+        "help": "Makinenin verdiği şeyler. İlk çıktı ana çıktıdır; diğerleri, prosedürün şanslarıyla verebileceği ekstralardır."
+      },
+      "outputs.item": {
+        "label": "Eşya"
+      },
+      "outputs.count": {
+        "label": "Sayı"
+      },
+      "outputs.chance": {
+        "label": "Şans (%)",
+        "help": "100: her zaman. Makine tarifi bul çıktısı, bir çıktı istendiğinde bu şansı atar."
+      },
+      "time": {
+        "label": "Süre (tik)",
+        "help": "Bir çalışmanın süresi, saniyede 20 tik."
+      },
+      "usesEnergy": {
+        "label": "Enerji kullanır"
+      },
+      "energy": {
+        "label": "Enerji (FE)",
+        "help": "Bir çalışmanın toplam enerji maliyeti."
       }
     }
   },
@@ -6729,10 +6849,31 @@
       "Effects and tooltip": "Efektler ve ipucu",
       "General": "Genel",
       "Tool": "Araç",
+      "Energy storage": "Enerji depolama",
       "Modifiers": "Değiştiriciler",
       "Events": "Olaylar"
     },
     "fields": {
+      "hasEnergyStorage": {
+        "label": "Enerji depolar",
+        "help": "Eşya pil gibi enerji tutar: başka modların şarj aletleri ve makineleri (ya da bu modunkiler) onu doldurur ve boşaltır; 'eşyanın enerjisi' prosedür blokları üzerinde çalışır. Miktar kayıtlarda yığında saklanır."
+      },
+      "energyCapacity": {
+        "label": "Kapasite"
+      },
+      "energyMaxReceive": {
+        "label": "Çağrı başına en çok giriş"
+      },
+      "energyMaxExtract": {
+        "label": "Çağrı başına en çok çıkış"
+      },
+      "energyShowBar": {
+        "label": "Şarj çubuğunu göster",
+        "help": "Envanterde eşyanın altına dayanıklılık çubuğu gibi bir çubuk çizer ve ipucuna enerji satırı ekler. Dayanıklılığı da olan bir eşyada dayanıklılık çubuğunun yerini alır."
+      },
+      "energyBarColor": {
+        "label": "Çubuk rengi"
+      },
       "texture": {
         "label": "Doku"
       },
@@ -6796,7 +6937,8 @@
         "label": "Büyülenebilirlik"
       },
       "usageCount": {
-        "label": "Dayanıklılık"
+        "label": "Dayanıklılık",
+        "help": "Aletin kırılmadan önceki kullanım sayısı. 0 kırılmaz yapar."
       },
       "repairItems": {
         "label": "Onarım eşyaları"

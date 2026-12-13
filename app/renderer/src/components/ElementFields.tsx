@@ -32,6 +32,7 @@ import { t } from "../strings.ts";
 import { usePerformance } from "../preferences.ts";
 import { fieldGenerated, fieldUnavailable } from "../types.ts";
 import { Icon, type IconName } from "./Icon.tsx";
+import { StructurePatternInput } from "./StructurePatternInput.tsx";
 import { TabOrderInput } from "./TabOrderInput.tsx";
 import { TexturePicker } from "./TexturePicker.tsx";
 
@@ -145,7 +146,7 @@ function ScaleRow({ fields, values, ctx, onChange, errors }: {
 
 // A list reads its rows' showIf from the enclosing scope; a model's texture slots read the model field beside them.
 const isNested = (field: FieldDef) => field.type === "list" || (field.type === "map" && !!field.modelField);
-const TOP_ALIGNED = new Set(["list", "map", "recipe_grid", "multiselect", "multiline", "gui_layout", "blockly", "tab_order"]);
+const TOP_ALIGNED = new Set(["list", "map", "recipe_grid", "structure_pattern", "multiselect", "multiline", "gui_layout", "blockly", "tab_order"]);
 
 interface RowProps {
   field: FieldDef;
@@ -329,6 +330,8 @@ function FieldControl(props: ControlProps) {
       return <VectorInput value={value} set={set} />;
     case "recipe_grid":
       return <RecipeGrid size={field.size ?? 3} value={Array.isArray(value) ? value.map(String) : []} set={set} ctx={ctx} potionData={!!field.potionData} />;
+    case "structure_pattern":
+      return <StructurePatternInput value={value} set={set} snapshot={ctx.snapshot} minecraft={ctx.engine?.minecraft} />;
     case "item":
     case "block":
     case "entity":

@@ -3,6 +3,7 @@ import { BLOCKS_BY_ID } from "../procedures/blocks/index.ts";
 import { walkNodes, type ProcedureIR } from "../procedures/model.ts";
 import { pascal } from "../procedures/project.ts";
 import { TAG_PROVIDERS, type ElementTag } from "../tags/model.ts";
+import { ANY, CONTROLLER } from "../elements/structurePattern.ts";
 import { elementKey, type ProjectFolders } from "./folders.ts";
 import { GAME_RULE_BLOCKS, looseRuleName, ruleElementFor, ruleNameOf } from "./gameRules.ts";
 import type { ModProject } from "./types.ts";
@@ -220,6 +221,13 @@ export function scan(input: ScanInput): Hit[] {
         if (field.elementTypes) strings(field.elementTypes, "element_field");
       } else if ((REGISTRY_FIELD_TYPES as readonly string[]).includes(field.type)) strings(REGISTRY_PROVIDERS[field.type as RegistryKind], "registry_field");
       else if (field.type === "recipe_grid") strings(REGISTRY_PROVIDERS.item, "registry_field");
+      else if (field.type === "structure_pattern" && value && typeof value === "object" && Array.isArray((value as { legend?: unknown }).legend)) {
+        // A multiblock pattern's legend names blocks; "controller" and "any" are not ids (src/elements/structurePattern.ts).
+        ((value as { legend: unknown[] }).legend).forEach((entry, i) => {
+          const e = entry as Record<string, unknown>;
+          if (e && typeof e.block === "string" && e.block !== CONTROLLER && e.block !== ANY) idSlot(from, `${path}.legend[${i}].block`, { holder: e, key: "block" }, REGISTRY_PROVIDERS.block, "registry_field");
+        });
+      }
       else if (field.type === "tab_order" && Array.isArray(value)) {
         // A creative tab's order names its elements by type and id (src/elements/tabOrder.ts).
         value.forEach((entry, i) => {
