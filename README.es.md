@@ -1,23 +1,73 @@
-# MCEdge
+<div align="center">
 
-[English](README.md) | [Türkçe](README.tr.md) | [Deutsch](README.de.md) | **Español** | [简体中文](README.zh-CN.md)
+<img src="build-resources/icon.png" alt="Logo de MCEdge" width="96" height="96" />
 
-MCEdge es un editor de escritorio para crear mods de Minecraft sin escribir Java, en la línea de MCreator. Describes
-tu mod como elementos (ítems, bloques, herramientas, interfaces, entidades, recetas...) y como procedimientos hechos
-con bloques, y MCEdge genera y compila el mismo mod para cinco versiones del juego y cargadores: Forge, NeoForge y
-Fabric. Un proyecto es una carpeta normal de archivos JSON y texturas, así que encaja bien con Git, y los agentes de
-programación con IA pueden leerlo y editarlo en vivo mediante un servidor MCP integrado.
+<h1>MCEdge</h1>
+
+<p>
+  <strong>Editor de escritorio por bloques y colaborativo con IA para crear mods de Minecraft sin escribir Java.</strong><br />
+  Un solo proyecto para 5 motores (Forge, NeoForge, Fabric), compatible con Git y con servidor <code>MCP</code> integrado.
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/versi%C3%B3n-v0.1.5-4CC2FF?style=flat-square" alt="Versión v0.1.5" /></a>
+  <img src="https://img.shields.io/badge/plataforma-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
+  <a href="#motores-compatibles"><img src="https://img.shields.io/badge/motores-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 Motores: Forge, NeoForge, Fabric" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20herramientas-E5942C?style=flat-square" alt="MCP 183 herramientas" /></a>
+  <img src="https://img.shields.io/badge/hecho%20con-TypeScript-3178C6?style=flat-square" alt="Hecho con TypeScript" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-GPL--3.0-8b949e?style=flat-square" alt="Licencia GPL-3.0" /></a>
+</p>
+
+<p>
+  <a href="README.md">English</a> &middot; <a href="README.tr.md">Türkçe</a> &middot; <a href="README.de.md">Deutsch</a> &middot; <strong>Español</strong> &middot; <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
+    <img src="https://img.shields.io/badge/Descargar-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="Descargar MCEdge (v0.1.5)" />
+  </a>
+</p>
+
+</div>
+
+---
 
 ## Capturas
 
-| | |
-| --- | --- |
-| ![Editor de procedimientos](docs/images/procedure-editor.png) | ![Editor de texturas](docs/images/texture-editor.png) |
-| Los procedimientos se arman con bloques y se compilan a Java para cada motor. | Editor de texturas píxel a píxel con formas, espejo, vistas previas y fotogramas de animación. |
-| ![Editor de interfaces](docs/images/gui-editor.png) | ![Caras del bloque](docs/images/block-faces.png) |
-| Editor visual de diseño para interfaces (GUI) y overlays del HUD. | Texturas del bloque sobre un cubo 3D: haz clic en una cara para elegir su textura. |
-| ![Historial de Git](docs/images/git-graph.png) | ![Vista de agentes](docs/images/agents.png) |
-| Control de versiones con gráfico de ramas, commit, ramas, pull y push. | Lista de elementos y panel de agentes: qué cambió cada agente de IA, paso a paso, con deshacer. |
+<table align="center">
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/procedure-editor.png" alt="Editor de procedimientos" width="420" /><br />
+      <sub><strong>Editor de procedimientos</strong> &mdash; Los procedimientos se arman con bloques y se compilan a Java para cada motor.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/texture-editor.png" alt="Editor de texturas" width="420" /><br />
+      <sub><strong>Editor de texturas</strong> &mdash; Editor de texturas píxel a píxel con formas, espejo, vistas previas y fotogramas de animación.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/gui-editor.png" alt="Editor de interfaces" width="420" /><br />
+      <sub><strong>Editor de interfaces y overlays</strong> &mdash; Editor visual de diseño para interfaces (GUI) y overlays del HUD.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/block-faces.png" alt="Caras del bloque" width="420" /><br />
+      <sub><strong>Caras del bloque 3D</strong> &mdash; Texturas del bloque sobre un cubo 3D: haz clic en una cara para elegir su textura.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/git-graph.png" alt="Historial de Git" width="420" /><br />
+      <sub><strong>Historial de Git</strong> &mdash; Control de versiones con gráfico de ramas, commit, ramas, pull y push.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/agents.png" alt="Vista de agentes" width="420" /><br />
+      <sub><strong>Panel de agentes de IA</strong> &mdash; Lista de elementos y panel de agentes: qué cambió cada agente de IA, paso a paso, con deshacer.</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Funciones
 
@@ -79,6 +129,8 @@ programación con IA pueden leerlo y editarlo en vivo mediante un servidor MCP i
   diferencias por campo y deshace un paso o una sesión entera. Desde la aplicación puedes dejar notas y tareas al
   agente.
 
+---
+
 ## Motores compatibles
 
 | Motor | Cargador | Minecraft | Java del mod | Gradle (corre sobre JDK) |
@@ -91,6 +143,8 @@ programación con IA pueden leerlo y editarlo en vivo mediante un servidor MCP i
 
 Los motores se definen en [`engines/`](engines). Cuando un motor no puede generar un campo, bloque o disparador, la
 aplicación lo indica (la lista de elementos puede filtrar los que un motor no genera).
+
+---
 
 ## Descarga e instalación
 
@@ -106,6 +160,8 @@ La primera compilación o ejecución de un motor descarga su JDK (Eclipse Temuri
 `%APPDATA%\MCEdge\toolchains`; después Gradle descarga Minecraft y el cargador. Tarda unos minutos una vez por motor y
 necesita conexión a internet. El control de versiones necesita [Git](https://git-scm.com/) en el `PATH`.
 
+---
+
 ## Inicio rápido
 
 1. Abre MCEdge y elige **File > Open example project** (Hello MCEdge: un ítem de rubí, un bloque, un pico, recetas y
@@ -115,6 +171,8 @@ necesita conexión a internet. El control de versiones necesita [Git](https://gi
 4. **File > Export mod jar...** (Ctrl+E) escribe los jars de los motores que elijas.
 
 La guía de uso se abre desde **Help > User guide...** ([docs/guide/en](docs/guide/en), en inglés y turco).
+
+---
 
 ## Agentes de IA por MCP
 
@@ -161,6 +219,8 @@ Mantén el proyecto abierto en MCEdge para seguir el trabajo del agente en el pa
 herramientas están en [docs/MCP.md](docs/MCP.md). También funciona con una carpeta de mod Gradle normal, con las
 herramientas de archivos, compilación, ejecución y Git.
 
+---
+
 ## Compilar desde el código
 
 Requisitos: Windows, [Node.js](https://nodejs.org/) 24 (el núcleo ejecuta directamente sus fuentes TypeScript) y Git.
@@ -182,6 +242,8 @@ node src/cli.ts build examples/hello --target fabric-1.21.5   # o --target all; 
 node src/cli.ts engines
 ```
 
+---
+
 ## Estructura del proyecto
 
 | Ruta | Contenido |
@@ -196,11 +258,15 @@ node src/cli.ts engines
 | `docs/` | Guía de uso, [referencia MCP](docs/MCP.md), [formato de los tipos de elemento](docs/ELEMENT-TYPES.md) |
 | `tools/` | Pruebas de interfaz (`ui-test`), pruebas MCP (`mcp-test`), pruebas del código generado en cada motor (`codegen-test`) |
 
+---
+
 ## Contribuir
 
 Los issues y pull requests son bienvenidos. Antes de un pull request, ejecuta `npm run typecheck`; los cambios en el
 generador deben compilar en todos los motores (`tools/codegen-test`), y para cambios de interfaz hay scripts en
 `tools/ui-test` que manejan la aplicación real. El código, los comentarios y los mensajes de commit van en inglés.
+
+---
 
 ## Licencia
 

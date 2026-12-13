@@ -1,23 +1,73 @@
-# MCEdge
+<div align="center">
 
-**English** | [Türkçe](README.tr.md) | [Deutsch](README.de.md) | [Español](README.es.md) | [简体中文](README.zh-CN.md)
+<img src="build-resources/icon.png" alt="MCEdge logo" width="96" height="96" />
 
-MCEdge is a desktop editor for making Minecraft mods without writing Java, in the spirit of MCreator. You describe
-your mod as elements (items, blocks, tools, GUIs, entities, recipes...) and as block-based procedures, and MCEdge
-generates and builds the same mod for five game versions and loaders: Forge, NeoForge and Fabric. A project is a
-plain folder of JSON files and textures, so it works well with Git, and AI coding agents can read and edit it live
-through a built-in MCP server.
+<h1>MCEdge</h1>
+
+<p>
+  <strong>Block-based, AI-collaborative desktop editor for making Minecraft mods without writing Java.</strong><br />
+  Describe your mod as elements and block procedures, build once for Forge, NeoForge, and Fabric, and co-edit live with AI agents over <code>MCP</code>.
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.5-4CC2FF?style=flat-square" alt="Release v0.1.5" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
+  <a href="#supported-engines"><img src="https://img.shields.io/badge/engines-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 Engines: Forge, NeoForge, Fabric" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20tools-E5942C?style=flat-square" alt="MCP 183 tools" /></a>
+  <img src="https://img.shields.io/badge/built%20with-TypeScript-3178C6?style=flat-square" alt="Built with TypeScript" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 License" /></a>
+</p>
+
+<p>
+  <strong>English</strong> &middot; <a href="README.tr.md">Türkçe</a> &middot; <a href="README.de.md">Deutsch</a> &middot; <a href="README.es.md">Español</a> &middot; <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
+    <img src="https://img.shields.io/badge/Download-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="Download MCEdge (v0.1.5)" />
+  </a>
+</p>
+
+</div>
+
+---
 
 ## Screenshots
 
-| | |
-| --- | --- |
-| ![Procedure editor](docs/images/procedure-editor.png) | ![Texture editor](docs/images/texture-editor.png) |
-| Procedures are built from blocks and compiled to Java for every engine. | Pixel texture editor with shapes, mirroring, previews and animation frames. |
-| ![GUI editor](docs/images/gui-editor.png) | ![Block faces](docs/images/block-faces.png) |
-| Visual layout editor for GUIs and HUD overlays. | Block textures on a 3D cube: click a face to pick its texture. |
-| ![Git history](docs/images/git-graph.png) | ![Agents view](docs/images/agents.png) |
-| Version control with a branch graph, commit, branch, pull and push. | Element list and the Agents panel: what each AI agent changed, step by step, with undo. |
+<table align="center">
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/procedure-editor.png" alt="Procedure editor" width="420" /><br />
+      <sub><strong>Procedure Editor</strong> &mdash; Procedures are built from blocks and compiled to Java for every engine.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/texture-editor.png" alt="Texture editor" width="420" /><br />
+      <sub><strong>Texture Editor</strong> &mdash; Pixel texture editor with shapes, mirroring, previews and animation frames.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/gui-editor.png" alt="GUI editor" width="420" /><br />
+      <sub><strong>GUI &amp; Overlay Editor</strong> &mdash; Visual layout editor for GUIs and HUD overlays.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/block-faces.png" alt="Block faces" width="420" /><br />
+      <sub><strong>3D Block Faces</strong> &mdash; Block textures on a 3D cube: click a face to pick its texture.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/git-graph.png" alt="Git history" width="420" /><br />
+      <sub><strong>Git History</strong> &mdash; Version control with a branch graph, commit, branch, pull and push.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/agents.png" alt="Agents view" width="420" /><br />
+      <sub><strong>AI Agents Panel</strong> &mdash; Element list and the Agents panel: what each AI agent changed, step by step, with undo.</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Features
 
@@ -72,6 +122,8 @@ through a built-in MCP server.
 - The Agents panel lists sessions per agent (Claude, Codex, Gemini and others), shows every step with a field-level
   diff, and undoes a step or a whole session. You can leave notes and tasks for the agent from the app.
 
+---
+
 ## Supported engines
 
 | Engine | Loader | Minecraft | Mod Java | Gradle (runs on JDK) |
@@ -84,6 +136,8 @@ through a built-in MCP server.
 
 Engines are defined in [`engines/`](engines). Where an engine cannot generate a field, block or trigger, the app
 says so (the element list can filter for elements an engine does not generate).
+
+---
 
 ## Download and install
 
@@ -99,6 +153,8 @@ The first build or run of an engine downloads its JDK (Eclipse Temurin from Adop
 `%APPDATA%\MCEdge\toolchains`, and Gradle then downloads Minecraft and the loader. This takes a few minutes once
 per engine and needs an internet connection. Version control needs [Git](https://git-scm.com/) on your `PATH`.
 
+---
+
 ## Quick start
 
 1. Start MCEdge and choose **File > Open example project** (Hello MCEdge: a ruby item, block, pickaxe, recipes and
@@ -108,6 +164,8 @@ per engine and needs an internet connection. Version control needs [Git](https:/
 4. **File > Export mod jar...** (Ctrl+E) writes the jars for the engines you choose.
 
 The user guide opens from **Help > User guide...** ([docs/guide/en](docs/guide/en), also in Turkish).
+
+---
 
 ## AI agents over MCP
 
@@ -173,6 +231,8 @@ work on the other project, for example "open C:\mods\second-mod". From then on e
 Keep the project open in MCEdge to watch the agent work in the Agents panel. Every tool is listed in
 [docs/MCP.md](docs/MCP.md). A plain Gradle mod folder works too, with the file, build, run and Git tools.
 
+---
+
 ## Build from source
 
 Requirements: Windows, [Node.js](https://nodejs.org/) 24 (the core runs its TypeScript sources directly) and Git.
@@ -194,6 +254,8 @@ node src/cli.ts build examples/hello --target fabric-1.21.5   # or --target all,
 node src/cli.ts engines
 ```
 
+---
+
 ## Project layout
 
 | Path | What it holds |
@@ -208,6 +270,8 @@ node src/cli.ts engines
 | `docs/` | User guide, [MCP reference](docs/MCP.md), [element type format](docs/ELEMENT-TYPES.md) |
 | `tools/` | UI tests (`ui-test`), MCP tests (`mcp-test`), generated-code tests on every engine (`codegen-test`) |
 
+---
+
 ## Contributing
 
 Issues and pull requests are welcome. Before a pull request, run `npm run typecheck`; changes to the generator
@@ -215,6 +279,8 @@ should build on every engine (`tools/codegen-test`), and UI changes have scripts
 real app: `npm run build:app`, then `npm run test:ui` runs all of them one at a time with the window hidden and prints a pass/fail
 summary with timings (`npm run test:ui -- gui- tags` runs the tests whose names contain those words). Screenshots go to the untracked
 `.ui-out/`; `UPDATE_EVIDENCE=1` writes the tracked `design/` files instead. Code, comments and commit messages are in English.
+
+---
 
 ## License
 

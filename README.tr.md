@@ -1,23 +1,73 @@
-# MCEdge
+<div align="center">
 
-[English](README.md) | **Türkçe** | [Deutsch](README.de.md) | [Español](README.es.md) | [简体中文](README.zh-CN.md)
+<img src="build-resources/icon.png" alt="MCEdge logosu" width="96" height="96" />
 
-MCEdge, Java yazmadan Minecraft modu yapmak için bir masaüstü editörü; MCreator'a bir alternatif. Modunu öğelerle
-(eşya, blok, alet, arayüz, varlık, tarif...) ve bloklarla kurulan prosedürlerle tarif edersin; MCEdge aynı modu beş
-oyun sürümü ve yükleyici için üretip derler: Forge, NeoForge ve Fabric. Proje sıradan bir JSON ve doku klasörü
-olduğundan Git ile rahat çalışır; yapay zeka kodlama ajanları da yerleşik MCP sunucusu üzerinden projeyi canlı
-okuyup düzenleyebilir.
+<h1>MCEdge</h1>
+
+<p>
+  <strong>Java yazmadan Minecraft modu yapmak için blok tabanlı, yapay zekâ destekli masaüstü editör.</strong><br />
+  Modunu öğeler ve prosedür bloklarıyla tasarla, Forge, NeoForge ve Fabric için tek projeden derle ve yerleşik <code>MCP</code> sunucusuyla ajanlarla canlı çalış.
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.5-4CC2FF?style=flat-square" alt="Sürüm v0.1.5" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
+  <a href="#desteklenen-motorlar"><img src="https://img.shields.io/badge/motor-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 Motor: Forge, NeoForge, Fabric" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20ara%C3%A7-E5942C?style=flat-square" alt="MCP 183 araç" /></a>
+  <img src="https://img.shields.io/badge/dil-TypeScript-3178C6?style=flat-square" alt="TypeScript ile geliştirildi" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 Lisansı" /></a>
+</p>
+
+<p>
+  <a href="README.md">English</a> &middot; <strong>Türkçe</strong> &middot; <a href="README.de.md">Deutsch</a> &middot; <a href="README.es.md">Español</a> &middot; <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
+    <img src="https://img.shields.io/badge/%C4%B0ndir-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="MCEdge (v0.1.5) İndir" />
+  </a>
+</p>
+
+</div>
+
+---
 
 ## Ekran görüntüleri
 
-| | |
-| --- | --- |
-| ![Prosedür editörü](docs/images/procedure-editor.png) | ![Doku editörü](docs/images/texture-editor.png) |
-| Prosedürler bloklarla kurulur, her motor için Java'ya derlenir. | Şekiller, aynalı çizim, önizleme ve animasyon kareleriyle piksel doku editörü. |
-| ![Arayüz editörü](docs/images/gui-editor.png) | ![Blok yüzleri](docs/images/block-faces.png) |
-| Arayüz (GUI) ve ekran katmanı (overlay) için görsel yerleşim editörü. | Blok dokuları 3B küp üzerinde: bir yüze tıklayıp dokusunu seçersin. |
-| ![Git geçmişi](docs/images/git-graph.png) | ![Ajanlar paneli](docs/images/agents.png) |
-| Dal grafiğiyle sürüm kontrolü: commit, dal, pull ve push. | Öğe listesi ve Ajanlar paneli: her yapay zeka ajanının adım adım ne değiştirdiği, geri alma ile. |
+<table align="center">
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/procedure-editor.png" alt="Prosedür editörü" width="420" /><br />
+      <sub><strong>Prosedür Editörü</strong> &mdash; Prosedürler bloklarla kurulur, her motor için Java'ya derlenir.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/texture-editor.png" alt="Doku editörü" width="420" /><br />
+      <sub><strong>Doku Editörü</strong> &mdash; Şekiller, aynalı çizim, önizleme ve animasyon kareleriyle piksel doku editörü.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/gui-editor.png" alt="Arayüz editörü" width="420" /><br />
+      <sub><strong>Arayüz ve Overlay Editörü</strong> &mdash; Arayüz (GUI) ve ekran katmanı (overlay) için görsel yerleşim editörü.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/block-faces.png" alt="Blok yüzleri" width="420" /><br />
+      <sub><strong>3B Blok Yüzleri</strong> &mdash; Blok dokuları 3B küp üzerinde: bir yüze tıklayıp dokusunu seçersin.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/git-graph.png" alt="Git geçmişi" width="420" /><br />
+      <sub><strong>Git Geçmişi</strong> &mdash; Dal grafiğiyle sürüm kontrolü: commit, dal, pull ve push.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/agents.png" alt="Ajanlar paneli" width="420" /><br />
+      <sub><strong>Yapay Zekâ Ajanları Paneli</strong> &mdash; Öğe listesi ve Ajanlar paneli: her yapay zekâ ajanının adım adım ne değiştirdiği, geri alma ile.</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Özellikler
 
@@ -75,6 +125,8 @@ okuyup düzenleyebilir.
 - Ajanlar paneli oturumları ajana göre listeler (Claude, Codex, Gemini ve diğerleri), her adımı alan düzeyinde
   farkıyla gösterir, bir adımı ya da bütün oturumu geri alır. Uygulamadan ajana not ve görev bırakabilirsin.
 
+---
+
 ## Desteklenen motorlar
 
 | Motor | Yükleyici | Minecraft | Mod Java'sı | Gradle (çalıştığı JDK) |
@@ -87,6 +139,8 @@ okuyup düzenleyebilir.
 
 Motorlar [`engines/`](engines) altında tanımlıdır. Bir motor bir alanı, bloğu ya da tetikleyiciyi üretemiyorsa
 uygulama bunu söyler (öğe listesi, bir motorun üretmediği öğelere göre filtrelenebilir).
+
+---
 
 ## İndirme ve kurulum
 
@@ -102,6 +156,8 @@ Bir motorun ilk derlemesi ya da çalıştırılması, o motorun JDK'sini (Adopti
 başına bir kez birkaç dakika sürer ve internet bağlantısı ister. Sürüm kontrolü için `PATH` üzerinde
 [Git](https://git-scm.com/) bulunmalı.
 
+---
+
 ## Hızlı başlangıç
 
 1. MCEdge'i aç ve **File > Open example project** seç (Hello MCEdge: yakut eşyası, blok, kazma, tarifler ve bir
@@ -112,6 +168,8 @@ başına bir kez birkaç dakika sürer ve internet bağlantısı ister. Sürüm 
 
 Menü adları burada İngilizce arayüze göredir; arayüz dilini **Window > Preferences...** altından Türkçe yapabilirsin.
 Kullanım rehberi **Help > User guide...** altında açılır ([docs/guide/tr](docs/guide/tr)).
+
+---
 
 ## MCP üzerinden yapay zeka ajanları
 
@@ -157,6 +215,8 @@ Ajanın çalışmasını Ajanlar panelinden izlemek için projeyi MCEdge'de aç�
 [docs/MCP.md](docs/MCP.md) dosyasında listelenir. Sıradan bir Gradle mod klasörü de çalışır; o zaman dosya, derleme,
 çalıştırma ve Git araçları kullanılabilir.
 
+---
+
 ## Kaynaktan derleme
 
 Gerekenler: Windows, [Node.js](https://nodejs.org/) 24 (çekirdek TypeScript kaynaklarını doğrudan çalıştırır) ve Git.
@@ -178,6 +238,8 @@ node src/cli.ts build examples/hello --target fabric-1.21.5   # ya da --target a
 node src/cli.ts engines
 ```
 
+---
+
 ## Proje yapısı
 
 | Yol | İçinde ne var |
@@ -192,11 +254,15 @@ node src/cli.ts engines
 | `docs/` | Kullanım rehberi, [MCP başvurusu](docs/MCP.md), [öğe türü biçimi](docs/ELEMENT-TYPES.md) |
 | `tools/` | Arayüz testleri (`ui-test`), MCP testleri (`mcp-test`), her motorda üretilen kod testleri (`codegen-test`) |
 
+---
+
 ## Katkı
 
 Issue ve pull request'ler memnuniyetle karşılanır. Pull request'ten önce `npm run typecheck` çalıştır; kod
 üreticideki değişiklikler her motorda derlenmeli (`tools/codegen-test`), arayüz değişiklikleri için gerçek uygulamayı
 süren betikler `tools/ui-test` altındadır. Kod, yorumlar ve commit mesajları İngilizce yazılır.
+
+---
 
 ## Lisans
 

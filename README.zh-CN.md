@@ -1,22 +1,73 @@
-# MCEdge
+<div align="center">
 
-[English](README.md) | [Türkçe](README.tr.md) | [Deutsch](README.de.md) | [Español](README.es.md) | **简体中文**
+<img src="build-resources/icon.png" alt="MCEdge 图标" width="96" height="96" />
 
-MCEdge 是一款桌面编辑器，无需编写 Java 即可制作 Minecraft 模组，定位与 MCreator 相近。你用元素（物品、方块、工具、
-界面、实体、配方等）和积木式的过程（procedure）来描述模组，MCEdge 会为五个游戏版本和加载器（Forge、NeoForge、
-Fabric）生成并构建同一个模组。项目就是一个普通的 JSON 文件和贴图文件夹，便于用 Git 管理；AI 编程代理也可以通过内置的
-MCP 服务器实时读取和编辑项目。
+<h1>MCEdge</h1>
+
+<p>
+  <strong>无需编写 Java、支持 AI 协同的积木式 Minecraft 模组桌面编辑器。</strong><br />
+  一套项目同时构建 Forge、NeoForge 与 Fabric 五大引擎，基于纯 JSON 目录与 Git 友好结构，内置 <code>MCP</code> 服务器。
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.1.5-4CC2FF?style=flat-square" alt="版本 v0.1.5" /></a>
+  <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
+  <a href="#%E6%94%AF%E6%8C%81%E7%9A%84%E5%BC%95%E6%93%8E"><img src="https://img.shields.io/badge/%E5%BC%95%E6%93%8E-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 个引擎：Forge、NeoForge、Fabric" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20%E4%B8%AA%E5%B7%A5%E5%85%B7-E5942C?style=flat-square" alt="MCP 183 个工具" /></a>
+  <img src="https://img.shields.io/badge/%E6%8A%80%E6%9C%AF%E6%A0%88-TypeScript-3178C6?style=flat-square" alt="基于 TypeScript 构建" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 许可证" /></a>
+</p>
+
+<p>
+  <a href="README.md">English</a> &middot; <a href="README.tr.md">Türkçe</a> &middot; <a href="README.de.md">Deutsch</a> &middot; <a href="README.es.md">Español</a> &middot; <strong>简体中文</strong>
+</p>
+
+<p>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
+    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="下载 MCEdge (v0.1.5)" />
+  </a>
+</p>
+
+</div>
+
+---
 
 ## 截图
 
-| | |
-| --- | --- |
-| ![过程编辑器](docs/images/procedure-editor.png) | ![贴图编辑器](docs/images/texture-editor.png) |
-| 过程由积木搭建，并为每个引擎编译成 Java。 | 像素贴图编辑器，支持形状、镜像绘制、预览和动画帧。 |
-| ![界面编辑器](docs/images/gui-editor.png) | ![方块各面](docs/images/block-faces.png) |
-| 用于 GUI 和 HUD 覆盖层（overlay）的可视化布局编辑器。 | 方块贴图显示在 3D 立方体上：点击某一面即可选择它的贴图。 |
-| ![Git 历史](docs/images/git-graph.png) | ![代理视图](docs/images/agents.png) |
-| 带分支图的版本控制：提交、分支、拉取和推送。 | 元素列表和代理面板：逐步显示每个 AI 代理改了什么，并可撤销。 |
+<table align="center">
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/procedure-editor.png" alt="过程编辑器" width="420" /><br />
+      <sub><strong>过程编辑器</strong> &mdash; 过程由积木搭建，并为每个引擎编译成 Java。</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/texture-editor.png" alt="贴图编辑器" width="420" /><br />
+      <sub><strong>贴图编辑器</strong> &mdash; 像素贴图编辑器，支持形状、镜像绘制、预览和动画帧。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/gui-editor.png" alt="界面编辑器" width="420" /><br />
+      <sub><strong>界面与覆盖层编辑器</strong> &mdash; 用于 GUI 和 HUD 覆盖层（overlay）的可视化布局编辑器。</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/block-faces.png" alt="方块各面" width="420" /><br />
+      <sub><strong>3D 方块各面</strong> &mdash; 方块贴图显示在 3D 立方体上：点击某一面即可选择它的贴图。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/images/git-graph.png" alt="Git 历史" width="420" /><br />
+      <sub><strong>Git 历史</strong> &mdash; 带分支图的版本控制：提交、分支、拉取和推送。</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/agents.png" alt="代理视图" width="420" /><br />
+      <sub><strong>AI 代理面板</strong> &mdash; 元素列表和代理面板：逐步显示每个 AI 代理改了什么，并可撤销。</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## 功能
 
@@ -68,6 +119,8 @@ MCP 服务器实时读取和编辑项目。
 - 代理面板按代理（Claude、Codex、Gemini 等）列出会话，用字段级差异显示每一步，并可撤销一步或整个会话。你还可以在应用
   中给代理留下备注和任务。
 
+---
+
 ## 支持的引擎
 
 | 引擎 | 加载器 | Minecraft | 模组 Java | Gradle（运行所用 JDK） |
@@ -81,6 +134,8 @@ MCP 服务器实时读取和编辑项目。
 引擎定义在 [`engines/`](engines) 中。如果某个引擎无法生成某个字段、积木或触发器，应用会明确提示（元素列表可以筛选出某个
 引擎不生成的元素）。
 
+---
+
 ## 下载与安装
 
 MCEdge 运行于 Windows（x64）。请从 [GitHub Releases](https://github.com/SalihEfeTosunBayraktar/MCEdge/releases)
@@ -93,6 +148,8 @@ MCEdge 运行于 Windows（x64）。请从 [GitHub Releases](https://github.com/
 `%APPDATA%\MCEdge\toolchains`，随后 Gradle 会下载 Minecraft 和加载器。每个引擎只需一次，耗时几分钟，并需要联网。
 版本控制功能需要 `PATH` 中有 [Git](https://git-scm.com/)。
 
+---
+
 ## 快速上手
 
 1. 启动 MCEdge，选择 **File > Open example project**（Hello MCEdge：红宝石物品、方块、镐、配方和一个创造模式标签页），
@@ -102,6 +159,8 @@ MCEdge 运行于 Windows（x64）。请从 [GitHub Releases](https://github.com/
 4. **File > Export mod jar...**（Ctrl+E）会为你选择的引擎导出 jar。
 
 使用指南可从 **Help > User guide...** 打开（[docs/guide/en](docs/guide/en)，提供英语和土耳其语）。
+
+---
 
 ## 通过 MCP 连接 AI 代理
 
@@ -143,6 +202,8 @@ claude mcp add mcedge -- node C:/src/MCEdge/src/cli.ts mcp C:/mods/my-mod
 在 MCEdge 中保持项目打开，即可在代理面板中查看代理的工作过程。所有工具都列在 [docs/MCP.md](docs/MCP.md) 中。普通的
 Gradle 模组文件夹同样可用，此时可使用文件、构建、运行和 Git 工具。
 
+---
+
 ## 从源码构建
 
 环境要求：Windows、[Node.js](https://nodejs.org/) 24（核心直接运行 TypeScript 源码）和 Git。
@@ -164,6 +225,8 @@ node src/cli.ts build examples/hello --target fabric-1.21.5   # 或 --target all
 node src/cli.ts engines
 ```
 
+---
+
 ## 项目结构
 
 | 路径 | 内容 |
@@ -178,10 +241,14 @@ node src/cli.ts engines
 | `docs/` | 使用指南、[MCP 参考](docs/MCP.md)、[元素类型格式](docs/ELEMENT-TYPES.md) |
 | `tools/` | 界面测试（`ui-test`）、MCP 测试（`mcp-test`）、各引擎生成代码测试（`codegen-test`） |
 
+---
+
 ## 参与贡献
 
 欢迎提交 issue 和 pull request。提交 pull request 前请运行 `npm run typecheck`；对代码生成器的修改应能在所有引擎上构建
 通过（`tools/codegen-test`），界面修改可使用 `tools/ui-test` 中驱动真实应用的脚本。代码、注释和提交信息使用英语。
+
+---
 
 ## 许可证
 
