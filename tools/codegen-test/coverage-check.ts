@@ -18,6 +18,7 @@ import { typeRegistry } from "../../src/elements/registry.ts";
 import { engineCoverage } from "../../src/engines/coverage.ts";
 import { listEngines } from "../../src/engines/registry.ts";
 import { generateTarget } from "../../src/generator/generate.ts";
+import { MANIFEST } from "../../src/generator/output.ts";
 import { TYPE_MODULES } from "../../src/generator/typeModule.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import type { ModProject } from "../../src/ir/types.ts";
@@ -76,7 +77,8 @@ function generate(p: ModProject, engineId: string): Map<string, string> {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
-        else files.set(relative(out, path), createHash("sha1").update(readFileSync(path)).digest("hex"));
+        // The incremental-write manifest records mtimes by design; it is bookkeeping, not generated output (Q472).
+        else if (name !== MANIFEST) files.set(relative(out, path), createHash("sha1").update(readFileSync(path)).digest("hex"));
       }
     };
     walk(out);

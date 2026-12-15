@@ -3,7 +3,8 @@
 // fail to bind. Two projects whose run/server.properties name a port this check holds run a scenario at the same time on
 // one engine; both pass, each server bound another port, and each project's server.properties is back as it was.
 // Heavy: Gradle + 2 dedicated servers, headless.
-// usage: node tools/codegen-test/q427-probe-port-check.ts [engine]   (default neoforge-1.21.5)
+// usage: node tools/codegen-test/q427-probe-port-check.ts --run [engine]   (default neoforge-1.21.5); without --run it skips,
+// so the Gradle-free check suite (CI) leaves it to the runtime matrix (Q472).
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -11,7 +12,12 @@ import { join } from "node:path";
 import { connect } from "../mcp-test/client.ts";
 import { makeTempDir } from "../test-temp.ts";
 
-const engine = process.argv[2] ?? "neoforge-1.21.5";
+const runAt = process.argv.indexOf("--run");
+if (runAt < 0) {
+  console.log("SKIP heavy: Gradle and two dedicated servers; run with --run [engine]");
+  process.exit(0);
+}
+const engine = process.argv[runAt + 1] ?? "neoforge-1.21.5";
 if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting Gradle or a server");
 
 // A port that is taken, as 25565 is when another server runs (25565 itself is left alone: other agents' runs may use it).

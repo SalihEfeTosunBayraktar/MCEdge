@@ -12,7 +12,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
  * hash, size and mtime of every written file are kept in MANIFEST: a file whose new bytes hash the same and whose size
  * and mtime on disk are still the recorded ones is left alone after a single stat.
  */
-const MANIFEST = ".mcedge-output.json";
+export const MANIFEST = ".mcedge-output.json";
 
 /** Size, mtime and SHA-1 (base64) of a written file, by path relative to the out folder. */
 type Manifest = Record<string, [number, number, string]>;
