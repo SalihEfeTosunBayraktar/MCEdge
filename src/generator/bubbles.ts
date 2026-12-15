@@ -7,7 +7,7 @@ import { BUBBLE_PIXEL_BLOCKS, BUILT_IN_BUBBLE, bubbleColor, bubbleLayout, CAPTIO
 import type { ProcEnv, Segment } from "../procedures/compile.ts";
 import type { JavaSource } from "../procedures/runtime.ts";
 import { str } from "./java.ts";
-import { readPng, writePng } from "./png.ts";
+import { readPngFile, writePng } from "./png.ts";
 import { fontIdOf, fontStyleJava } from "./fonts.ts";
 import type { GenEnv } from "./typeModule.ts";
 
@@ -68,7 +68,8 @@ function frameTime(png: string): number {
 /** Reads a project PNG as an image written to textures/<to>.png of the mod (bubbles, radial menus). */
 export function projectImage(file: string, modId: string, to: string): { image: BubbleImage; bytes: Buffer } {
   const bytes = readFileSync(file);
-  const { width, height } = readPng(bytes);
+  // Q466: decoded once per build (png.ts cache) for the size; the bytes are copied as they are.
+  const { width, height } = readPngFile(file);
   const frames = frameCount(width, height);
   const image: BubbleImage = { id: `${modId}:textures/${to}.png`, width, height: height / frames, frames, time: frames > 1 ? frameTime(file) : 1, seq: [], hold: -1 };
   // The .mcmeta's own frame order and times, and its playback mode (Q229: ping-pong, play once and hold a frame).

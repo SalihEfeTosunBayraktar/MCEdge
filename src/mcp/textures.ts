@@ -8,6 +8,7 @@ import { z } from "zod";
 import { texturesInUse } from "../ir/textureUse.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { readPng, writePng, type Rgba } from "../generator/png.ts";
+import { pngSize } from "../ir/guiImages.ts";
 import { loadProject } from "../ir/storage.ts";
 import { ANCHORS, clearRegion, copyRegion, desaturate, pasteRegion, resizeCanvas, shiftHue, trimBox, type Image } from "../textures/edit.ts";
 import { flip, mirror, shape } from "../textures/shapes.ts";
@@ -31,7 +32,7 @@ function parseColor(color: string): [number, number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, m[2] ? parseInt(m[2], 16) : 255];
 }
 /** Animation of a PNG with a .mcmeta beside it: frame count, frame time, interpolate, order; or the .mcmeta problem. */
-function animationOf(png: string, image: Rgba): Record<string, unknown> {
+function animationOf(png: string, image: { width: number; height: number }): Record<string, unknown> {
   try {
     const a = (JSON.parse(readFileSync(`${png}.mcmeta`, "utf8")) as { animation?: Record<string, unknown> }).animation;
     if (!a) return { note: ".mcmeta without an animation section" };
@@ -87,7 +88,8 @@ export function registerTextureTools(server: McpServer, root: string, guard: Gua
         const p = join(dir, name);
         if (statSync(p).isDirectory()) walk(p);
         else if (name.endsWith(".png")) {
-          const img = readPng(readFileSync(p));
+          // Q464: only the size is listed, so read the PNG header; a file without a valid header still goes through readPng and its error.
+          const img = pngSize(p) ?? readPng(readFileSync(p));
           const animation = existsSync(`${p}.mcmeta`) ? animationOf(p, img) : undefined;
           out.push({ path: relative(root, p).replaceAll("\\", "/"), width: img.width, height: img.height, ...(animation ? { animation } : {}) });
         }

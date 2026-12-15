@@ -1,5 +1,6 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { Worker } from "node:worker_threads";
 import { basename, dirname, join, resolve } from "node:path";
 import { insidePath } from "../../src/fsSafe.ts";
 import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from "electron";
@@ -16,6 +17,8 @@ import { clientTasks, muteClient, testServerPort } from "../../src/build/runs.ts
 import { clientLogName, DEFAULT_PLAYER, isPlayerName } from "../../src/build/players.ts";
 import { texturesInUse } from "../../src/ir/textureUse.ts";
 import { integrationInfo, loadIntegrations } from "../../src/elements/integrations.ts";
+import { enableUsedAddons, projectAddons } from "../../src/ir/addons.ts";
+import { catalogState, installCatalogAddon, removeCatalogAddon, updateCatalogAddon } from "../../src/ir/addonCatalog.ts";
 import { localizeTypes, typeLabels, typeRegistry } from "../../src/elements/registry.ts";
 import { engineCoverage, versionUnavailable } from "../../src/engines/coverage.ts";
 import type { ProjectFolders } from "../../src/ir/folders.ts";
@@ -32,7 +35,7 @@ import { generatedLangKeys } from "../../src/generator/langKeys.ts";
 import { applyDelete, planDelete, type DeletePlan, type DeleteSelection } from "../../src/ir/deleteCascade.ts";
 import { projectUnusedTranslations, removeUnusedTranslations } from "../../src/ir/unusedTranslations.ts";
 import { unusedIssues } from "../../src/ir/translationUse.ts";
-import { isProjectDir, loadElement, loadLocalization, loadModInfo, loadProject, loadVariables, needsMigration, refreshSchemas, saveElement, saveFolders, saveLocalization, saveModInfo, saveTextureFolders, saveVariables, TEXTURE_FOLDERS_FILE, loadProblemSettings, saveProblemSettings, PROBLEMS_FILE } from "../../src/ir/storage.ts";
+import { isProjectDir, loadElement, loadLocalization, loadModInfo, loadProject, loadProjectIncremental, loadVariables, needsMigration, refreshSchemas, saveElement, saveFolders, saveLocalization, saveModInfo, saveTextureFolders, saveVariables, TEXTURE_FOLDERS_FILE, loadProblemSettings, saveProblemSettings, PROBLEMS_FILE } from "../../src/ir/storage.ts";
 import { applyProblemAction, classify, type ProblemAction } from "../../src/ir/problems.ts";
 import type { ModProject } from "../../src/ir/types.ts";
 import { newElementIssueMemo, validateProject, type ElementIssueMemo } from "../../src/ir/validate.ts";
@@ -54,13 +57,15 @@ import { gateAndUpload, publishProblems, type Platform, type PublishOptions } fr
 import { isGradleModProject } from "../../src/projects/gradleMod.ts";
 import { listDrafts, readAppState, rememberProject, saveDraft, updateAppState } from "./appState.ts";
 import { codeProjectInfo } from "./codeProject.ts";
-import { generateInChild, generator } from "./generatorProcess.ts";
+import { generateInChild, generator, generatorSession, type GeneratorSession } from "./generatorProcess.ts";
 import { diffPatches, type SnapshotReply } from "../shared/snapshotPatch.ts";
-import { markOwn, ownWrite, watchedDir, watchProject } from "./watch.ts";
+import type { ValidationReply, ValidationRequest } from "./validationWorker.ts";
+import { markOwn, ownWrite, watchedDir, watchedDirs, watchProject } from "./watch.ts";
 import { machineInfo, suggestLight } from "../../src/performance.ts";
 import { UserError } from "../../src/userError.ts";
 import {
   clientRunKey,
+  type AddonResult,
   type ClientRunOptions,
   type BuildEvent,
   type BuildExplained,
@@ -156,8 +161,21 @@ export function registerIpc(): void {
   ipcMain.handle("types:list", (_e, language: string): TypeCatalog => {
     const { types, problems } = typeRegistry();
     const integrations = loadIntegrations().integrations.map((def) => integrationInfo(def, language));
-    return { types: localizeTypes(types, typeLabels(language)), problems, integrations };
+    return { types: localizeTypes(types, typeLabels(language)), problems, integrations, addons: projectAddons(language) };
   });
+  // The project add-on catalog (Q455); after a change the renderer loads types:list again.
+  const catalogResult = async (work: () => unknown): Promise<AddonResult> => {
+    try {
+      await work();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  ipcMain.handle("addonCatalog:state", (_e, language: string, refresh?: boolean) => catalogState(language, refresh));
+  ipcMain.handle("addonCatalog:install", (_e, id: string) => catalogResult(() => installCatalogAddon(id)));
+  ipcMain.handle("addonCatalog:update", (_e, id: string) => catalogResult(() => updateCatalogAddon(id)));
+  ipcMain.handle("addonCatalog:remove", (_e, id: string) => catalogResult(() => removeCatalogAddon(id, watchedDirs())));
   ipcMain.handle("prefs:get", () => readAppState().preferences ?? null);
   ipcMain.handle("prefs:set", (event, preferences: Preferences) => {
     updateAppState((state) => (state.preferences = preferences));
@@ -169,7 +187,7 @@ export function registerIpc(): void {
     updateAppState((state) => (state.recent = state.recent.filter((r) => r.dir !== dir)));
     return recentProjects();
   });
-  ipcMain.handle("element:save", (_e, dir: string, typeId: string, element: Element, restore = false, base?: Element) => {
+  ipcMain.handle("element:save", (event, dir: string, typeId: string, element: Element, restore = false, base?: Element) => {
     const file = elementFile(dir, typeId, element.id);
     // A save that was already on its way when the element was deleted outside must not bring it back; the editor
     // asks the user, and a restore they chose passes `restore`.
@@ -189,7 +207,10 @@ export function registerIpc(): void {
     }
     saveElement(dir, typeId, element);
     markOwn([file]);
-    return { ...saveReply(dir, () => snapshotWithElement(dir, typeId, element.id)), ...(merged ? { merged } : {}) };
+    // The reply carries the saved element at once; the problems follow from the validation worker (Q469).
+    const reply = saveReply(dir, () => snapshotWithElement(dir, typeId, element.id, true));
+    scheduleIssues(event.sender, dir);
+    return { ...reply, ...(merged ? { merged } : {}) };
   });
   // What only the element used (Q220); the engine decides which translation keys the generator writes for it.
   ipcMain.handle("element:deletePlan", (_e, dir: string, typeId: string, id: string, engineId?: string) =>
@@ -421,6 +442,8 @@ function opened(sender: WebContents, dir: string): Opened {
   }
   // A newer MCEdge brings the project's schemas up to date once here, not inside the first unrelated element edit.
   markOwn(refreshSchemas(dir).map((path) => join(dir, path)));
+  // A project made before a feature became an add-on (Q454) turns that add-on on, so it opens and builds as before.
+  if (enableUsedAddons(dir).length) markOwn([join(dir, "mcedge.json")]);
   const result = snapshot(dir);
   rememberProject(dir, result.project.mod.name);
   return { kind: "mcedge", snapshot: result };
@@ -433,7 +456,8 @@ function recentProjects(): RecentProject[] {
 }
 
 export function snapshot(dir: string): ProjectSnapshot {
-  const project = loadProject(dir);
+  // Read-only use, so unchanged files are not parsed again and the validation memo (keyed by element object) hits (Q468).
+  const project = loadProjectIncremental(dir);
   const tags = loadTags(dir);
   seenElements.set(dir, new Set(Object.entries(project.elements).flatMap(([typeId, list]) => list.map((e) => elementFile(dir, typeId, e.id).toLowerCase()))));
   const textures = projectPngs(dir);
@@ -461,6 +485,55 @@ function problems(project: ModProject, tags: ElementTag[], dir: string, textures
 /** What validating each element found per project (Q303), so a save or an outside change validates only the elements it re-read. */
 const issueMemos = new Map<string, ElementIssueMemo>();
 
+/** The worker thread that validates projects off the main process (Q469); started on the first save, kept for the session. */
+let validator: Worker | undefined;
+let validationId = 0;
+const validationWaiting = new Map<number, (reply: ValidationReply) => void>();
+function validateInWorker(dir: string): Promise<ValidationReply> {
+  if (!validator) {
+    const worker = (validator = new Worker(join(__dirname, "..", "validation", "index.js")));
+    const fail = (message: string) => { for (const [id, done] of validationWaiting) done({ id, error: message }); validationWaiting.clear(); if (validator === worker) validator = undefined; };
+    worker.on("message", (reply: ValidationReply) => { validationWaiting.get(reply.id)?.(reply); validationWaiting.delete(reply.id); });
+    worker.on("error", (error) => fail(error.message));
+    worker.on("exit", () => fail("the validation worker ended"));
+    worker.unref();
+  }
+  const id = ++validationId;
+  return new Promise((resolve) => { validationWaiting.set(id, resolve); validator!.postMessage({ id, dir } satisfies ValidationRequest); });
+}
+
+/** Per project: a validation is running / another save came in while it ran. */
+const issueRuns = new Map<string, { running: boolean; again: boolean }>();
+
+/**
+ * After a save: validates the project in the worker and, when the problems changed, sends the window a patch of them
+ * ("project:issues"). Saves that arrive meanwhile share one more run. A failed run falls back to validating here.
+ */
+function scheduleIssues(sender: WebContents, dir: string): void {
+  const state = issueRuns.get(dir) ?? { running: false, again: false };
+  issueRuns.set(dir, state);
+  if (state.running) { state.again = true; return; }
+  state.running = true;
+  void (async () => {
+    try {
+      do {
+        state.again = false;
+        const reply = await validateInWorker(dir);
+        const last = lastSnapshots.get(dir);
+        if (!last || sender.isDestroyed()) break;
+        const found = "error" in reply ? problems(last.project, last.tags, dir, last.textures) : { issues: reply.shown, ignoredIssues: reply.ignored };
+        const next: ProjectSnapshot = { ...last, rev: nextRev(dir), ...found };
+        const patches = diffPatches(last, next);
+        if (!patches.length) continue;
+        lastSnapshots.set(dir, next);
+        sender.send("project:issues", { dir, base: last.rev, rev: next.rev, patches });
+      } while (state.again);
+    } finally {
+      state.running = false;
+    }
+  })();
+}
+
 /** The last full snapshot of each project, kept up to date by the saves of single elements. */
 const lastSnapshots = new Map<string, ProjectSnapshot>();
 
@@ -484,14 +557,15 @@ function saveReply(dir: string, compute: () => ProjectSnapshot): SnapshotReply {
  * from outside still come through the watcher, which reloads the whole project. A new element, a game rule (its rename
  * rewrites other elements) or a project that was just migrated take the full reload.
  */
-function snapshotWithElement(dir: string, typeId: string, id: string): ProjectSnapshot {
+function snapshotWithElement(dir: string, typeId: string, id: string, deferIssues = false): ProjectSnapshot {
   const last = lastSnapshots.get(dir);
   const list = last?.project.elements[typeId];
   const index = list?.findIndex((e) => e.id === id) ?? -1;
   const element = last && list && index >= 0 && typeId !== "game_rule" && !last.needsMigration ? loadElement(dir, typeId, id) : undefined;
   if (!last || !list || !element) return snapshot(dir);
   const project = { ...last.project, elements: { ...last.project.elements, [typeId]: list.with(index, element) } };
-  const next: ProjectSnapshot = { ...last, rev: nextRev(dir), project, ...problems(project, last.tags, dir, last.textures) };
+  // With deferIssues the problems of the snapshot before the save stay until the worker has validated the new element.
+  const next: ProjectSnapshot = { ...last, rev: nextRev(dir), project, ...(deferIssues ? {} : problems(project, last.tags, dir, last.textures)) };
   lastSnapshots.set(dir, next);
   return next;
 }
@@ -553,6 +627,7 @@ function claimEngine(engineId: string, line: (text: string) => void): (() => voi
 async function regenerate(sender: WebContents, dir: string, engineIds: string[]): Promise<void> {
   const events = buildEvents(sender, engineIds, () => false);
   const { send } = events;
+  const generation = generatorSession();
   try {
     const locked = lockedElements(dir);
     for (const engine of listEngines().filter((e) => engineIds.includes(e.id))) {
@@ -563,7 +638,7 @@ async function regenerate(sender: WebContents, dir: string, engineIds: string[])
         continue;
       }
       try {
-        const { skipped, warnings, codeEdits } = await generateInChild(dir, engine.id, join(dir, "out", engine.id)).done;
+        const { skipped, warnings, codeEdits } = await generation.generate(dir, engine.id, join(dir, "out", engine.id)).done;
         skipped.forEach((s) => send({ type: "line", engineId: engine.id, line: `[mcedge] skipped ${s.typeId}/${s.id}: ${s.reason}` }));
         warnings.forEach((w) => send({ type: "line", engineId: engine.id, line: `[mcedge] not generated: ${w}` }));
         for (const l of locked) {
@@ -586,6 +661,7 @@ async function regenerate(sender: WebContents, dir: string, engineIds: string[])
   } catch (error) {
     events.close(error);
   } finally {
+    generation.close();
     events.close();
   }
 }
@@ -604,9 +680,12 @@ export function cancelBuild(): boolean {
   return true;
 }
 
-/** The generation step of a build or export (Q302: in a utility process); Cancel task stops it like the Gradle run. */
-async function generateForBuild(dir: string, engineId: string, outDir: string) {
-  const run = generateInChild(dir, engineId, outDir);
+/**
+ * The generation step of a build or export (Q302: in a utility process, Q466: one for all its engines); Cancel task stops
+ * it like the Gradle run.
+ */
+async function generateForBuild(session: GeneratorSession, dir: string, engineId: string, outDir: string) {
+  const run = session.generate(dir, engineId, outDir);
   activeBuild.generation = run;
   try {
     return await run.done;
@@ -619,6 +698,7 @@ async function build(sender: WebContents, dir: string, engineIds: string[]): Pro
   const events = buildEvents(sender, engineIds, () => activeBuild.cancelled);
   const { send } = events;
   activeBuild.cancelled = false;
+  const generation = generatorSession();
   try {
     const mod = loadModInfo(dir);
     const engines = listEngines().filter((engine) => engineIds.includes(engine.id));
@@ -644,7 +724,7 @@ async function build(sender: WebContents, dir: string, engineIds: string[]): Pro
         await ensureToolchains(toolchainNeeds(engine), (p) => line(`[mcedge] downloading ${p.kind} ${p.version}: ${Math.round(p.received / 1e6)} MB`));
         await resolveModDependencies(mod.dependencies, engine, { onLine: line });
         const outDir = join(dir, "out", engine.id);
-        const generated = await generateForBuild(dir, engine.id, outDir).catch((error) => {
+        const generated = await generateForBuild(generation, dir, engine.id, outDir).catch((error) => {
           if (activeBuild.cancelled) return undefined;
           throw error;
         });
@@ -669,6 +749,7 @@ async function build(sender: WebContents, dir: string, engineIds: string[]): Pro
   } catch (error) {
     events.close(error);
   } finally {
+    generation.close();
     events.close();
   }
 }
@@ -682,6 +763,7 @@ async function exportJars(sender: WebContents, dir: string, engineIds: string[],
   const { send } = events;
   const results: ExportResult[] = [];
   activeBuild.cancelled = false;
+  const generation = generatorSession();
   try {
     updateAppState((state) => (state.exportFolders[dir] = folder));
     mkdirSync(folder, { recursive: true });
@@ -714,7 +796,7 @@ async function exportJars(sender: WebContents, dir: string, engineIds: string[],
         await ensureToolchains(toolchainNeeds(engine), (p) => line(`[mcedge] downloading ${p.kind} ${p.version}: ${Math.round(p.received / 1e6)} MB`));
         await resolveModDependencies(mod.dependencies, engine, { onLine: line });
         const outDir = join(dir, "out", engine.id);
-        const { skipped, warnings } = await generateForBuild(dir, engine.id, outDir);
+        const { skipped, warnings } = await generateForBuild(generation, dir, engine.id, outDir);
         skipped.forEach((s) => line(`[mcedge] skipped ${s.typeId}/${s.id}: ${s.reason}`));
         warnings.forEach((w) => line(`[mcedge] not generated: ${w}`));
         const result = await buildTarget(engine, outDir, line, (r) => (activeBuild.run = r));
@@ -746,6 +828,7 @@ async function exportJars(sender: WebContents, dir: string, engineIds: string[],
     events.close(error);
     for (const engineId of engineIds) if (!results.some((r) => r.engineId === engineId)) results.push({ engineId, ok: false, skipped: [], warnings: [] });
   } finally {
+    generation.close();
     events.close();
   }
   return results;

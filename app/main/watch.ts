@@ -4,7 +4,8 @@ import { relative, resolve } from "node:path";
 import type { WebContents } from "electron";
 
 /** Folders whose changes never matter to the editor: build output, caches, version control internals. */
-const IGNORED = /^(out|build|run|\.gradle|\.git|node_modules|\.idea|\.toolchains|dist|schemas)(\/|$)|^\.mcedge\/live\/(presence-app\.json|engine\.json|\.gitignore)$/;
+// The temp file of an atomic write (writeFileAtomic: <file>.<pid>.tmp) is not a change: its rename is, and that is the app's own write (Q469).
+const IGNORED = /\.\d+\.tmp$|^(out|build|run|\.gradle|\.git|node_modules|\.idea|\.toolchains|dist|schemas)(\/|$)|^\.mcedge\/live\/(presence-app\.json|engine\.json|\.gitignore)$/;
 const DEBOUNCE_MS = 120;
 
 interface Watch {
@@ -81,6 +82,9 @@ export function watchProject(sender: WebContents, dir: string): void {
 
 /** The project folder this window opened last (what its file watch covers), if any. */
 export const watchedDir = (id: number) => watches.get(id)?.dir;
+
+/** Every project folder a window has open. */
+export const watchedDirs = (): string[] => [...watches.values()].map((w) => w.dir);
 
 export function unwatch(id: number): void {
   const entry = watches.get(id);

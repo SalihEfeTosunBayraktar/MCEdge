@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { copyOutput, writeOutput } from "./output.ts";
 import type { GenEnv } from "./typeModule.ts";
 
 /**
@@ -36,7 +37,6 @@ export function copyDatapack(env: GenEnv, dataDir: string): void {
   for (const file of filesUnder(source)) {
     const path = relative(source, file).replaceAll("\\", "/");
     const target = join(dataDir, env.mc === "1.16.5" ? path : modernPath(path));
-    mkdirSync(dirname(target), { recursive: true });
     if (env.mc !== "1.16.5" && file.endsWith(".json") && modernPath(path).split("/")[1] === "advancement") {
       const advancement = JSON.parse(readFileSync(file, "utf8"));
       const icon = advancement.display?.icon;
@@ -44,9 +44,9 @@ export function copyDatapack(env: GenEnv, dataDir: string): void {
         icon.id = icon.item;
         delete icon.item;
       }
-      writeFileSync(target, JSON.stringify(advancement, null, 2));
+      writeOutput(target, JSON.stringify(advancement, null, 2));
     } else {
-      copyFileSync(file, target);
+      copyOutput(file, target);
     }
   }
 }

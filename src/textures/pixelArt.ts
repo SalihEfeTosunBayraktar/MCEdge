@@ -56,12 +56,17 @@ function hueTowards(h: number, target: number, by: number): number {
 
 /** Colours of the opaque (alpha > 0) pixels in `rect`, most used first. */
 export function paletteOf(image: Image, rect = whole(image)): { color: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) {
-    const c = colorAt(image, x, y);
-    if (c[3] > 0) counts.set(toHex(c), (counts.get(toHex(c)) ?? 0) + 1);
+  // Counted per integer RGBA key (no per-pixel strings or arrays); hex strings only for the distinct colours.
+  const counts = new Map<number, number>();
+  const d = image.data, stride = image.width * 4;
+  for (let y = rect.y; y < rect.y + rect.h; y++) for (let i = y * stride + rect.x * 4, end = i + rect.w * 4; i < end; i += 4) {
+    if (d[i + 3] === 0) continue;
+    const key = ((d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3]) >>> 0;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return [...counts].map(([color, count]) => ({ color, count })).sort((a, b) => b.count - a.count || a.color.localeCompare(b.color));
+  // Fixed-length lowercase hex sorts like the numeric key (digits before letters), so ties compare numbers, not strings.
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .map(([key, count]) => ({ color: toHex([key >>> 24, (key >>> 16) & 255, (key >>> 8) & 255, key & 255]), count }));
 }
 
 /**
@@ -88,19 +93,34 @@ const bayer = (x: number, y: number) => BAYER[(y & 3) * 4 + (x & 3)];
 /** Every opaque pixel in `rect` takes its nearest palette colour (keeping its alpha); ordered dithering mixes the two nearest. */
 export function snapToPalette(image: Image, palette: Color[], dither = false, rect = whole(image)): number {
   if (!palette.length) throw new Error("the palette is empty");
-  let changed = 0;
-  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) {
-    const c = colorAt(image, x, y);
-    if (c[3] === 0) continue;
-    const ranked = palette.map((p) => ({ p, d: distance(c, p) })).sort((a, b) => a.d - b.d);
-    let pick = ranked[0].p;
-    if (dither && ranked.length > 1 && ranked[0].d > 0) {
-      // The share of the second colour grows as the pixel lies closer to it.
-      const share = ranked[0].d / (ranked[0].d + ranked[1].d);
-      if (bayer(x, y) < share) pick = ranked[1].p;
+  // The nearest and second nearest colour depend only on the pixel's RGB, so they are found once per distinct colour
+  // (a single scan keeping the first of equal distances, the same order a stable sort gives) and reused.
+  const ranks = new Map<number, { first: Color; second: Color | undefined; share: number }>();
+  const rank = (r: number, g: number, b: number) => {
+    const c: Color = [r, g, b, 255];
+    let bi = -1, bd = Infinity, si = -1, sd = Infinity;
+    for (let i = 0; i < palette.length; i++) {
+      const dist = distance(c, palette[i]);
+      if (dist < bd) (si = bi, sd = bd, bi = i, bd = dist);
+      else if (dist < sd) (si = i, sd = dist);
     }
-    const out: Color = [pick[0], pick[1], pick[2], c[3]];
-    if (!same(out, c)) (put(image, x, y, out), changed++);
+    return { first: palette[bi], second: si >= 0 ? palette[si] : undefined, share: si >= 0 ? bd / (bd + sd) : 0, firstDistance: bd };
+  };
+  let changed = 0;
+  const d = image.data, stride = image.width * 4;
+  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) {
+    const i = y * stride + x * 4;
+    if (d[i + 3] === 0) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2], key = (r << 16) | (g << 8) | b;
+    let e = ranks.get(key);
+    if (!e) {
+      const k = rank(r, g, b);
+      e = { first: k.first, second: k.firstDistance > 0 ? k.second : undefined, share: k.share };
+      ranks.set(key, e);
+    }
+    // The share of the second colour grows as the pixel lies closer to it.
+    const pick = dither && e.second && bayer(x, y) < e.share ? e.second : e.first;
+    if (pick[0] !== r || pick[1] !== g || pick[2] !== b) (d[i] = pick[0], d[i + 1] = pick[1], d[i + 2] = pick[2], changed++);
   }
   return changed;
 }
@@ -319,8 +339,9 @@ export function check(image: Image, options: CheckOptions = {}): Issue[] {
   if (palette.length > maxColors) issues.push({ kind: "too_many_colours", message: `${palette.length} colours (aim for ${maxColors} or fewer; reuse ramps instead of new shades, snap_texture_to_palette helps)` });
   const colors = palette.map((p) => parseHex(p.color));
   const close: string[] = [];
-  for (let i = 0; i < colors.length; i++) for (let j = i + 1; j < colors.length; j++) {
-    if (distance(colors[i], colors[j]) < 24 && close.length < LIMIT) close.push(`${palette[i].color}/${palette[j].color}`);
+  // Only the first LIMIT pairs are reported, so the O(n^2) scan stops there (a noisy texture has tens of thousands of colours).
+  for (let i = 0; i < colors.length && close.length < LIMIT; i++) for (let j = i + 1; j < colors.length && close.length < LIMIT; j++) {
+    if (distance(colors[i], colors[j]) < 24) close.push(`${palette[i].color}/${palette[j].color}`);
   }
   if (close.length) issues.push({ kind: "near_duplicate_colours", message: `colours too close to read as different shades: ${close.join(", ")}; merge them or spread the ramp` });
 
@@ -364,8 +385,10 @@ export function check(image: Image, options: CheckOptions = {}): Issue[] {
     };
     const pillow = corr("edge"), light = corr("light");
     if (pillow > 0.55 && light < 0.25) issues.push({ kind: "pillow_shading", message: `brightness follows the outline (${pillow.toFixed(2)}) rather than a light direction (${light.toFixed(2)}): light one side (Minecraft: top left) and shade the opposite side` });
-    const lums = samples.map((s) => s.lum);
-    const range = Math.max(...lums) - Math.min(...lums);
+    // A loop, not Math.max(...lums): spreading every pixel overflows the stack on large textures (Q459).
+    let lo = Infinity, hi = -Infinity;
+    for (const s of samples) (lo = Math.min(lo, s.lum), hi = Math.max(hi, s.lum));
+    const range = hi - lo;
     if (range < 0.25) issues.push({ kind: "low_contrast", message: `brightness range ${range.toFixed(2)} of 1; the form will read flat, widen the ramp (darker shadows, brighter highlights)` });
   }
 

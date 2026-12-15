@@ -1,3 +1,4 @@
+import { fileProbe } from "./fileProbe.ts";
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { checkIssue, type Element, type FieldIssue } from "../elements/model.ts";
@@ -40,9 +41,9 @@ export function pngSize(file: string): { width: number; height: number } | undef
 }
 
 /** One frame of `path`: square frames for a strip that animates, half height for a two-state button sheet. */
-function frameOf(projectDir: string, path: string, square: boolean, stacked: boolean): { w: number; h: number } | undefined {
+function frameOf(projectDir: string, path: string, square: boolean, stacked: boolean, exists: (file: string) => boolean = existsSync): { w: number; h: number } | undefined {
   const file = join(projectDir, path);
-  if (!existsSync(file)) return undefined;
+  if (!exists(file)) return undefined;
   let png;
   try {
     png = pngSize(file);
@@ -51,7 +52,7 @@ function frameOf(projectDir: string, path: string, square: boolean, stacked: boo
   }
   if (!png) return undefined;
   const strip = png.height > png.width && png.height % png.width === 0;
-  if (strip && (square || existsSync(`${file}.mcmeta`))) return { w: png.width, h: png.width };
+  if (strip && (square || exists(`${file}.mcmeta`))) return { w: png.width, h: png.width };
   return { w: png.width, h: stacked ? Math.floor(png.height / 2) : png.height };
 }
 
@@ -68,9 +69,11 @@ export function guiImageIssues(elements: Record<string, Element[]>, projectDir: 
   const issues: FieldIssue[] = [];
   // Many widgets draw the same few textures: each file is looked at once per validation.
   const frames = new Map<string, ReturnType<typeof frameOf>>();
+  // Q464: and each path is probed once (a file system probe costs ~0.1 ms on Windows; a project has a thousand widgets).
+  const exists = fileProbe();
   const cachedFrame = (path: string, square: boolean, stacked: boolean) => {
     const key = `${path}|${square}|${stacked}`;
-    if (!frames.has(key)) frames.set(key, frameOf(projectDir, path, square, stacked));
+    if (!frames.has(key)) frames.set(key, frameOf(projectDir, path, square, stacked, exists));
     return frames.get(key);
   };
   for (const typeId of ["gui", "overlay"]) {
@@ -94,7 +97,7 @@ export function guiImageIssues(elements: Record<string, Element[]>, projectDir: 
         }
         for (const t of textures) {
           // Q331: a missing image would fail the build (copying it throws ENOENT); say so before.
-          if (!existsSync(join(projectDir, t.path))) {
+          if (!exists(join(projectDir, t.path))) {
             issues.push(checkIssue(path, "fileNotFound", { path: t.path }));
             continue;
           }

@@ -4,7 +4,7 @@ import type { Coverage, ElementType, TypeCatalog, Unavailable } from "../../shar
  * Element types from the core's registry. They never change while the app runs, so they are loaded once at
  * start-up (App) and read from here instead of travelling with every project snapshot.
  */
-let catalog: TypeCatalog = { types: [], problems: [], integrations: [] };
+let catalog: TypeCatalog = { types: [], problems: [], integrations: [], addons: [] };
 let byId = new Map<string, ElementType>();
 
 export function setTypeCatalog(next: TypeCatalog): void {
@@ -15,6 +15,7 @@ export function setTypeCatalog(next: TypeCatalog): void {
 export const elementTypes = (): ElementType[] => catalog.types;
 export const typeProblems = (): string[] => catalog.problems;
 export const integrations = () => catalog.integrations ?? [];
+export const projectAddons = () => catalog.addons ?? [];
 export const typeOf = (id: string): ElementType | undefined => byId.get(id);
 
 /** How far an engine generates a type or field: everything, some values only, or not at all (yet). */

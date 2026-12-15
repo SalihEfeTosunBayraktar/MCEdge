@@ -1,5 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Engine } from "../engines/registry.ts";
@@ -17,7 +19,7 @@ export interface BuildResult {
 export interface GradleRun {
   done: Promise<number>;
   stop(): void;
-  /** Process id of the current Gradle launcher (the game runs in its process tree). */
+  /** Process id of the game JVM once a run task started it (found by its marker), else of the Gradle launcher. */
   readonly pid?: number;
 }
 
@@ -29,6 +31,8 @@ export interface GradleSetup {
   javaHome: string;
   /** JDK homes offered to Gradle toolchain resolution. */
   installations: string[];
+  /** Ask for Gradle's configuration cache (engines whose plugin supports it, Q467); a build it breaks is run again without. */
+  configurationCache?: boolean;
 }
 
 /** Gradle setup for a project generated from an engine (managed Gradle and JDKs). */
@@ -39,7 +43,144 @@ export function engineSetup(engine: Engine, projectDir: string): GradleSetup {
     launcher: join(gradleHome, "bin", process.platform === "win32" ? "gradle.bat" : "gradle"),
     javaHome: toolchainPath("jdk", engine.gradle.jdk),
     installations: [toolchainPath("jdk", engine.java)],
+    configurationCache: engine.gradle.configurationCache === true,
   };
+}
+
+/*
+ * Gradle daemons (Q467). Every Gradle call used to pass --no-daemon (since the first commit), so each Build and Run paid
+ * a fresh JVM and a full configuration: 9-12 s for a build with nothing to do, 1.5-3.5 s with a warm daemon. The reasons
+ * it was off are handled here instead:
+ *  - ownership: a daemon is found through the registry folder given with org.gradle.daemon.registry.base, so the
+ *    daemons MCEdge starts live in a registry of their own (per app or MCP process). Builds never pick up a daemon of the
+ *    user or another program, and stopping (`--stop` on that registry) can only reach daemons this process started;
+ *  - lifetime: an idle timeout, and the app / MCP server stop theirs when they end (stopGradleDaemons);
+ *  - Forge 1.16.5 ended the daemon with the game (ForgeGradle's forceExit, KUYRUK #66): the template turns it off;
+ *  - the game is no longer in the launcher's process tree but the daemon's: run tasks mark the game JVM
+ *    (-Dmcedge.run=<token>), so `pid` and `stop()` still reach exactly the game this run started;
+ *  - locked files: an idle daemon holds nothing in out/<engine> (Clear Gradle caches removed build/ and .gradle/ with
+ *    idle daemons of all three plugins on Windows);
+ * The JDK is part of the daemon's identity (JAVA_HOME per engine), so engines on other JDKs never share a daemon.
+ */
+const DAEMON_BASE = join(tmpdir(), "mcedge-gradle-daemons");
+/** CLI and scripts share a registry; their daemons end after a short idle time, since nothing stops them. */
+let daemons = { registry: join(DAEMON_BASE, "shared"), idleMs: 5 * 60_000, owned: false };
+/** Launcher -> JAVA_HOME of every Gradle version this process ran, for `--stop`. */
+const launchersUsed = new Map<string, string>();
+
+/**
+ * The app and the MCP server call this once: their daemons go into a registry of this process, stay warm 20 minutes
+ * between builds and are stopped when the process ends. Registries of ended processes are removed.
+ */
+export function ownGradleDaemons(name: "app" | "mcp"): void {
+  if (daemons.owned) return;
+  daemons = { registry: join(DAEMON_BASE, `${name}-${process.pid}`), idleMs: 20 * 60_000, owned: true };
+  pruneRegistries();
+  process.once("exit", () => void stopGradleDaemons({ detached: true }));
+}
+
+function pruneRegistries(): void {
+  if (!existsSync(DAEMON_BASE)) return;
+  for (const name of readdirSync(DAEMON_BASE)) {
+    const pid = Number(/-(\d+)$/.exec(name)?.[1]);
+    if (!pid || pid === process.pid || alive(pid)) continue;
+    // Locked when a daemon of that process still idles (it ends by its idle timeout); removed next time.
+    try {
+      rmSync(join(DAEMON_BASE, name), { recursive: true, force: true });
+    } catch {
+      // still in use
+    }
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Stops the daemons this process started (builds and runs on them are cancelled). `detached` starts the stop and returns
+ * at once, for quitting. Daemons of the shared CLI registry are left to their idle timeout.
+ */
+export function stopGradleDaemons(options: { detached?: boolean } = {}): Promise<void> {
+  // No registry folder: no daemon was ever started (e.g. every call failed before Gradle ran).
+  if (!daemons.owned || !existsSync(daemons.registry)) return (launchersUsed.clear(), Promise.resolve());
+  const stops = [...launchersUsed].map(([launcher, javaHome]) => {
+    const args = ["--stop", `-Dorg.gradle.daemon.registry.base=${daemons.registry}`];
+    const [command, commandArgs] = process.platform === "win32" ? ["cmd.exe", ["/d", "/c", launcher, ...args]] : [launcher, args];
+    const proc = spawn(command, commandArgs, { stdio: "ignore", windowsHide: true, detached: options.detached, env: { ...process.env, JAVA_HOME: javaHome } });
+    if (options.detached) return proc.unref();
+    return new Promise<void>((resolve) => (proc.on("close", () => resolve()), proc.on("error", () => resolve())));
+  });
+  launchersUsed.clear();
+  return Promise.all(stops).then(() => undefined);
+}
+
+/** Gradle arguments that pick (or start) a daemon of this process's registry. */
+function daemonArgs(): string[] {
+  return ["--daemon", `-Dorg.gradle.daemon.registry.base=${daemons.registry}`, `-Dorg.gradle.daemon.idletimeout=${daemons.idleMs}`];
+}
+
+/** Projects whose build failed with the configuration cache on; they build without it for the rest of this process. */
+const noConfigurationCache = new Set<string>();
+const CONFIGURATION_CACHE_FAILED = /Configuration cache problems found|configuration cache (?:state could not be cached|entry)|ConfigurationCacheProblemsException|cannot (?:be )?serialize/i;
+
+/**
+ * Run tasks (runClient, runServer, ...) get this init script: the game JVM carries -Dmcedge.run=<token> (token from the
+ * MCEDGE_RUN environment of the launcher, read when the task runs), so the game of one run can be found among all Java
+ * processes. The script's text never changes, so it does not invalidate the configuration cache.
+ */
+const MARKER_SCRIPT = `// Written by MCEdge: marks the game JVM of a run task so MCEdge can find and stop the game it started.
+class McedgeRunMarker implements CommandLineArgumentProvider {
+  Iterable<String> asArguments() {
+    def token = System.getenv('MCEDGE_RUN')
+    return token ? ['-Dmcedge.run=' + token] : []
+  }
+}
+allprojects {
+  tasks.withType(JavaExec).configureEach {
+    if (name.startsWith('run')) jvmArgumentProviders.add(new McedgeRunMarker())
+  }
+}
+`;
+const RUN_TASK = /^run[A-Z]\w*$|^run$/;
+
+function markerScript(setup: GradleSetup): string {
+  const file = logPath(setup, "mcedge-run-marker.gradle");
+  if (!existsSync(file) || readFileSync(file, "utf8") !== MARKER_SCRIPT) writeFileSync(file, MARKER_SCRIPT);
+  return file;
+}
+
+/** Java processes whose command line carries the marker of one run (asynchronous: the app's main process must not stall). */
+function markedJvms(token: string): Promise<number[]> {
+  const marker = `-Dmcedge.run=${token}`;
+  const [command, args] = process.platform === "win32"
+    ? ["powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "Name like 'java%' and CommandLine like '%${marker}%'" | ForEach-Object { $_.ProcessId }`]]
+    : ["ps", ["-eo", "pid=,args="]];
+  return new Promise((resolve) => {
+    const proc = spawn(command, args, { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    proc.stdout.setEncoding("utf8").on("data", (d: string) => (out += d));
+    proc.on("error", () => resolve([]));
+    proc.on("close", () => resolve(process.platform === "win32"
+      ? out.split(/\s+/).filter(Boolean).map(Number)
+      : out.split("\n").flatMap((line) => (line.includes(marker) && /java/.test(line) ? [Number(line.trim().split(/\s+/)[0])] : []))));
+  });
+}
+
+function killTree(pid: number): void {
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true });
+  else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // already gone
+    }
+  }
 }
 
 /** Builds a project; output streams to `onLine` and mcedge-build.log. */
@@ -62,10 +203,11 @@ export function runProjectClient(setup: GradleSetup, onLine: (line: string) => v
 }
 
 /** Notes the runner adds to the output when Gradle's helper process (the daemon) is lost. */
-export type GradleNote = "daemonRetry" | "daemonEndedWithGame" | "daemonLost";
+export type GradleNote = "daemonRetry" | "daemonEndedWithGame" | "daemonLost" | "configurationCacheRetry";
 const ENGLISH_NOTES: Record<GradleNote, string> = {
   daemonRetry: "Gradle lost its helper process before the build got going; trying once more.",
   daemonEndedWithGame: "The game closed and took Gradle's helper process with it. This is normal for this Minecraft version; the run counts as finished.",
+  configurationCacheRetry: "This project does not work with Gradle's configuration cache; building again without it.",
   daemonLost: "Gradle's helper process stopped unexpectedly. Something may have ended Java processes (a test run, a task manager); try again. Details are in the log.",
 };
 let noteText: (note: GradleNote) => string = (note) => ENGLISH_NOTES[note];
@@ -82,19 +224,24 @@ const GAME_TASK = /^> Task :(?:\S+:)?run\w*/;
 /**
  * Runs Gradle tasks (and options such as -I); output goes to `onLine` and `logFile`.
  *
- * Losing the daemon is handled here (KUYRUK #66). Forge 1.16.5 runs the game inside the single-use daemon, so
- * closing the game ends the daemon with System.exit and Gradle reports "Could not dispatch/receive a message to/from
- * the daemon" for a run that worked: that counts as finished. A daemon killed before the game started (a test run
- * ending Java processes) is retried once; a second loss is reported with a readable note.
+ * Builds and runs go to a daemon of this process (daemonArgs, Q467) and use the configuration cache where the engine
+ * allows it; a build that fails because of the cache is run again without it, and the project stays without it.
+ *
+ * Losing the daemon is handled here (KUYRUK #66). ForgeGradle's forceExit ended the daemon with System.exit when the
+ * game closed (the 1.16.5 template turns it off now; old projects may still do it) and Gradle reports "Could not
+ * dispatch/receive a message to/from the daemon" for a run that worked: that counts as finished. A daemon killed before
+ * the game started (a test run ending Java processes) is retried once; a second loss is reported with a readable note.
  */
 export function runGradle(setup: GradleSetup, task: string | string[], logFile: string, onLine: (line: string) => void): GradleRun {
   const gradleMb = memoryLimits(readPerformancePrefs()).gradleMb;
-  const args = [...(Array.isArray(task) ? task : [task]), "--no-daemon", "--console=plain", `-Dorg.gradle.java.installations.paths=${setup.installations.join(",")}`,
+  const tasks = Array.isArray(task) ? task : [task];
+  // A run of the game: its JVM is marked, see MARKER_SCRIPT.
+  const token = tasks.some((t) => RUN_TASK.test(t)) ? randomBytes(6).toString("hex") : undefined;
+  const baseArgs = [...(token ? ["-I", markerScript(setup)] : []), ...tasks, ...daemonArgs(), "--console=plain", `-Dorg.gradle.java.installations.paths=${setup.installations.join(",")}`,
     // Light mode (Q250): the heap limit of the Gradle JVM; it replaces the project's org.gradle.jvmargs (no space in the value: the launcher is a .bat run through cmd.exe).
     ...(gradleMb ? [`-Dorg.gradle.jvmargs=-Xmx${gradleMb}m`] : [])];
   const isWindows = process.platform === "win32";
-  // A .bat cannot be spawned directly; run it through cmd.exe instead of shell: true (unescaped args).
-  const [command, commandArgs] = isWindows ? ["cmd.exe", ["/d", "/c", setup.launcher, ...args]] : [setup.launcher, args];
+  launchersUsed.set(setup.launcher, setup.javaHome);
 
   const log = createWriteStream(logFile);
   const emit = (line: string) => { log.write(line + "\n"); onLine(line); };
@@ -103,46 +250,72 @@ export function runGradle(setup: GradleSetup, task: string | string[], logFile: 
   const gradleOpts = [process.env.GRADLE_OPTS ?? "", "-Duser.language=en", "-Duser.country=US", "-Dfile.encoding=UTF-8"].join(" ").trim();
   let child: ChildProcess | undefined;
   let stopped = false;
-  const attempt = () => new Promise<{ code: number; daemonLost: boolean; gameRan: boolean }>((resolve) => {
+  let gamePid: number | undefined;
+  let finished = false;
+  // The game JVM is the daemon's child, not the launcher's: look it up by its marker once the run task started.
+  const findGame = async () => {
+    for (let i = 0; i < 120 && !finished && !gamePid; i++) {
+      gamePid = (await markedJvms(token!))[0];
+      if (!gamePid) await new Promise((r) => setTimeout(r, 1000));
+    }
+  };
+  const attempt = (configurationCache: boolean) => new Promise<{ code: number; daemonLost: boolean; gameRan: boolean; cacheFailed: boolean }>((resolve) => {
+    const args = [...baseArgs, configurationCache ? "--configuration-cache" : "--no-configuration-cache"];
+    // A .bat cannot be spawned directly; run it through cmd.exe instead of shell: true (unescaped args).
+    const [command, commandArgs] = isWindows ? ["cmd.exe", ["/d", "/c", setup.launcher, ...args]] : [setup.launcher, args];
     // No stdin: Gradle forwards it to the daemon and complains when the daemon is already gone at the end of input.
-    const proc = spawn(command, commandArgs, { cwd: setup.projectDir, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, JAVA_HOME: setup.javaHome, GRADLE_OPTS: gradleOpts } });
+    const proc = spawn(command, commandArgs, { cwd: setup.projectDir, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, JAVA_HOME: setup.javaHome, GRADLE_OPTS: gradleOpts, ...(token ? { MCEDGE_RUN: token } : {}) } });
     child = proc;
     let daemonLost = false;
     let gameRan = false;
+    let cacheFailed = false;
     for (const stream of [proc.stdout, proc.stderr]) {
       createInterface({ input: stream }).on("line", (line) => {
         if (DAEMON_LOST.test(line)) daemonLost = true;
-        if (GAME_TASK.test(line)) gameRan = true;
+        if (configurationCache && CONFIGURATION_CACHE_FAILED.test(line)) cacheFailed = true;
+        if (GAME_TASK.test(line) && !gameRan) {
+          gameRan = true;
+          if (token) void findGame();
+        }
         emit(line);
       });
     }
-    proc.on("close", (code) => resolve({ code: code ?? -1, daemonLost, gameRan }));
+    proc.on("close", (code) => resolve({ code: code ?? -1, daemonLost, gameRan, cacheFailed }));
   });
   const done = (async () => {
-    let result = await attempt();
+    const cache = () => Boolean(setup.configurationCache) && !noConfigurationCache.has(setup.projectDir);
+    let result = await attempt(cache());
+    if (result.code !== 0 && result.cacheFailed && !stopped) {
+      noConfigurationCache.add(setup.projectDir);
+      emit(`[mcedge] ${noteText("configurationCacheRetry")}`);
+      result = await attempt(false);
+    }
     if (result.code !== 0 && result.daemonLost && !result.gameRan && !stopped) {
       emit(`[mcedge] ${noteText("daemonRetry")}`);
-      result = await attempt();
+      result = await attempt(cache());
     }
     let code = result.code;
     if (code !== 0 && result.daemonLost && !stopped) {
       emit(`[mcedge] ${noteText(result.gameRan ? "daemonEndedWithGame" : "daemonLost")}`);
       if (result.gameRan) code = 0;
     }
+    // A stopped run whose game outlived the launcher (the daemon cancels the task, but may be slow or gone): end it.
+    if (stopped && token) for (const pid of gamePid ? [gamePid] : await markedJvms(token)) killTree(pid);
+    finished = true;
     log.end();
     return code;
   })();
   return {
     done,
     get pid() {
-      return child?.pid;
+      return gamePid ?? child?.pid;
     },
     stop() {
       stopped = true;
+      // The game first (it is this run's: found by its marker), then the launcher; the daemon cancels the build and stays.
+      if (gamePid) killTree(gamePid);
       if (!child || child.exitCode !== null || !child.pid) return;
-      // Gradle forks the game JVM; kill the whole tree, not just cmd.exe.
-      if (isWindows) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-      else child.kill("SIGTERM");
+      killTree(child.pid);
     },
   };
 }

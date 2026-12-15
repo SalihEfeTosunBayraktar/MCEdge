@@ -21,11 +21,11 @@ const trType = JSON.parse(readFileSync("config/element-types/tr.json", "utf8")).
 const uiStrings = { en: JSON.parse(readFileSync("config/ui-strings/en.json", "utf8")), tr: JSON.parse(readFileSync("config/ui-strings/tr.json", "utf8")) } as Record<"en" | "tr", Record<string, string>>;
 const extra = enType.pages.find((p) => p.id === "extra")!;
 const FEATURES = ["Ticking", "Redstone", "Light", "Bonemeal", "Flammability", "Energy storage", "Fluid tank"];
-const TOP = ["Scale", "Spans several blocks", "Seat", "Advanced", "Block features", "Recipe viewer"];
+const TOP = ["Scale", "Spans several blocks", "Multiblock structure", "Seat", "Advanced", "Block features", "Recipe viewer"];
 const OLD_PAGES = ["Seat", "Advanced properties", "Energy and fluid storage", "Integrations", "Oturma", "Gelişmiş özellikler", "Enerji ve sıvı depolama", "Entegrasyonlar"];
 
 // The type definition itself.
-assert(JSON.stringify(extra.groups.map((g) => g.title)) === JSON.stringify(["Scale", "Spans several blocks", "Seat", "Advanced", ...FEATURES]), `type.json group order: ${extra.groups.map((g) => g.title)}`);
+assert(JSON.stringify(extra.groups.map((g) => g.title)) === JSON.stringify(["Scale", "Spans several blocks", "Multiblock structure", "Seat", "Advanced", ...FEATURES]), `type.json group order: ${extra.groups.map((g) => g.title)}`);
 assert(extra.groups.every((g) => g.collapsed) && extra.groups.filter((g) => g.section === "Block features").map((g) => g.title).join() === FEATURES.join(), "type.json: collapsed groups and the Block features section");
 assert(!enType.pages.some((p) => ["seat", "advanced", "energy_fluid"].includes(p.id)), "type.json: the old pages are gone");
 
@@ -95,8 +95,8 @@ for (const language of ["en", "tr"] as const) {
     await app.click(".pageindex .pgi", page("extra"));
     await app.waitFor(`document.querySelector(".pgsec[data-page=extra] .fgp.fold")`);
     const top = await topGroups(app);
-    assert(top.length === TOP.length && top.slice(0, 5).every((g, i) => g.title === group(TOP[i])), `${language}: groups ${JSON.stringify(top)}`);
-    assert(language === "tr" || top[5].title === "Recipe viewer", `${language}: the integration group is on the page: ${JSON.stringify(top)}`);
+    assert(top.length === TOP.length && top.slice(0, 6).every((g, i) => g.title === group(TOP[i])), `${language}: groups ${JSON.stringify(top)}`);
+    assert(language === "tr" || top[6].title === "Recipe viewer", `${language}: the integration group is on the page: ${JSON.stringify(top)}`);
     assert(top.filter((g) => g.title !== group("Block features")).every((g) => g.closed), `${language}: every group starts collapsed: ${JSON.stringify(top)}`);
     assert(await app.eval<boolean>(`!document.querySelector(".form .scalerow")`), `${language}: collapsed groups show no fields`);
 

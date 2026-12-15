@@ -65,7 +65,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
   const { previews } = usePerformance();
   const baseType = typeOf(target.typeId);
   // Fields of optional mod integrations show only while the project uses them (mod settings > Integrations).
-  const type = baseType && typeForProject(baseType, snapshot.project.mod.integrations);
+  const type = baseType && typeForProject(baseType, snapshot.project.mod);
   const external = findElement(snapshot, target);
   /** What this editor last loaded or saved: the base of the three-way merge with outside changes. */
   const base = useRef(external);

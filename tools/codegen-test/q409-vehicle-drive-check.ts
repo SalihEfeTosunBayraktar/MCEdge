@@ -149,7 +149,10 @@ if (runEngines.length) {
       { op: "command", command: "forceload add -32 -32 95 191" },
       wait(100),
       // A stone floor at y 99 from x -24 to 88, z -24 to 184, air above; a pool (water from y 96 to 99) at x 30..50.
-      ...Array.from({ length: 16 }, (_, i) => command("clear the air", `fill -24 ${100 + i} -24 88 ${100 + i} 184 minecraft:air`)),
+      // The world is random: sand and gravel over the cleared air would fall in for many ticks and land on the runway (a
+      // block there keeps the plane on the ground, Q430). A barrier ceiling holds them up, over the plane's climb (y 119).
+      command("ceiling", "fill -24 128 -24 88 128 184 minecraft:barrier"),
+      ...Array.from({ length: 28 }, (_, i) => command("clear the air", `fill -24 ${100 + i} -24 88 ${100 + i} 184 minecraft:air`)),
       command("floor", "fill -24 99 -24 88 99 184 minecraft:stone"),
       command("pool floor", "fill 28 95 -12 52 95 40 minecraft:stone"),
       command("pool", "fill 30 96 -10 50 99 38 minecraft:water"),

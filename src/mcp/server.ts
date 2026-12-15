@@ -5,14 +5,15 @@ import { insidePath } from "../fsSafe.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { buildProject, engineSetup, type GradleSetup } from "../build/gradle.ts";
+import { buildProject, engineSetup, ownGradleDaemons, type GradleSetup } from "../build/gradle.ts";
 import { resolveModDependencies } from "../build/modDependencies.ts";
 import { listEngines, toolchainNeeds } from "../engines/registry.ts";
 import { ensureToolchain, ensureToolchains } from "../engines/toolchains.ts";
 import { engineBusyMessage, englishText, type ClaimEngine, type EngineRun } from "../build/engineBusy.ts";
 import { generateTarget } from "../generator/generate.ts";
 import type { ProbeOptions } from "../generator/typeModule.ts";
-import { loadProject, refreshSchemas } from "../ir/storage.ts";
+import { enableProjectCache, loadProject, loadProjectFresh, refreshSchemas } from "../ir/storage.ts";
+import { enableUsedAddons } from "../ir/addons.ts";
 import { gradleModSetup, loadGradleModProject } from "../projects/gradleMod.ts";
 import { memoryLimits, readPerformancePrefs } from "../performance.ts";
 import { registerAgentTools } from "./agentTools.ts";
@@ -39,6 +40,7 @@ import { registerCreativeTabTools } from "./creativeTabs.ts";
 import { registerTagTools } from "./tags.ts";
 import { registerTextureTools } from "./textures.ts";
 import { registerAddonTools } from "./addons.ts";
+import { registerAddonCatalogTools } from "./addonCatalog.ts";
 import { registerPixelArtTools } from "./pixelArt.ts";
 import { registerGuiDesignTools } from "./guiDesign.ts";
 import { registerRunTools } from "./runs.ts";
@@ -67,6 +69,10 @@ export interface ServeOptions {
  * through the same pipeline the editor uses. Works for MCEdge projects and plain Gradle mods.
  */
 export async function serveMcp(projectDir: string, options: ServeOptions = {}): Promise<void> {
+  // Q461: tool calls share one loaded project and re-read only the files that changed on disk.
+  enableProjectCache();
+  // Q467: build, export_jar and the run tools reuse Gradle daemons of this server; they stop when it ends.
+  ownGradleDaemons("mcp");
   // A switch of project (Q314) replaces every tool; the client is told once.
   const server = new McpServer({ name: "mcedge", version: "0.1.0" }, { debouncedNotificationMethods: ["notifications/tools/list_changed"] });
   const host: ProjectHost = new ProjectHost(server, projectDir, options.allowedProjects ?? [], (root) => registerProject(server, root, options, host));
@@ -81,6 +87,8 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
 
   // Schemas of a project last saved by an older MCEdge are brought up to date at start (KUYRUK 110).
   if (kind === "mcedge") refreshSchemas(root);
+  // A project made before a feature became an add-on turns that add-on on (Q454).
+  if (kind === "mcedge") enableUsedAddons(root);
   trackActivity(server, root);
   registerActivityTools(server, root, options);
 
@@ -128,7 +136,7 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
     await resolveModDependencies(loadProject(root).mod.dependencies, engine);
     // The downloads took a while; a run may have started meanwhile.
     if (!options.claimed) engineFree(engine.id);
-    generateTarget(loadProject(root), root, engine, outDir, { probe: options.probe });
+    generateTarget(loadProjectFresh(root), root, engine, outDir, { probe: options.probe });
     return engineSetup(engine, outDir);
   };
   const engineArg = { engine: z.string().optional().describe("Engine id; required for MCEdge projects, ignored for Gradle mods") };
@@ -259,6 +267,7 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
   if (kind === "mcedge") {
     registerResourceTools(server, root, guard);
     registerProjectTools(server, root, guard, claimEngine);
+    registerAddonCatalogTools(server, root, guard);
     registerLocalizationTools(server, root, guard);
     registerReferenceTools(server, root, guard);
     registerRenameTool(server, root, guard);

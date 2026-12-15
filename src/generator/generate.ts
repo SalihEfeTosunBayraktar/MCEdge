@@ -1,9 +1,10 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { writeProjectFonts } from "./fonts.ts";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { displayNameField, nameLangKey, typeFields, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { loadIntegrations } from "../elements/integrations.ts";
+import { addonSkipReason } from "../ir/addons.ts";
 import { recipeViewerOutputs } from "./integrations/recipeViewer.ts";
 import { resolveTabOrder, tabSlots, type TabMember } from "../elements/tabOrder.ts";
 import { engineCoverage, LAYER_MANIFEST, unsupportedReason } from "../engines/coverage.ts";
@@ -28,7 +29,9 @@ import { displayOutputs } from "./blockDisplay.ts";
 import { seatOutputs } from "./seats.ts";
 import { vehicleOutputs } from "./vehicles.ts";
 import { energyTexts, itemEnergyOutputs } from "./itemEnergy.ts";
-import { readPng, remapTexture, writePng, type Rgba } from "./png.ts";
+import { openPngCache, readPngFile, remapTexture, writePng, type Rgba } from "./png.ts";
+import { copyOutput, pruneOutput, withOutput, writeOutput } from "./output.ts";
+import { projectFileExists, withProjectFiles } from "./projectFiles.ts";
 import { vanillaMcmeta } from "../resources/textureAnimation.ts";
 import { applyImageFilter } from "../resources/imageFilter.ts";
 import { spriteAnimationOutputs } from "./textureAnimations.ts";
@@ -68,8 +71,18 @@ export interface GenerateResult {
  * (Q411); lockedCode.ts and codeEdits.ts use them to see fresh output.
  */
 export function generateTarget(project: ModProject, projectDir: string, engine: Engine, outDir: string, options: { lockedCode?: boolean; codeEdits?: boolean; probe?: ProbeOptions } = {}): GenerateResult {
-  // Only generated sources are replaced; run/ (test worlds, options) and Gradle caches survive regeneration.
-  rmSync(join(outDir, "src"), { recursive: true, force: true });
+  // Q460: files are written only when they change and out/src keeps nothing stale (./output.ts); run/ (test worlds,
+  // options) and Gradle caches are not touched. Decoded PNGs are shared within the generation (and across the
+  // engines of a build that opens the cache around them).
+  const closePngs = openPngCache();
+  try {
+    return withProjectFiles(() => withOutput(outDir, () => generateInto(project, projectDir, engine, outDir, options)));
+  } finally {
+    closePngs();
+  }
+}
+
+function generateInto(project: ModProject, projectDir: string, engine: Engine, outDir: string, options: { lockedCode?: boolean; codeEdits?: boolean; probe?: ProbeOptions }): GenerateResult {
   const { generated, skipped } = generatedElements(project, engine);
   const env = genEnv(project, projectDir, engine, generated, options.probe);
   const { context, elementContexts, models } = buildContext(env);
@@ -86,18 +99,12 @@ export function generateTarget(project: ModProject, projectDir: string, engine: 
   // Textures of project block/item models.
   const modelTextures = join(outDir, "src/main/resources/assets", project.mod.id, "textures");
   for (const { from, to } of models.textures) {
-    mkdirSync(dirname(join(modelTextures, `${to}.png`)), { recursive: true });
     copyTexture(resolve(projectDir, from), join(modelTextures, `${to}.png`));
   }
-  for (const { to, bytes } of models.images) {
-    mkdirSync(dirname(join(modelTextures, `${to}.png`)), { recursive: true });
-    writeFileSync(join(modelTextures, `${to}.png`), bytes);
-  }
+  for (const { to, bytes } of models.images) writeOutput(join(modelTextures, `${to}.png`), bytes);
   for (const ctx of Object.values(elementContexts).flat()) {
     for (const { from, to } of ctx.copies ?? []) {
-      const target = join(outDir, "src/main/resources", to);
-      mkdirSync(dirname(target), { recursive: true });
-      copyTexture(resolve(projectDir, from), target);
+      copyTexture(resolve(projectDir, from), join(outDir, "src/main/resources", to));
     }
   }
   // Status bubbles (Q206, Q216): their images and bubbles.json, the data one renderer draws every bubble from.
@@ -109,37 +116,26 @@ export function generateTarget(project: ModProject, projectDir: string, engine: 
   // Toasts (Q289): their icons and toasts.json, the data one HUD renderer draws every toast from.
   const toasts = toastOutputs(env);
   for (const [outputs, dataPath] of [[bubbles, bubbleDataPath(project.mod.id)], [radial, radialDataPath(project.mod.id)], [holograms, hologramDataPath(project.mod.id)], [toasts, toastDataPath(project.mod.id)]] as const) {
-    for (const { to, bytes } of outputs.images) {
-      mkdirSync(dirname(join(modelTextures, `${to}.png`)), { recursive: true });
-      writeFileSync(join(modelTextures, `${to}.png`), bytes);
-    }
-    if (outputs.json) {
-      const data = join(outDir, "src/main/resources", dataPath);
-      mkdirSync(dirname(data), { recursive: true });
-      writeFileSync(data, outputs.json);
-    }
+    for (const { to, bytes } of outputs.images) writeOutput(join(modelTextures, `${to}.png`), bytes);
+    if (outputs.json) writeOutput(join(outDir, "src/main/resources", dataPath), outputs.json);
   }
-  for (const { from, to } of projectSounds(env).copies) {
-    const target = join(outDir, "src/main/resources", to);
-    mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(resolve(projectDir, from), target);
-  }
+  for (const { from, to } of projectSounds(env).copies) copyOutput(resolve(projectDir, from), join(outDir, "src/main/resources", to));
   // Project structure templates ship with the mod whether or not a structure element uses them: procedures read them by id (Q265).
   const structures = join(projectDir, "structures");
   for (const name of existsSync(structures) ? readdirSync(structures).filter((n) => n.endsWith(".nbt")) : []) {
-    const target = join(outDir, "src/main/resources/data", project.mod.id, env.mc === "1.16.5" ? "structures" : "structure", name);
-    mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(join(structures, name), target);
+    copyOutput(join(structures, name), join(outDir, "src/main/resources/data", project.mod.id, env.mc === "1.16.5" ? "structures" : "structure", name));
   }
   // Project fonts ship with the mod whether or not a text uses them (Q359).
   writeProjectFonts(env, outDir);
-  if (project.mod.logo) copyFileSync(resolve(projectDir, project.mod.logo), join(outDir, "src/main/resources", LOGO_FILE));
+  if (project.mod.logo) copyOutput(resolve(projectDir, project.mod.logo), join(outDir, "src/main/resources", LOGO_FILE));
   copyDatapack(env, join(outDir, "src/main/resources/data"));
   // Code edits are re-applied to the fresh files (Q411); locked elements keep the files the user edited instead of
   // fresh ones (KUYRUK 131).
   const edits = options.codeEdits === false ? { edited: [], results: [] } : applyCodeEdits(projectDir, generated, engine, outDir);
   const locked = options.lockedCode === false ? [] : applyLockedCode(projectDir, generated, engine, outDir);
   const lockedTextures = copyLockedModelTextures(env, outDir, locked);
+  // What this generation did not write is stale: gone before the source map lists the Java files.
+  pruneOutput();
   writeSourceMap(env, outDir, locked, edits.edited);
   const unresolved = dependencyGradle(project.mod.dependencies, engine).unresolved.filter((r) => r.required)
     .map((r) => `required mod ${r.modId} has no jar for dev runs on ${engine.id} (${r.message ?? r.status}); resolve_dependencies downloads it`);
@@ -163,7 +159,8 @@ export function generatedElements(project: ModProject, engine: Engine) {
     for (const element of elements) {
       const reason = !type ? `unknown element type "${typeId}"`
         : !TYPE_MODULES.has(typeId) ? `${type.name} elements are not generated yet`
-          : unsupportedReason(type, element, coverage);
+          // Q454: what belongs to a project add-on is generated only while the project has it on.
+          : addonSkipReason(project.mod, engine.id, type, element) ?? unsupportedReason(type, element, coverage);
       if (reason) skipped.push({ typeId, id: element.id, reason });
       else (generated[typeId] ??= []).push(element);
     }
@@ -185,8 +182,9 @@ function emitTemplate(path: string, template: string, context: Context, outDir: 
   }
   for (const ctx of contexts) {
     const target = join(outDir, render(marker ? path.replace(marker[0], String(ctx["@file"])) : path, ctx));
-    mkdirSync(dirname(target), { recursive: true });
-    try { writeFileSync(target, render(template, ctx)); } catch (e) { throw new Error(`${path}: ${(e as Error).message}`); }
+    let text: string;
+    try { text = render(template, ctx); } catch (e) { throw new Error(`${path}: ${(e as Error).message}`); }
+    writeOutput(target, text);
   }
 }
 
@@ -461,18 +459,14 @@ function copyTextures(project: ModProject, elementContexts: Record<string, Eleme
         ? [{ from: ctx.texture, to: `${field.textureKind ?? "other"}/${ctx.id}` }] : []);
       for (const { from, to, remap, half, below, filter } of copies) {
         const target = join(assets, `${to}.png`);
-        mkdirSync(dirname(target), { recursive: true });
-        const png = (path: string) => readPng(readFileSync(resolve(projectDir, path)));
-        if (remap) writeFileSync(target, writePng(remapTexture(png(from), remap)));
-        else if (half) writeFileSync(target, writePng(halfOf(png(from), half)));
-        else if (below) writeFileSync(target, writePng(stacked(png(from), png(below))));
-        else copyTexture(resolve(projectDir, from), target);
-        // Q273: a GUI image's opacity and tint, on its visible pixels only.
-        if (filter) {
-          const image = readPng(readFileSync(target));
-          applyImageFilter(image.data, filter);
-          writeFileSync(target, writePng(image));
-        }
+        const png = (path: string) => readPngFile(resolve(projectDir, path));
+        const image = remap ? remapTexture(png(from), remap) : half ? halfOf(png(from), half) : below ? stacked(png(from), png(below)) : undefined;
+        // Q273: a GUI image's opacity and tint, on its visible pixels only (on a copy: decoded images are shared).
+        const source = filter ? (image ?? png(from)) : undefined;
+        const filtered = source && { ...source, data: source.data.slice() };
+        if (filtered) applyImageFilter(filtered.data, filter!);
+        if (image) writeOutput(target, writePng(filtered ?? image));
+        else copyTexture(resolve(projectDir, from), target, filtered);
       }
     }
   }
@@ -505,13 +499,15 @@ function stacked(top: Rgba, bottom: Rgba): Rgba {
  * Copies a file with the .mcmeta beside it, which is what makes a texture animated; a playback mode (Q229) becomes the
  * vanilla frame list that plays it, so the game needs no code of ours for it.
  */
-function copyTexture(from: string, to: string): void {
-  copyFileSync(from, to);
-  if (!existsSync(`${from}.mcmeta`)) return;
+function copyTexture(from: string, to: string, image?: Rgba): void {
+  // A filtered image (Q273) is written in place of the file.
+  if (image) writeOutput(to, writePng(image));
+  else copyOutput(from, to);
+  if (!projectFileExists(`${from}.mcmeta`)) return;
   const text = readFileSync(`${from}.mcmeta`, "utf8");
-  if (!text.includes('"mcedge"')) return writeFileSync(`${to}.mcmeta`, text.replace(/\r\n/g, "\n"));
-  const png = readPng(readFileSync(from));
-  writeFileSync(`${to}.mcmeta`, vanillaMcmeta(text, png.width, png.height));
+  if (!text.includes('"mcedge"')) return writeOutput(`${to}.mcmeta`, text.replace(/\r\n/g, "\n"));
+  const png = readPngFile(from);
+  writeOutput(`${to}.mcmeta`, vanillaMcmeta(text, png.width, png.height));
 }
 
 function* walk(dir: string): Generator<string> {

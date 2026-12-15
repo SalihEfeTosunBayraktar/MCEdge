@@ -25,6 +25,7 @@
     "app",
     "electron.vite.config.ts",
     "vite.cli.config.ts",
-    "vite.generator.config.ts"
+    "vite.generator.config.ts",
+    "vite.validation.config.ts"
   ]
 }

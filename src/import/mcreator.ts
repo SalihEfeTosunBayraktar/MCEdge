@@ -5,7 +5,7 @@ import { defaultValue, elementIdLookup, newElement, nameLangKey, typeFields, val
 import { typeRegistry } from "../elements/registry.ts";
 import { createProject, newProjectProblem, suggestModId, suggestPackage } from "../ir/createProject.ts";
 import { MOD_ID_PATTERN } from "../ir/modId.ts";
-import { loadProject, saveProject } from "../ir/storage.ts";
+import { loadProjectFresh, saveProject } from "../ir/storage.ts";
 import type { ModProject, Variable } from "../ir/types.ts";
 import { VARIABLE_TYPES } from "../ir/types.ts";
 import { ROOT } from "../paths.ts";
@@ -433,7 +433,7 @@ export function importMcreatorWorkspace(file: string, parent: string, language =
   if (general.length) leftOut.push({ element: modName, type: "workspace", what: general });
 
   const dir = createProject(options);
-  const project = loadProject(dir);
+  const project = loadProjectFresh(dir); // mutated below, so not the shared cached project (Q461)
   project.mod = {
     ...project.mod,
     version: setting("version") || project.mod.version,

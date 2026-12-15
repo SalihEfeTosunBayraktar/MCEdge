@@ -138,6 +138,13 @@
             }
           }
         },
+        "addons": {
+          "type": "array",
+          "description": "Project add-ons the mod uses (docs/addons.md, config/project-addons/<id>.json); none when left out",
+          "items": {
+            "type": "string"
+          }
+        },
         "engines": {
           "type": "array",
           "description": "Engines the project targets; all engines when left out",

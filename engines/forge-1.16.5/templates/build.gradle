@@ -13,10 +13,13 @@ minecraft {
     runs {
         client {
             workingDirectory project.file('run')
+            // Without this ForgeGradle ends Gradle's daemon (System.exit) when the game closes.
+            forceExit false
             mods { {{mod.id}} { source sourceSets.main } }
         }
         server {
             workingDirectory project.file('run')
+            forceExit false
             args 'nogui'
             mods { {{mod.id}} { source sourceSets.main } }
         }

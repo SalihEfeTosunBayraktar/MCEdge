@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Element } from "../elements/model.ts";
 import { idExpr, qualify, str } from "./java.ts";
-import { readPng } from "./png.ts";
+import { readPngFile } from "./png.ts";
 import { buildWarning } from "./procedures.ts";
 import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
 
@@ -41,7 +41,7 @@ function skyOf(env: GenEnv, dim: Element): Sky | undefined {
   };
   if (sky.moon) {
     const file = resolve(env.projectDir, str(dim.moonTexture));
-    const png = existsSync(file) ? readPng(readFileSync(file)) : undefined;
+    const png = existsSync(file) ? readPngFile(file) : undefined;
     sky.phases = !!png && png.width === png.height * 2;
   }
   return sky.boxed || sky.sun || sky.moon ? sky : undefined;

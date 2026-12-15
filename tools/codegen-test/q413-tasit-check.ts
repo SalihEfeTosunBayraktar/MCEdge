@@ -131,7 +131,9 @@ for (const engine of runEngines) {
     wait(100),
   ];
   // Lanes along +x: a stone floor (grass for the tractor, farmland and crops for the seeder and the combine, a pool for the boat).
+  // The world is random: sand and gravel over the cleared air would fall into the lane (Q430, Q458), so a barrier ceiling holds them up.
   const lane = (z: number, floor: string) => [
+    command("ceiling", `fill -8 ${Y + 12} ${z - 6} 200 ${Y + 12} ${z + 6} minecraft:barrier`),
     ...[0, 1].map((k) => command("clear the air", `fill -8 ${Y + k * 6} ${z - 6} 200 ${Y + k * 6 + 5} ${z + 6} minecraft:air`)),
     command("floor", `fill -8 ${Y - 1} ${z - 6} 200 ${Y - 1} ${z + 6} ${floor}`),
   ];
@@ -386,6 +388,7 @@ for (const engine of runEngines) {
   steps.push(
     ...lane(TOW_Z, "minecraft:stone"),
     // the tractor turns toward +z: a wider floor there
+    command("ceiling", `fill -8 ${Y + 12} ${TOW_Z + 7} 100 ${Y + 12} ${TOW_Z + 34} minecraft:barrier`),
     ...[0, 1].map((k) => command("clear the air", `fill -8 ${Y + k * 6} ${TOW_Z + 7} 100 ${Y + k * 6 + 5} ${TOW_Z + 34} minecraft:air`)),
     command("floor", `fill -8 ${Y - 1} ${TOW_Z + 7} 100 ${Y - 1} ${TOW_Z + 34} minecraft:stone`),
     summon("traktor", 20.5, "tw_t", ",RideFuel:3600"), summon("romork", 15.0, "tw_r"),

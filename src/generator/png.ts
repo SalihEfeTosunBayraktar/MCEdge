@@ -1,3 +1,4 @@
+import { readFileSync, statSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
 
 /**
@@ -79,6 +80,32 @@ export function readPng(file: Buffer): Rgba {
     }
   }
   return { width, height, data };
+}
+
+/** Q460: decoded project PNGs while a cache is open, by path, mtime and size; shared by the engines of one build. */
+let decoded: Map<string, Rgba> | undefined;
+let cacheUsers = 0;
+
+/** Opens the decoded-PNG cache until the returned function is called (nested opens share it; the last close drops it). */
+export function openPngCache(): () => void {
+  cacheUsers++;
+  decoded ??= new Map();
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    if (--cacheUsers === 0) decoded = undefined;
+  };
+}
+
+/** A PNG file decoded, from the cache when one is open. The image may be shared: callers must not change its pixels. */
+export function readPngFile(path: string): Rgba {
+  if (!decoded) return readPng(readFileSync(path));
+  const { mtimeMs, size } = statSync(path);
+  const id = `${path}|${mtimeMs}|${size}`;
+  let image = decoded.get(id);
+  if (!image) decoded.set(id, (image = readPng(readFileSync(path))));
+  return image;
 }
 
 export function writePng(image: Rgba): Buffer {

@@ -5,6 +5,8 @@
  * scrollbars). `:root[data-look="modern"]` is set from the Look preference (preferences.ts); the Workbench is the default.
  */
 :root[data-look="modern"][data-theme="dark"] {
+  --ac-blue: #6aa3f8; --ac-teal: #5cd0c0; --ac-violet: #bcaafc; --ac-amber: #eab64e; --ac-rose: #f898b4;  /* accent choices; the swatches in Preferences read them too */
+  --accent: var(--ac-blue);
   --bg: #14161a;
   --plank: #181b20;      /* chrome: menu bar, rail, status bar */
   --plank-2: #20242b;    /* buttons and raised controls */
@@ -16,7 +18,6 @@
   --fg: #e7e9ee;
   --fg-2: #b6bcc7;
   --fg-3: #8e95a2;
-  --accent: #6aa3f8;
   --accent-2: #8bb9fa;
   --accent-3: #1f3f73;
   --accent-fg: #07101f;
@@ -31,6 +32,8 @@
   --shadow: rgba(0, 0, 0, .5);
 }
 :root[data-look="modern"][data-theme="light"] {
+  --ac-blue: #2a66d4; --ac-teal: #09665c; --ac-violet: #5a3dbd; --ac-amber: #7a4a00; --ac-rose: #a3194a;  /* accent choices; the swatches in Preferences read them too */
+  --accent: var(--ac-blue);
   --bg: #f7f8fa;
   --plank: #eceef2;
   --plank-2: #ffffff;
@@ -42,8 +45,7 @@
   --fg: #1a1e26;
   --fg-2: #424a57;
   --fg-3: #5d6674;
-  --accent: #2a66d4;
-  --accent-2: #4a82e6;
+  --accent-2: #3971d7;
   --accent-3: #173f86;
   --accent-fg: #ffffff;
   --sel: rgba(42, 102, 212, .09);
@@ -74,6 +76,19 @@
   --r: 6px;
   --r-lg: 10px;
 }
+
+/* ---------- accent colours (Q432) ----------
+ * Preferences > Appearance picks one accent per colour mode (blue is the default and stays the token set above). `data-accent`
+ * is set from that choice (preferences.ts); each set re-states only the accent tokens. Text in the accent and the text on it
+ * keep 4.5:1 on every surface (tools/ui-test/modern-palettes.ts). */
+:root[data-look="modern"][data-theme="dark"][data-accent="teal"] { --accent: var(--ac-teal); --accent-2: #76d8ca; --accent-3: #234f49; --accent-fg: #04141a; --sel: rgba(92, 208, 192, 0.13); --sel-strong: rgba(92, 208, 192, 0.24); }
+:root[data-look="modern"][data-theme="dark"][data-accent="violet"] { --accent: var(--ac-violet); --accent-2: #c7b8fc; --accent-3: #474160; --accent-fg: #0d0820; --sel: rgba(188, 170, 252, 0.13); --sel-strong: rgba(188, 170, 252, 0.24); }
+:root[data-look="modern"][data-theme="dark"][data-accent="amber"] { --accent: var(--ac-amber); --accent-2: #edc26a; --accent-3: #59451e; --accent-fg: #1c1200; --sel: rgba(234, 182, 78, 0.13); --sel-strong: rgba(234, 182, 78, 0.24); }
+:root[data-look="modern"][data-theme="dark"][data-accent="rose"] { --accent: var(--ac-rose); --accent-2: #f9a8c0; --accent-3: #5e3a44; --accent-fg: #210510; --sel: rgba(248, 152, 180, 0.13); --sel-strong: rgba(248, 152, 180, 0.24); }
+:root[data-look="modern"][data-theme="light"][data-accent="teal"] { --accent: var(--ac-teal); --accent-2: #1a7167; --accent-3: #053d37; --accent-fg: #ffffff; --sel: rgba(9, 102, 92, 0.09); --sel-strong: rgba(9, 102, 92, 0.17); }
+:root[data-look="modern"][data-theme="light"][data-accent="violet"] { --accent: var(--ac-violet); --accent-2: #664bc2; --accent-3: #362571; --accent-fg: #ffffff; --sel: rgba(90, 61, 189, 0.09); --sel-strong: rgba(90, 61, 189, 0.17); }
+:root[data-look="modern"][data-theme="light"][data-accent="amber"] { --accent: var(--ac-amber); --accent-2: #835712; --accent-3: #492c00; --accent-fg: #ffffff; --sel: rgba(122, 74, 0, 0.09); --sel-strong: rgba(122, 74, 0, 0.17); }
+:root[data-look="modern"][data-theme="light"][data-accent="rose"] { --accent: var(--ac-rose); --accent-2: #a92957; --accent-3: #620f2c; --accent-fg: #ffffff; --sel: rgba(163, 25, 74, 0.09); --sel-strong: rgba(163, 25, 74, 0.17); }
 
 /* ---------- shape ---------- */
 :root[data-look="modern"] :is(.abtn, .fsel, .vbtn, .runbtn, .runmore, .ltab, .ptab, .search, .chip, .enginebtn, .procpicked, .pchip, .mbtn, .tile, .fgroup, .panel-empty, .ctab, .agtab, .dk-zoom) { border-radius: var(--r); }
@@ -121,3 +136,10 @@
 :root[data-look="modern"] ::-webkit-scrollbar-track { background: transparent; }
 :root[data-look="modern"] ::-webkit-scrollbar-thumb { background: var(--hi); box-shadow: none; border: 3px solid transparent; background-clip: padding-box; border-radius: 8px; }
 :root[data-look="modern"] ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg-3) 55%, transparent); background-clip: padding-box; }
+
+/* ---------- accent swatches in Preferences (Q432) ---------- */
+:root[data-look="modern"] .accentrow { gap: 10px; }
+:root[data-look="modern"] .accentdot { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .35); }
+:root[data-look="modern"] .accentdot:hover { box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .35), 0 0 0 2px var(--lo); }
+:root[data-look="modern"] .accentdot.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--fg); }
+:root[data-look="modern"] .accentdot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

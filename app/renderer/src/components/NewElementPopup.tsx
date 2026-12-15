@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displayNameField, newElement, REGISTRY_PROVIDERS, typeFields, type ElementType } from "../../../../src/elements/model.ts";
 import { hidden } from "../experience.ts";
+import { typeHidden } from "../../../../src/elements/projectAddons.ts";
 import { customStub, pascal } from "../../../../src/generator/customStub.ts";
 import type { Coverage, ProjectSnapshot } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { catalog, CATALOG_GROUPS, type CatalogEntry, type CatalogGroup } from "../catalog.ts";
 import { elementsOf, idTaken, toRegistryId, type ElementRef } from "../model.ts";
 import { language, t, type StringKey } from "../strings.ts";
-import { typeGenerated, typeOf } from "../types.ts";
+import { projectAddons, typeGenerated, typeOf } from "../types.ts";
 import { Icon } from "./Icon.tsx";
 import { Sprite } from "./Sprite.tsx";
 import { StarterStep } from "./StarterGallery.tsx";
@@ -78,7 +79,9 @@ export function NewElementPopup({ snapshot, coverage, engineName, onCreated, onC
     return () => document.removeEventListener("click", close);
   }, [onCancel]);
 
-  const all = catalog().filter((e) => !hidden("elementTypes", e.typeId)).sort((a, b) => entryLabel(a).localeCompare(entryLabel(b)));
+  // Types of project add-ons the project has not turned on are not offered (Q454).
+  const addonType = typeHidden(projectAddons(), snapshot.project.mod);
+  const all = catalog().filter((e) => !hidden("elementTypes", e.typeId) && !addonType(e.typeId)).sort((a, b) => entryLabel(a).localeCompare(entryLabel(b)));
   const letters = useMemo(() => typeLetters(all), [all.map((e) => e.typeId).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = filter.trim().toLowerCase();
   const entries = all.filter((e) => !q || entryLabel(e).toLowerCase().includes(q));

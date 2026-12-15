@@ -1,7 +1,9 @@
 // Checks config/element-types/tr.json against element-types/*/type.json: every type name, description, page and
 // group title, field label, help and select option label needs a Turkish entry, and nothing in tr.json may point
-// at a type, field or option that no longer exists. Fields added by config/integrations/*.json count as part of the type.
+// at a type, field or option that no longer exists. Fields added by config/integrations/*.json and by the project add-ons
+// (config/project-addons/*.json) count as part of the type.
 import { readFileSync, readdirSync } from "node:fs";
+import { loadBuiltinAddons, withAddonFields } from "../src/elements/builtinAddons.ts";
 import { loadIntegrations, withIntegrationGroups } from "../src/elements/integrations.ts";
 
 const root = new URL("../", import.meta.url);
@@ -14,8 +16,10 @@ const need = (value, where) => { texts++; if (typeof value !== "string" || !valu
 const ids = readdirSync(new URL("element-types/", root), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
 // The editor shows the fields of the optional mod integrations on an Integrations page, so they are translated in tr.json too.
 const { integrations } = loadIntegrations();
+const { addons } = loadBuiltinAddons();
 for (const id of ids) {
-  const [type] = withIntegrationGroups([JSON.parse(readFileSync(new URL(`element-types/${id}/type.json`, root), "utf8"))], integrations);
+  const own = JSON.parse(readFileSync(new URL(`element-types/${id}/type.json`, root), "utf8"));
+  const [type] = withIntegrationGroups(withAddonFields([own], addons).types, integrations);
   const t = tr[type.id];
   if (!t) { bad(`${id}: no entry in tr`); continue; }
   need(t.name, `${id}.name`);

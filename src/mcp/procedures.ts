@@ -4,6 +4,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { elementIdLookup, newElement, validateElement, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
+import { blockHidden } from "../elements/projectAddons.ts";
+import { projectAddons } from "../ir/addons.ts";
 import { listEngines } from "../engines/registry.ts";
 import { genEnv } from "../generator/generate.ts";
 import { procEnv } from "../generator/procedures.ts";
@@ -85,14 +87,16 @@ export function registerProcedureTools(server: McpServer, root: string, guard: (
   server.registerTool(
     "procedure_blocks",
     {
-      description: "List procedure blocks: id, label, category, side (server/client/both), output type, inputs, fields, dependencies and the engines that generate it (a java_code block shows all; its gen and loader fields decide per project block). Filter by category or a search text.",
+      description: "List procedure blocks: id, label, category, side (server/client/both), output type, inputs, fields, dependencies and the engines that generate it (a java_code block shows all; its gen and loader fields decide per project block). Filter by category or a search text. Blocks of project add-ons the project has not turned on are left out (list_project_addons).",
       inputSchema: { category: z.enum(CATEGORIES).optional(), query: z.string().optional() },
     },
     ({ category, query }) =>
       guard(() => {
         const targets = engineTargets();
         const q = query?.toLowerCase();
+        const addonBlock = blockHidden(projectAddons(), loadProject(root).mod);
         const blocks = BLOCKS
+          .filter((b) => !addonBlock(b.id))
           .filter((b) => !category || b.category === category)
           .filter((b) => !q || `${b.id} ${labels.blocks[b.id] ?? ""}`.toLowerCase().includes(q))
           .map((b) => ({

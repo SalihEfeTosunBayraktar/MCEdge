@@ -3,7 +3,7 @@ import { asProgram, countBlocks, type ProcedureIR } from "../../../../src/proced
 import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { t } from "../strings.ts";
-import { procedureWarnings, projectChoices } from "./checks.ts";
+import { addonBlockHidden, procedureWarnings, projectChoices } from "./checks.ts";
 import { ProcedureWorkspace, type WorkspaceApi } from "./LazyWorkspace.tsx";
 
 /**
@@ -41,7 +41,7 @@ export function EmbeddedProgram({ value, set, snapshot, element, engine, label }
         </label>
         <span className="fmeta">{t("proc.blockCount", { count })}</span>
       </div>
-      <ProcedureWorkspace initial={initial} className="embedded" choices={projectChoices(snapshot)}
+      <ProcedureWorkspace initial={initial} className="embedded" choices={projectChoices(snapshot)} hidden={addonBlockHidden(snapshot)}
         onChange={(ir) => (setCount(countBlocks(ir)), set(ir))}
         check={(ir) => procedureWarnings(snapshot, elementRef.current, ir, engine, false)}
         onReady={(a) => (api.current = a)} />

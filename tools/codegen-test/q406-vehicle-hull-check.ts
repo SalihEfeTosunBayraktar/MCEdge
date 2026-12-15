@@ -131,6 +131,9 @@ if (runEngines.length) {
       { op: "command", command: "difficulty peaceful" },
       { op: "command", command: "forceload add -16 -16 47 47" },
       wait(100),
+      // The world is random: sand and gravel over the cleared air would fall into the arena and block the vehicles (Q430, Q458). A barrier
+      // ceiling over the air holds them up.
+      command("ceiling", "fill -12 116 -12 40 116 30 minecraft:barrier"),
       ...[100, 108].map((y) => command("clear the air", `fill -12 ${y} -12 40 ${y + 7} 30 minecraft:air`)),
       command("floor", "fill -12 99 -12 40 99 30 minecraft:stone"),
       command("summon the bus", `summon ${MOD}:bus 0.5 100 0.5 {Rotation:[0f,0f],Tags:["main"]}`),

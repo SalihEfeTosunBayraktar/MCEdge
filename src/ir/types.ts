@@ -44,6 +44,8 @@ export interface ModInfo {
   dependencies: Dependency[];
   /** Optional mod integrations the mod uses (config/integrations/<id>.json); none when left out. */
   integrations?: ProjectIntegration[];
+  /** Project add-ons the mod uses (Q454, config/project-addons/<id>.json): their element types, fields and blocks; none when left out. */
+  addons?: string[];
   /** Engines the project targets (KUYRUK 126): the engine menu and Build all offer these; all engines when left out. */
   engines?: string[];
   /** Where File > Export publishes the jars (Q238): Modrinth project slug or id, CurseForge project id. */

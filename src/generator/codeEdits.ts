@@ -4,6 +4,7 @@ import { listEngines, type Engine } from "../engines/registry.ts";
 import type { ModProject } from "../ir/types.ts";
 import { generatedElements } from "./generate.ts";
 import { generateFresh, lineDiff, lockedElements } from "./lockedCode.ts";
+import { outputExists, writeOutput } from "./output.ts";
 
 /**
  * Code edits (Q411): small, anchored changes to generated code that survive regeneration, so a few changed lines or a
@@ -292,8 +293,8 @@ export function conflictWarning(r: CodeEditResult): string {
 /** Writes the code edits into a generated engine folder (called by generateTarget before locked code). */
 export function applyCodeEdits(dir: string, generated: Record<string, { id: string }[]>, engine: Engine, outDir: string): { edited: string[]; results: CodeEditResult[] } {
   if (!existsSync(join(dir, EDITS_DIR))) return { edited: [], results: [] };
-  const { files, results } = planCodeEdits(dir, generated, engine, (file) => (existsSync(join(outDir, file)) ? readFileSync(join(outDir, file), "utf8") : undefined));
-  for (const [file, text] of files) writeFileSync(join(outDir, file), text);
+  const { files, results } = planCodeEdits(dir, generated, engine, (file) => (outputExists(join(outDir, file)) ? readFileSync(join(outDir, file), "utf8") : undefined));
+  for (const [file, text] of files) writeOutput(join(outDir, file), text);
   return { edited: [...files.keys()], results };
 }
 

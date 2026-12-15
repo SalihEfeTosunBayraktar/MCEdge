@@ -45,15 +45,26 @@ export interface ProcedureBuild {
 const builds = new WeakMap<object, Map<string, ProcedureBuild>>();
 
 export function procEnv(env: GenEnv): ProcEnv {
-  return { gen: env.mc, loader: env.loader, modId: env.modId, pkg: env.project.mod.package, modClass: `${pascal(env.modId)}Mod`, tag: (id) => commonTag(env, id), ...(env.probe?.profile ? { profile: true } : {}) };
+  return { gen: env.mc, loader: env.loader, modId: env.modId, pkg: env.project.mod.package, modClass: `${pascal(env.modId)}Mod`, tag: (id) => commonTag(env, id), ...(env.probe?.profile ? { profile: true } : {}), ...(env.probe && !env.probe.profile ? { probe: true } : {}) };
 }
+
+/**
+ * Q466: builds of a frozen project (the MCP server's and a build session's cached project, Q461: the same object while no
+ * project file changed), so project_summary and later generations do not compile every procedure again. A project read
+ * fresh is a new object each time and only shares builds within one generation (`builds`).
+ */
+const frozenBuilds = new WeakMap<object, Map<string, ProcedureBuild>>();
 
 export function procedureBuild(env: GenEnv): ProcedureBuild {
   const perProject = builds.get(env.generated) ?? new Map<string, ProcedureBuild>();
   builds.set(env.generated, perProject);
   const known = perProject.get(env.engine.id);
   if (known) return known;
-  const build = createBuild(env);
+  const frozen = Object.isFrozen(env.project) ? frozenBuilds.get(env.project) ?? frozenBuilds.set(env.project, new Map()).get(env.project)! : undefined;
+  // Everything else the build reads: the project folder, its own datapack tags and the probe settings.
+  const key = JSON.stringify([env.engine.id, env.projectDir, [...(env.ownTags ?? [])].sort(), env.probe ?? null]);
+  const build = frozen?.get(key) ?? createBuild(env);
+  frozen?.set(key, build);
   perProject.set(env.engine.id, build);
   return build;
 }

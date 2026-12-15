@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { layoutOf, preview, type Pixels } from "../../elements/guiDesign.ts";
 import type { Element } from "../../elements/model.ts";
 import { idExpr, itemExpr, jstr, list, pascal, str } from "../java.ts";
-import { readPng, writePng } from "../png.ts";
+import { readPngFile, writePng } from "../png.ts";
 import { buildWarning } from "../procedures.ts";
 import { modClassName } from "../registries.ts";
 import { imageStates, stateDraw, stateTextures, type GuiWidget } from "../types/gui.ts";
@@ -94,7 +93,7 @@ function guiPage(env: GenEnv, block: Element, recipes: Recipe[]): GuiPage | unde
   const keep = (w: GuiWidget) => w.kind === "slot" || (w.kind === "image" && !!str(w.image)) || (w.kind === "state_image" && !isProgress(w) && imageStates(w).some((s) => str(s.image)));
   const load = (path: string): Pixels | undefined => {
     try {
-      return readPng(readFileSync(join(env.projectDir, path)));
+      return readPngFile(join(env.projectDir, path));
     } catch {
       return undefined;
     }

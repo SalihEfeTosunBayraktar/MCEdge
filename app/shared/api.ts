@@ -1,6 +1,7 @@
 import type { ProjectFolders } from "../../src/ir/folders.ts";
 import type { Element, ElementType } from "../../src/elements/model.ts";
 import type { IntegrationInfo } from "../../src/elements/integrations.ts";
+import type { ProjectAddonInfo } from "../../src/elements/projectAddons.ts";
 import type { Coverage, Unavailable } from "../../src/engines/coverage.ts";
 import type { DependencyResolution } from "../../src/build/modDependencies.ts";
 import type { PickerKind, VanillaCatalog } from "../../src/resources/vanillaAssets.ts";
@@ -32,6 +33,8 @@ export interface TypeCatalog {
   problems: string[];
   /** Optional mod integrations a project can turn on in its mod settings (config/integrations). */
   integrations: IntegrationInfo[];
+  /** Project add-ons a project can turn on in its settings (Q454, config/project-addons). */
+  addons: ProjectAddonInfo[];
 }
 
 export interface ProjectSnapshot {
@@ -228,12 +231,18 @@ export type AddonEvent = { type: "changed" } | { type: "progress"; id: string; r
 /** Outcome of an add-on action; `cancelled` when the user cancelled a download. */
 export type AddonResult<T = void> = { ok: true; value?: T } | { ok: false; error?: string; cancelled?: boolean };
 
+/** Accent colours of the modern look; blue is the default. */
+export type AccentId = "blue" | "teal" | "violet" | "amber" | "rose";
+
 export interface Preferences {
   /** UI language code with a file in config/ui-strings/ ("en", "tr"). */
   language: string;
   theme: "dark" | "light";
   /** Q429: the look of the interface: the Workbench (wood, pixel bevels; unset) or the flat modern look. Works with both themes. */
   look?: "workbench" | "modern";
+  /** Q432: the accent colour of the modern look, one per colour mode (modern.css); unset is blue. */
+  accentDark?: AccentId;
+  accentLight?: AccentId;
   /** Q429: a layout preset (renderer/src/layouts.ts); unset is the default layout. */
   layout?: "default" | "compact" | "focus";
   /** Zoom factor of the whole window: text size. */
@@ -393,6 +402,8 @@ export interface McedgeApi {
   /** The project as it is on disk now; `paths` (project-relative) are the files known to have changed, so only those are read again (Q303). */
   reloadProject(dir: string, paths?: string[]): Promise<ProjectSnapshot>;
   onFsChange(listener: (change: FsChange) => void): () => void;
+  /** The problems of the project after a save, validated off the main process (Q469): the snapshot with them in. */
+  onIssues(listener: (snapshot: ProjectSnapshot) => void): () => void;
   codeTree(dir: string): Promise<CodeFile[]>;
   codeRead(dir: string, path: string): Promise<{ text: string; binary: boolean; size: number }>;
   codeWrite(dir: string, path: string, text: string): Promise<void>;
@@ -683,6 +694,13 @@ export interface McedgeApi {
   /** Calls a core slot on the add-on providing it (started on first use). */
   callAddonSlot<S extends import("../../src/addons/slots.ts").SlotId>(slot: S, params: import("../../src/addons/slots.ts").SlotCalls[S]["params"]): Promise<AddonResult<import("../../src/addons/slots.ts").SlotCalls[S]["result"]>>;
   onAddonEvent(listener: (event: AddonEvent) => void): () => void;
+  /** The project add-on catalog (Q455): built-in, catalog and installed add-ons; `refresh` fetches the index again. */
+  addonCatalog(language: string, refresh?: boolean): Promise<import("../../src/ir/addonCatalog.ts").CatalogState>;
+  /** Downloads a catalog add-on (SHA-256 checked) and installs it for every project; reload elementTypes afterwards. */
+  installCatalogAddon(id: string): Promise<AddonResult>;
+  updateCatalogAddon(id: string): Promise<AddonResult>;
+  /** Refused while an open project has it on or uses it. */
+  removeCatalogAddon(id: string): Promise<AddonResult>;
   /** Recolors the window-controls overlay drawn over the menu bar. */
   setTitleBarTheme(theme: "dark" | "light" | "modern-dark" | "modern-light"): Promise<void>;
   /**

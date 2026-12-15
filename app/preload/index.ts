@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import { applyPatches, enablePatches, setAutoFreeze } from "immer";
+import { applyPatches, enablePatches, setAutoFreeze, type Patch } from "immer";
 import type { AddonEvent, AiEvent, BuildEvent, FsChange, McedgeApi, ProjectSnapshot, UpdateState } from "../shared/api.ts";
 import type { SnapshotReply } from "../shared/snapshotPatch.ts";
 
@@ -19,6 +19,18 @@ const api: McedgeApi = {
     const handler = (_e: IpcRendererEvent, change: FsChange) => listener(change);
     ipcRenderer.on("fs:changed", handler);
     return () => ipcRenderer.removeListener("fs:changed", handler);
+  },
+  onIssues: (listener) => {
+    const handler = (_e: IpcRendererEvent, change: { dir: string; base: number; rev: number; patches: Patch[] }) => {
+      const base = held.get(change.dir);
+      // Not the revision the patch starts from (a save went in between): the next reply carries the problems anyway.
+      if (base?.rev !== change.base) return;
+      const next = { ...applyPatches(base, change.patches), rev: change.rev };
+      held.set(change.dir, next);
+      listener(next);
+    };
+    ipcRenderer.on("project:issues", handler);
+    return () => ipcRenderer.removeListener("project:issues", handler);
   },
   codeTree: (dir) => ipcRenderer.invoke("code:tree", dir),
   codeRead: (dir, path) => ipcRenderer.invoke("code:read", dir, path),
@@ -209,6 +221,10 @@ const api: McedgeApi = {
     ipcRenderer.on("addons:event", handler);
     return () => ipcRenderer.removeListener("addons:event", handler);
   },
+  addonCatalog: (language, refresh) => ipcRenderer.invoke("addonCatalog:state", language, refresh),
+  installCatalogAddon: (id) => ipcRenderer.invoke("addonCatalog:install", id),
+  updateCatalogAddon: (id) => ipcRenderer.invoke("addonCatalog:update", id),
+  removeCatalogAddon: (id) => ipcRenderer.invoke("addonCatalog:remove", id),
   aiStatus: () => ipcRenderer.invoke("ai:status"),
   aiSend: (dir, reply, text) => ipcRenderer.invoke("ai:send", dir, reply, text),
   aiStop: (dir) => ipcRenderer.invoke("ai:stop", dir),
@@ -256,6 +272,9 @@ async function resolveReply(dir: string, reply: SnapshotReply): Promise<ProjectS
   return applyPatches(base, reply.patch.patches);
 }
 
+/** The calls as the IPC answers them, before the wrapping below: what the window's own api layer applies patches to (Q470). */
+const rawApi: Record<string, (...args: unknown[]) => unknown> = { ...api } as never;
+
 for (const [name, call] of Object.entries(api) as [keyof McedgeApi, (...args: unknown[]) => unknown][]) {
   const patched = (PATCHED as readonly string[]).includes(name);
   (api as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
@@ -271,3 +290,19 @@ for (const [name, call] of Object.entries(api) as [keyof McedgeApi, (...args: un
 }
 
 contextBridge.exposeInMainWorld("mcedge", api);
+
+/**
+ * Q470: every value that crosses the context bridge is copied, and a snapshot of a large project is ~4 MB: copied after every
+ * save, it also left the window with objects that share nothing with the last snapshot (every deep compare and every
+ * memo missed). The window's own layer (renderer/src/api.ts) takes the save replies here (patches, a few hundred bytes),
+ * keeps the snapshot itself and applies the patches to it. `window.mcedge` stays as it was for tests and tools.
+ */
+contextBridge.exposeInMainWorld("mcedgeRaw", {
+  call: (name: string, ...args: unknown[]) => rawApi[name](...args),
+  reload: (dir: string) => ipcRenderer.invoke("project:reload", dir),
+  onIssues: (listener: (change: { dir: string; base: number; rev: number; patches: Patch[] }) => void) => {
+    const handler = (_e: IpcRendererEvent, change: { dir: string; base: number; rev: number; patches: Patch[] }) => listener(change);
+    ipcRenderer.on("project:issues", handler);
+    return () => ipcRenderer.removeListener("project:issues", handler);
+  },
+});

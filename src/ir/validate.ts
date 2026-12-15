@@ -1,12 +1,14 @@
 import { existsSync } from "node:fs";
+import { fileProbe } from "./fileProbe.ts";
 import { resolve } from "node:path";
 import { elementIdLookup, validateElement, type FieldIssue, type CheckCode, type CheckValues, type ValidationContext } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { loadIntegrations } from "../elements/integrations.ts";
+import { addonIssues } from "./addons.ts";
 import { listEngines } from "../engines/registry.ts";
 import { gameRuleIssues } from "./gameRules.ts";
 import { translatedStoreIssues } from "./translatedStores.ts";
-import { javaCodeLoaderIssues } from "./javaCodeLoaders.ts";
+import { javaCodeGenIssues, javaCodeLoaderIssues } from "./javaCodeLoaders.ts";
 import { guiImageIssues } from "./guiImages.ts";
 import { fontIssues } from "./fontIssues.ts";
 import type { Severity } from "./problems.ts";
@@ -80,7 +82,7 @@ export function validateProject(project: ModProject, projectDir: string, memo?: 
   const registry = typeRegistry();
   const seen = { recipe: new Set<string>(), shared: new Set<string>() };
   // One stat per distinct path per validation: a project names the same few hundred textures thousands of times (Q280).
-  const present = new Map<string, boolean>();
+  const exists = fileProbe();
   // Sound events the elements may name (an unreadable sound_events.json is reported below, and nothing is checked against it, Q399).
   let events: Set<string> | undefined;
   try {
@@ -91,11 +93,7 @@ export function validateProject(project: ModProject, projectDir: string, memo?: 
   const ownIds = ownIdLookup(project.elements);
   const ctx: ValidationContext = {
     elementIds: elementIdLookup(project.elements),
-    fileExists: (path) => {
-      let found = present.get(path);
-      if (found === undefined) present.set(path, (found = existsSync(resolve(projectDir, path))));
-      return found;
-    },
+    fileExists: (path) => exists(resolve(projectDir, path)),
     ...(events ? { own: { modId: project.mod.id, ids: ownIds, soundEvents: events } } : {}),
   };
   if (memo) {
@@ -137,6 +135,8 @@ ${Object.entries(project.elements).map(([typeId, list]) => `${typeId}:${list.map
   issues.push(...translatedStoreIssues(project.elements, project.variables, registry.byId));
   // java_code written for one loader (set, or found in its imports) against the engines the project builds (Q305).
   issues.push(...javaCodeLoaderIssues(project.elements, project.mod.engines));
+  // A procedure with java_code but none for an engine's Minecraft version: it returns nothing there (Q445).
+  issues.push(...javaCodeGenIssues(project.elements, project.mod.engines));
   // GUI and overlay images drawn at a size that blurs them, GUI images larger than the GUI (Q275).
   issues.push(...guiImageIssues(project.elements, projectDir, memo?.gui));
   // Texts in a font the project does not have; they fall back to the default font (Q359).
@@ -154,6 +154,8 @@ ${Object.entries(project.elements).map(([typeId, list]) => `${typeId}:${list.map
   check(!mod.logo || existsSync(resolve(projectDir, mod.logo)), "mod.logo", `file not found: ${mod.logo}`, "fileNotFound", { path: mod.logo });
   const integrationIds = new Set(loadIntegrations().integrations.map((i) => i.id));
   (mod.integrations ?? []).forEach((integration, i) => check(integrationIds.has(integration.id), `mod.integrations[${i}].id`, `no integration "${integration.id}"`, "unknownIntegration", { value: integration.id }));
+  // Project add-ons (Q454): unknown ids, unsupported engines, and elements that use an add-on the project has not turned on.
+  issues.push(...addonIssues(project));
   mod.dependencies.forEach((dep, i) => {
     check(DEPENDENCY_MOD_ID.test(dep.modId), `mod.dependencies[${i}].modId`, "must be a valid mod id", "modId");
     check(DEPENDENCY_VERSION.test(dep.version.trim()), `mod.dependencies[${i}].version`, 'use "*", "1.2.0" or ">=1.2.0"', "dependencyVersion");

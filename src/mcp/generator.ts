@@ -8,7 +8,7 @@ import { engineCoverage, versionUnavailable } from "../engines/coverage.ts";
 import { listEngines } from "../engines/registry.ts";
 import { loadModel, type Part } from "../generator/mob/models.ts";
 import type { GenEnv } from "../generator/typeModule.ts";
-import { loadProject, saveElement } from "../ir/storage.ts";
+import { loadProject, loadProjectFresh, saveElement } from "../ir/storage.ts";
 import { asProgram, countBlocks, mainStack, type ProcedureIR } from "../procedures/model.ts";
 import { checkProgram } from "./procedures.ts";
 
@@ -67,7 +67,7 @@ export function registerGeneratorTools(server: McpServer, root: string, guard: (
     () =>
       guard(() => {
         const dir = join(root, "models");
-        const env = { projectDir: root, project: loadProject(root) } as unknown as GenEnv;
+        const env = { projectDir: root, project: loadProjectFresh(root) } as unknown as GenEnv;
         const names = existsSync(dir) ? [...new Set(readdirSync(dir).filter((n) => /^[A-Za-z0-9_]+\.(java|bbmodel)$/.test(n)).map((n) => n.replace(/\.(java|bbmodel)$/, "")))] : [];
         const flat = (parts: Part[]): string[] => parts.flatMap((p) => [p.name, ...flat(p.children)]);
         return json(names.map((name) => {

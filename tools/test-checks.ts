@@ -74,15 +74,17 @@ if (kind === "codegen" && words.length === 0 && existsSync(join(REPO, "examples"
 }
 
 interface Outcome { label: string; state: "pass" | "fail" | "skip" | "flaky"; ms: number; note: string }
-function attempt(job: Job, limit: number): { ok: boolean; skip?: string; note: string; ms: number; timedOut: boolean } {
+function attempt(job: Job, limit: number): { ok: boolean; skip?: string; note: string; ms: number; timedOut: boolean; tail: string } {
   const started = Date.now();
   const result = spawnSync(process.execPath, job.args, { cwd: REPO, encoding: "utf8", timeout: limit, windowsHide: true, maxBuffer: 1 << 26 });
   const tail = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.slice(-4000);
   const timedOut = result.error !== undefined && (result.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
   const skip = result.status === 0 ? tail.match(/^SKIP (.*)$/m)?.[1] : undefined;
   const ok = result.status === 0 && !timedOut && skip === undefined;
-  const line = tail.trim().split("\n").filter((l) => /FAIL|Error|assert/i.test(l)).slice(0, 1)[0] ?? "";
-  return { ok, skip, timedOut, ms: Date.now() - started, note: timedOut ? `timed out after ${limit / 1000} s` : (line || `exit ${result.status}`).slice(0, 160) };
+  // Q465: "ok  gate failed: ..." is a passing step of a check; the reason is a line that starts with FAIL or names an Error, else the last line.
+  const lines = tail.trim().split("\n");
+  const line = lines.find((l) => /^(FAIL|Error|AssertionError|\S*Error:)/.test(l.trim())) ?? lines.filter((l) => !/^ok\b/.test(l.trim())).at(-1) ?? "";
+  return { ok, skip, timedOut, ms: Date.now() - started, tail, note: timedOut ? `timed out after ${limit / 1000} s` : (line || `exit ${result.status}`).slice(0, 160) };
 }
 
 const outcomes: Outcome[] = [];
@@ -102,6 +104,8 @@ for (const job of jobs) {
     if (run.ok) { state = "flaky"; note = `failed once: ${note}`; }
   }
   outcomes.push({ label: job.label, state, ms, note });
+  // The end of a failed run, so a failure can be read without running the check again (Q465).
+  if (state === "fail") console.log(run.tail.trim().split("\n").slice(-12).map((l) => `    | ${l.slice(0, 240)}`).join("\n"));
   console.log(`${state === "fail" ? "FAIL" : state === "skip" ? "SKIP" : state === "flaky" ? "FLAKY" : "PASS"}  ${job.label}  ${(ms / 1000).toFixed(1)} s${note ? `  ${note}` : ""}`);
 }
 

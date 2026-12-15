@@ -38,6 +38,7 @@ for (const type of readdirSync(join(REPO, "element-types"))) {
   }
 }
 collect("config/element-types/tr.json", read("config/element-types/tr.json"));
+for (const name of readdirSync(join(REPO, "config/project-addons"))) collect(`config/project-addons/${name}`, read(`config/project-addons/${name}`));
 for (const [lang, table] of [["en", en], ["tr", tr]] as const) for (const [key, value] of Object.entries(table)) if (key !== "about.note") userTexts.push([`${lang} ${key}`, value]);
 // The importer of MCreator workspaces (Q313) has to name what it imports.
 const IMPORTER = /^(en|tr) (menu\.importMcreator|mcreator\.|error\.mcreator\.)/;

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../paths.ts";
+import { forgetProjectAddons, loadProjectAddons, withAddonFields } from "./builtinAddons.ts";
 import { loadIntegrations, withIntegrationGroups } from "./integrations.ts";
 import { conditionKeys, defaultValue, FIELD_TYPES, typeFields, type Condition, type ElementType, type FieldDef } from "./model.ts";
 
@@ -20,20 +21,32 @@ export const TYPES_DIR = join(ROOT, "element-types");
 
 let cached: TypeRegistry | undefined;
 
-/** The registry of the running MCEdge, with the fields of the optional mod integrations; loaded once. */
+/**
+ * The registry of the running MCEdge, with the fields of the project add-ons (marked with their add-on, Q454) and of the
+ * optional mod integrations; loaded once. Which of them a project sees is typeForProject's business.
+ */
 export function typeRegistry(): TypeRegistry {
   if (!cached) {
     const registry = loadTypeRegistry(TYPES_DIR);
+    const addons = loadProjectAddons();
+    const withAddons = withAddonFields(registry.types, addons.addons);
     const { integrations, problems } = loadIntegrations();
-    const types = withIntegrationGroups(registry.types, integrations);
+    problems.push(...addons.problems, ...withAddons.problems);
+    const types = withIntegrationGroups(withAddons.types, integrations);
     for (const type of types) {
       const errors: string[] = [];
       checkFields(typeFields(type), "", errors);
-      problems.push(...errors.map((e) => `${type.id} with integrations: ${e}`));
+      problems.push(...errors.map((e) => `${type.id} with add-ons and integrations: ${e}`));
     }
     cached = { types, byId: new Map(types.map((t) => [t.id, t])), byFolder: new Map(types.map((t) => [t.folder, t])), problems: [...registry.problems, ...problems] };
   }
   return cached;
+}
+
+/** Loads the registry and the project add-ons again on next use: an add-on was installed, updated or removed (Q455). */
+export function resetTypeRegistry(): void {
+  cached = undefined;
+  forgetProjectAddons();
 }
 
 export function loadTypeRegistry(dir: string): TypeRegistry {

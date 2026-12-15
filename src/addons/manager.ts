@@ -102,7 +102,7 @@ export function freeSpaceMb(folder: string): number {
 }
 
 const minVersion = (range?: string) => range?.replace(/^>=\s*/, "");
-function olderThan(version: string, min: string): boolean {
+export function olderThan(version: string, min: string): boolean {
   const a = version.split(/[.-]/).map(Number);
   const b = min.split(/[.-]/).map(Number);
   for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);

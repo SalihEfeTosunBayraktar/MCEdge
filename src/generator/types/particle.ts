@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Element } from "../../elements/model.ts";
 import { jfloat, pascal, str } from "../java.ts";
-import { readPng } from "../png.ts";
+import { readPngFile } from "../png.ts";
 import { procedureCall, procedureCallById } from "../procedures.ts";
 import { registryClass } from "../registries.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
@@ -19,7 +18,7 @@ const REG = "ParticleTypes";
 /** Frames in a vertical strip texture (MCreator convention): height / width when that divides, else 1. */
 function frameCount(env: GenEnv, texture: string): { frames: number; size: number } {
   try {
-    const png = readPng(readFileSync(resolve(env.projectDir, texture)));
+    const png = readPngFile(resolve(env.projectDir, texture));
     const frames = png.height > png.width && png.height % png.width === 0 ? png.height / png.width : 1;
     return { frames, size: png.width };
   } catch {

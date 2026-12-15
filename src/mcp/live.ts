@@ -6,7 +6,7 @@ import { readNotes } from "../live/notes.ts";
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 
 /** Tools that only read; every other tool call is compared before and after for the timeline (src/mcp/activity.ts). */
-export const READ_ONLY = /^(read_|list_|get_|validate_|search$|project_info$|collaborators$|element_type_schema$|procedure_blocks$|procedure_triggers$|coverage$|entity_models$|project_summary$|find_elements$|build_errors$|log_problems$|game_screenshot$|editor_screenshot$|client_log$|server_log$|debug_log$|git_status$|git_branches$|git_diff$|git_log$|git_show$)/;
+export const READ_ONLY = /^(read_|list_|get_|validate_|search$|project_info$|collaborators$|element_type_schema$|procedure_blocks$|procedure_triggers$|coverage$|entity_models$|project_summary$|find_elements$|find_references$|find_broken_references$|unused_elements$|quick_search$|build_errors$|log_problems$|game_screenshot$|editor_screenshot$|client_log$|server_log$|debug_log$|git_status$|git_branches$|git_diff$|git_log$|git_show$)/;
 /** Presence counts as current for this long after the last heartbeat. */
 const ACTIVE_MS = 60_000;
 

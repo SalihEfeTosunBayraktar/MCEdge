@@ -1,4 +1,5 @@
 import { typeFields } from "../../../../src/elements/model.ts";
+import { blockHidden } from "../../../../src/elements/projectAddons.ts";
 import { analyzeProcedure } from "../../../../src/procedures/analyze.ts";
 import { compileProcedure, type CompiledProcedure, type ProcEnv } from "../../../../src/procedures/compile.ts";
 import type { Gen } from "../../../../src/procedures/javaNames.ts";
@@ -7,7 +8,7 @@ import { compileScope, globalVars, pascal, procedureFieldUses, procedureLookup, 
 import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
 import { elementName } from "../model.ts";
 import { t } from "../strings.ts";
-import { elementTypes } from "../types.ts";
+import { elementTypes, projectAddons } from "../types.ts";
 import type { ChoiceSource } from "./blocklySetup.ts";
 import type { BlockWarning } from "./ProcedureWorkspace.tsx";
 
@@ -83,6 +84,12 @@ export const procedureFieldsOf = (typeId: string) => {
 };
 
 /** What the project offers block dropdowns and the Variables category: globals and procedures (locals are the editor's own). */
+/** Blocks of project add-ons the project has not turned on are left out of the toolbox and the block search (Q454). */
+export function addonBlockHidden(snapshot: ProjectSnapshot): (def: { id: string }) => boolean {
+  const hidden = blockHidden(projectAddons(), snapshot.project.mod);
+  return (def) => hidden(def.id);
+}
+
 export function projectChoices(snapshot: ProjectSnapshot): Omit<ChoiceSource, "locals"> {
   const globals = () => [...globalVars(snapshot.project).values()];
   return {

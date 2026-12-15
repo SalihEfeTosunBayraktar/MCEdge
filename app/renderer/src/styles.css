@@ -2042,6 +2042,14 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 /* Q352 phase 7: a list view's inspector is a drawer over its right edge, not a column. */
 .dk-view.drawerview { position: relative; grid-template-columns: minmax(0, 1fr); }
 .split.drawerview { position: relative; grid-template-columns: minmax(0, 1fr); }
+/* The table leaves the drawer's width free, so its last column (an add-on's State, Q455) is not under the drawer. */
+.split.drawerview:has(> .griddrawer) > .scrollarea { padding-right: calc(min(340px, 90%) + 12px); }
+/* An add-on's catalog page (Q455): one readable column. */
+.addonpage { max-width: 760px; padding: 8px 4px 24px; }
+.addonpage h2 { margin: 4px 0 2px; font-size: 18px; }
+.addonpage h3 { margin: 18px 0 6px; font-size: 13px; color: var(--fg-2); }
+.addonpage ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+.addonpage .grid { width: auto; min-width: 420px; }
 
 /* ---------- GUI editor, canvas first (Q352 phase 5, concept A): cards and bars float over the canvas ---------- */
 .dk-float { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--bg); }

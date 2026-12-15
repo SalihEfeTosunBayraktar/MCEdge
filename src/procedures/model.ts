@@ -89,7 +89,19 @@ export function mainStack(ir: ProcedureIR): Stack | undefined {
  * explicit stack: a recursive generator re-yields every node through each level above it, and validation walks all
  * 770 programs of a big project several times (Q280). The order is the recursive one.
  */
-export function* walkNodes(ir: ProcedureIR): Generator<{ node: BlockNode; path: string; stack: number }> {
+export function* walkNodes(ir: ProcedureIR): Generator<Walked> {
+  // Q464: the project the MCP server shares is frozen, so a frozen program cannot change and its walk is kept (validate, summary, generation walk every program many times).
+  // asProgram wraps the stored stacks in a new object each time, so the cache is keyed by the stacks array.
+  if (!Object.isFrozen(ir.stacks)) return yield* walkFresh(ir);
+  let list = walked.get(ir.stacks);
+  if (!list) walked.set(ir.stacks, (list = [...walkFresh(ir)]));
+  yield* list;
+}
+
+type Walked = { node: BlockNode; path: string; stack: number };
+const walked = new WeakMap<object, Walked[]>();
+
+function* walkFresh(ir: ProcedureIR): Generator<Walked> {
   const work: [BlockNode, string, number][] = [];
   // Pushed backwards, so popping gives stack 0, block 0 first.
   for (let s = ir.stacks.length - 1; s >= 0; s--) {

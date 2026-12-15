@@ -16,7 +16,8 @@ export interface Engine {
   minecraft: string;
   loader: string;
   java: number;
-  gradle: { version: string; jdk: number };
+  /** configurationCache: the engine's Gradle plugin works with Gradle's configuration cache (Q467); the app then asks for it. */
+  gradle: { version: string; jdk: number; configurationCache?: boolean };
   /** Ordered template layers: "@name" = shared library layer, anything else = folder inside the engine. */
   layers: string[];
   versions: Record<string, string>;

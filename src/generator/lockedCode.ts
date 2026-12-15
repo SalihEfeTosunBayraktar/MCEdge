@@ -1,9 +1,10 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { listEngines, type Engine } from "../engines/registry.ts";
 import type { ModProject } from "../ir/types.ts";
 import { generatedElements, generateTarget } from "./generate.ts";
+import { copyOutput } from "./output.ts";
 
 /**
  * Locked generated code (KUYRUK 131). Locking an element keeps the files the generator makes for it, per engine, in
@@ -192,7 +193,10 @@ export function applyLockedCode(dir: string, generated: Record<string, { id: str
     if (!generated[locked.type]?.some((e) => e.id === locked.id)) continue;
     const base = join(lockRoot(dir, locked.type, locked.id), engine.id);
     if (!existsSync(base)) continue;
-    cpSync(base, outDir, { recursive: true, filter: (src) => !isSharedFile(`${relative(base, src).replaceAll("\\", "/")}/`) });
+    for (const file of walk(base)) {
+      const path = relative(base, file);
+      if (!isSharedFile(`${path.replaceAll("\\", "/")}/`)) copyOutput(file, join(outDir, path));
+    }
     written.push(...(locked.engines.find((e) => e.engine === engine.id)?.files ?? []));
   }
   return written;

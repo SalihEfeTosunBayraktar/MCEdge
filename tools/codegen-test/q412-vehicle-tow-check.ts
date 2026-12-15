@@ -168,6 +168,9 @@ if (runEngines.length) {
       { op: "command", command: "difficulty peaceful" },
       { op: "command", command: "forceload add -160 -48 95 95" },
       wait(100),
+      // The world is random: sand and gravel over the cleared air would fall in for many ticks and land on the road (a block
+      // there stops the trailer, which then comes loose, Q430). A barrier ceiling over the air holds them up.
+      command("ceiling", "fill -150 108 -40 80 108 80 minecraft:barrier"),
       ...Array.from({ length: 8 }, (_, i) => command("clear the air", `fill -150 ${100 + i} -40 80 ${100 + i} 80 minecraft:air`)),
       command("floor", "fill -150 99 -40 80 99 80 minecraft:stone"),
       summon("truck", TRUCK_AT), summon("trailer", TRAILER_AT), summon("wagon", WAGON_AT), summon("car", CAR_AT),

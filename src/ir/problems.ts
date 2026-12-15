@@ -21,10 +21,14 @@ export const DEFAULT_SEVERITY: Partial<Record<CheckCode, Severity>> = {
   soundFile: "warning",
   // An integration this app does not know is skipped by the generator.
   unknownIntegration: "warning",
+  // A project add-on this app does not know: nothing of it is shown or generated (Q454).
+  unknownAddon: "warning",
   // text_translate written into a synced store: builds, but every player reads the server's language.
   translatedStore: "warning",
   // java_code written for one loader is left out of the other loaders' builds (Q305).
   javaCodeLoader: "warning",
+  // A procedure whose java_code blocks have no Java for an engine's Minecraft version returns nothing there (Q445).
+  javaCodeGen: "warning",
   // Typed translation keys nothing uses: they cost nothing in the game, they are only leftovers (Q222).
   unusedTranslation: "info",
   // A texture drawn at a size that is not a whole multiple of it builds; it only looks blurred or stretched (Q275).

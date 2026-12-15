@@ -138,11 +138,18 @@ export function javaCodeLoaderMatches(fields: Record<string, unknown> | undefine
   return own === "any" || own === loader;
 }
 
+/** Q466: codeFor per block definition and engine; it runs for every block of every compiled procedure. */
+const codeFns = new WeakMap<BlockDef, Map<string, CodeFn | undefined>>();
+
 /** The engine-specific code of a block, or undefined when the engine does not generate it. */
 export function codeFor(def: BlockDef, gen: Gen, loader: Loader): CodeFn | undefined {
+  let known = codeFns.get(def);
+  if (!known) codeFns.set(def, (known = new Map()));
+  const id = `${loader}-${gen}`;
+  if (known.has(id)) return known.get(id);
   const keys: CodeKey[] = [`${loader}-${gen}`, loader, gen, ...(gen === "1.16.5" ? [] : ["modern" as const]), "all"];
-  for (const key of keys) {
-    if (key in def.code) return def.code[key] ?? undefined;
-  }
-  return undefined;
+  const key = keys.find((k) => k in def.code);
+  const fn = key ? def.code[key] ?? undefined : undefined;
+  known.set(id, fn);
+  return fn;
 }

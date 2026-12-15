@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon.tsx";
 import { ActionButton, FormGroup, PanelGrip, Separator, ShortcutsButton, TabList } from "../components/ui.tsx";
 import { elementName } from "../model.ts";
 import { t } from "../strings.ts";
-import { callersOf, compileFor, procEnvOf, procedureWarnings, projectChoices, providedFor } from "./checks.ts";
+import { addonBlockHidden, callersOf, compileFor, procEnvOf, procedureWarnings, projectChoices, providedFor } from "./checks.ts";
 import { ProcedureWorkspace, type WorkspaceApi } from "./LazyWorkspace.tsx";
 
 /** From this many blocks the editor suggests splitting the program: opening, zooming and dragging slow down (KUYRUK 188). */
@@ -90,7 +90,7 @@ export function ProcedurePage({ snapshot, draft, engine, ctx, settings, all, onC
         ]} />
       </div>
       <div className="procbody">
-        <ProcedureWorkspace initial={initial} onChange={change} check={check} choices={projectChoices(snapshot)} onReady={(a) => (api.current = a)}
+        <ProcedureWorkspace initial={initial} onChange={change} check={check} choices={projectChoices(snapshot)} onReady={(a) => (api.current = a)} hidden={addonBlockHidden(snapshot)}
           onOpenProcedure={ctx.openElement && ((id) => ctx.openElement?.("procedure", id))} />
         <aside className="panel procpanel">
           <PanelGrip />

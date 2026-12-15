@@ -581,6 +581,8 @@ export function App() {
     const pending = new Set<string>();
     void api.liveState(projectDir).then(setLive);
     void api.agentTasks(projectDir).then(setTasks);
+    // The problems of a save arrive after its reply, validated off the main process (Q469).
+    const offIssues = api.onIssues(takeSnapshot);
     const off = api.onFsChange((change) => {
       if (change.dir !== projectDir) return;
       if (change.paths.some((p) => p.startsWith(".mcedge/live/"))) void api.liveState(projectDir).then(setLive);
@@ -596,7 +598,7 @@ export function App() {
         void api.reloadProject(projectDir, paths).then(takeSnapshot);
       }, 120);
     });
-    return () => (off(), clearTimeout(timer));
+    return () => (off(), offIssues(), clearTimeout(timer));
   }, [projectDir]);
   // An agent asks to see a screen (editor_screenshot, KUYRUK 153): switch there, then confirm once it is drawn.
   const handledShow = useRef<string>(undefined);

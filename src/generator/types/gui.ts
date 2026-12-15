@@ -1,9 +1,10 @@
 import { bigSlots } from "../blockInventory.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Element } from "../../elements/model.ts";
 import { idExpr, itemTagExpr, jstr, list, pascal, qualify, str } from "../java.ts";
-import { readPng } from "../png.ts";
+import { readPngFile } from "../png.ts";
+import { projectFileExists } from "../projectFiles.ts";
 import { withFont } from "../fonts.ts";
 import { GUI_SESSION_SEGMENT, GUI_TEXT_SEGMENT, guiServerTexts, guiTextRead, procEnv, procedureBuild, procedureCall, procedureCallById } from "../procedures.ts";
 import { modClassName } from "../registries.ts";
@@ -139,7 +140,7 @@ export interface GuiWidget {
 
 /** The .png.mcmeta text beside a project PNG, or undefined. */
 function mcmetaText(png: string): string | undefined {
-  return existsSync(`${png}.mcmeta`) ? readFileSync(`${png}.mcmeta`, "utf8") : undefined;
+  return projectFileExists(`${png}.mcmeta`) ? readFileSync(`${png}.mcmeta`, "utf8") : undefined;
 }
 
 /** toggle_button: its textures in state order (off, off hover, on, on hover), a missing one falling back to the nearest set. */
@@ -179,7 +180,7 @@ function drawnTexture(projectDir: string, from: string, path: string): DrawnText
   const file = join(projectDir, from);
   let tw = 16, th = 16;
   try {
-    const png = readPng(readFileSync(file));
+    const png = readPngFile(file);
     tw = png.width;
     th = png.height;
   } catch {
@@ -466,9 +467,9 @@ function element(gui: Element, env: GenEnv): ElementContext {
         textures.push({ from: str(w.image), to: `gui/sprites/screens/${gui.id}_${i}_highlighted`, half: "bottom", ...filtered });
       }
       if (modern && str(w.pressedImage)) textures.push({ from: str(w.pressedImage), to: `gui/sprites/screens/${gui.id}_${i}_pressed`, ...filtered });
-      if (existsSync(file)) {
+      if (projectFileExists(file)) {
         try {
-          const png = readPng(readFileSync(file));
+          const png = readPngFile(file);
           if (w.kind === "image") {
             // An animated image is a vertical strip of frames, as in a .png.mcmeta: frames are square unless the
             // .mcmeta gives a height. The widget size is the size one frame is drawn at. The shared rule

@@ -94,6 +94,8 @@ export interface FieldDef {
   keyField?: FieldDef;
   valueField?: FieldDef;
   size?: number;
+  /** Set on a field a project add-on adds (src/elements/projectAddons.ts); shown while the project has the add-on on. */
+  addon?: string;
 }
 
 export interface GroupDef {
@@ -141,13 +143,18 @@ export type Values = Record<string, unknown>;
 
 /** Top-level fields of a type in page and group order. */
 /**
- * The type as a project sees it: groups of optional mod integrations the project does not use are left out, and a
- * page left without groups too (KUYRUK 101).
+ * The type as a project sees it: groups of optional mod integrations the project does not use and fields of project
+ * add-ons it has not turned on (Q454) are left out, and a group or page left empty too (KUYRUK 101).
  */
-export function typeForProject(type: ElementType, integrations: readonly { id: string }[] | undefined): ElementType {
-  const used = new Set((integrations ?? []).map((i) => i.id));
-  if (type.pages.every((p) => p.groups.every((g) => !g.integration || used.has(g.integration)))) return type;
-  const pages = type.pages.map((p) => ({ ...p, groups: p.groups.filter((g) => !g.integration || used.has(g.integration)) })).filter((p) => p.groups.length);
+export function typeForProject(type: ElementType, mod: { integrations?: readonly { id: string }[]; addons?: readonly string[] }): ElementType {
+  const used = new Set((mod.integrations ?? []).map((i) => i.id));
+  const addons = new Set(mod.addons ?? []);
+  const keepGroup = (g: GroupDef) => !g.integration || used.has(g.integration);
+  const keepField = (f: FieldDef) => !f.addon || addons.has(f.addon);
+  if (type.pages.every((p) => p.groups.every((g) => keepGroup(g) && g.fields.every(keepField)))) return type;
+  const pages = type.pages
+    .map((p) => ({ ...p, groups: p.groups.filter(keepGroup).map((g) => ({ ...g, fields: g.fields.filter(keepField) })).filter((g) => g.fields.length) }))
+    .filter((p) => p.groups.length);
   return { ...type, pages };
 }
 
@@ -377,9 +384,9 @@ export type CheckCode =
   | "range" | "minAboveMax" | "vector" | "slots" | "ingredient" | "minItems" | "maxItems" | "entry" | "map" | "id" | "tagRef"
   | "noTags" | "unknownRef" | "unusualHigh" | "unusualLow" | "noPotionData" | "potionItem"
   // Project-level checks (KUYRUK 157): ids, mod settings, variables, languages, registry ids, game rules, tags, sound events.
-  | "schemaVersion" | "snakeCase" | "javaPackage" | "unknownEngine" | "unknownType" | "duplicateId" | "unknownIntegration" | "modId" | "modIdLength" | "modIdReserved" | "elementUnreadable"
+  | "schemaVersion" | "snakeCase" | "javaPackage" | "unknownEngine" | "unknownType" | "duplicateId" | "unknownIntegration" | "unknownAddon" | "addonDisabled" | "addonEngine" | "modId" | "modIdLength" | "modIdReserved" | "elementUnreadable"
   | "dependencyVersion" | "javaIdentifier" | "duplicateVariable" | "unknownVariableType" | "unknownScope" | "languageCode" | "registryIdClash" | "classNameClash"
-  | "unknownGameRule" | "translatedStore" | "javaCodeLoader" | "tagType" | "tagId" | "tagTwice" | "tagEntryId" | "tagNoElement" | "soundEventName" | "soundCategory" | "soundFile"
+  | "unknownGameRule" | "translatedStore" | "javaCodeLoader" | "javaCodeGen" | "tagType" | "tagId" | "tagTwice" | "tagEntryId" | "tagNoElement" | "soundEventName" | "soundCategory" | "soundFile"
   // Translation keys no element, procedure or GUI uses (Q222).
   | "unusedTranslation"
   // GUI images drawn at a size that blurs them, or larger than the GUI (Q275).

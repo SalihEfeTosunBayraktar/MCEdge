@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { userDataDir } from "../../src/userData.ts";
 
@@ -8,6 +9,8 @@ if (basename(appDir) === "app.asar") {
   // The same core folders and toolchains as the installed app's window (app/main/env.ts).
   process.env.MCEDGE_ROOT ??= join(dirname(appDir), "core");
   process.env.MCEDGE_TOOLCHAINS ??= join(userDataDir(), "toolchains");
+  // The add-on catalog compares this with an add-on's oldest MCEdge (Q455); resources/core has no package.json.
+  process.env.MCEDGE_VERSION ??= (JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")) as { version: string }).version;
 } else {
   process.env.MCEDGE_ROOT ??= appDir;
 }

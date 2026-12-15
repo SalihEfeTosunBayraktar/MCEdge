@@ -1,8 +1,8 @@
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fontDefinition, resolveFont } from "../resources/fontTypes.ts";
 import { projectFonts, type ProjectFont } from "../resources/fonts.ts";
 import { jstr } from "./java.ts";
+import { copyOutput, writeOutput } from "./output.ts";
 import type { GenEnv } from "./typeModule.ts";
 
 /**
@@ -25,11 +25,9 @@ export function writeProjectFonts(env: GenEnv, outDir: string): void {
   const assets = join(outDir, "src/main/resources/assets", env.modId);
   for (const font of fontsOf(env)) {
     const ext = extname(font.path).toLowerCase();
-    mkdirSync(join(assets, "font"), { recursive: true });
-    writeFileSync(join(assets, "font", `${font.name}.json`), `${JSON.stringify(fontDefinition(font.name, font.kind, ext, font.settings, env.modId, env.mc), null, 2)}\n`);
+    writeOutput(join(assets, "font", `${font.name}.json`), `${JSON.stringify(fontDefinition(font.name, font.kind, ext, font.settings, env.modId, env.mc), null, 2)}\n`);
     const target = font.kind === "bitmap" ? join(assets, "textures/font", `${font.name}.png`) : join(assets, "font", `${font.name}${ext}`);
-    mkdirSync(join(target, ".."), { recursive: true });
-    copyFileSync(resolve(env.projectDir, font.path), target);
+    copyOutput(resolve(env.projectDir, font.path), target);
   }
 }
 

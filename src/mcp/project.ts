@@ -5,7 +5,9 @@ import { z } from "zod";
 import { exportFileName, exportNameClash, DEFAULT_EXPORT_PATTERN } from "../../app/shared/exportName.ts";
 import { buildTarget } from "../build/gradle.ts";
 import { resolveModDependencies } from "../build/modDependencies.ts";
-import { elementIdLookup, newElement, validateElement, type Element } from "../elements/model.ts";
+import { elementIdLookup, newElement, typeForProject, validateElement, type Element } from "../elements/model.ts";
+import { projectAddonUses, typeHidden } from "../elements/projectAddons.ts";
+import { elementAddonIssues, projectAddons } from "../ir/addons.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { integrationInfo, loadIntegrations } from "../elements/integrations.ts";
 import { listEngines, toolchainNeeds } from "../engines/registry.ts";
@@ -15,6 +17,7 @@ import type { ClaimEngine } from "../build/engineBusy.ts";
 import { elementRows, filterRows, type ElementRow } from "../ir/elementQuery.ts";
 import { engineCoverage } from "../engines/coverage.ts";
 import { applyDelete, everything, planDelete } from "../ir/deleteCascade.ts";
+import { javaCodeGenIssues, javaCodeLoaderIssues } from "../ir/javaCodeLoaders.ts";
 import { keyProblem } from "../ir/localization.ts";
 import { changeModIdentity } from "../ir/modIdentity.ts";
 import { elementKey, ensureFolder, moveElements, NO_FOLDERS, parentFolder, removeFolder, renameFolder, setFolderColor, setFolderIcon, FOLDER_ICONS, summarizeFolders } from "../ir/folders.ts";
@@ -63,7 +66,16 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
   };
   const issuesOf = (typeId: string, element: Element, includeIgnored = false) => {
     const project = loadProject(root);
-    const issues = validateElement(type(typeId), element, { elementIds: elementIdLookup(project.elements), fileExists: (p) => existsSync(join(root, p)) });
+    const issues = [
+      ...validateElement(type(typeId), element, { elementIds: elementIdLookup(project.elements), fileExists: (p) => existsSync(join(root, p)) }),
+      ...elementAddonIssues(project.mod, type(typeId), element),
+    ];
+    // The java_code checks of a procedure are project-level (they need the engines); they belong to this element too (Q445).
+    if (typeId === "procedure") {
+      const own = { procedure: [element] };
+      const from = `${typeId}/${element.id}.`;
+      for (const issue of [...javaCodeLoaderIssues(own, project.mod.engines), ...javaCodeGenIssues(own, project.mod.engines)]) issues.push({ ...issue, path: issue.path.slice(from.length) });
+    }
     return rated(issues, includeIgnored, `${typeId}/${element.id}.`);
   };
   /**
@@ -148,6 +160,39 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
     saveModInfo(root, mod);
     return json({ mod, issues: modIssues() });
   }));
+  // ---- project add-ons (Q454) ----
+  server.registerTool("list_project_addons", {
+    description: "Project add-ons (docs/addons.md): optional feature packs such as Vehicles. Each with id, name, author, version, description, "
+      + "supported engines, whether this project has it on, what it adds (element types, fields by element type, procedure blocks) and, when it is on, "
+      + "where the project uses it. While an add-on is off its types, fields and blocks are hidden (element_type_schema, procedure_blocks), "
+      + "elements that use them are validation errors and they are not generated. Not the app add-ons of list_addons.",
+  }, () => guard(() => {
+    const project = loadProject(root);
+    const on = new Set(project.mod.addons ?? []);
+    const registry = typeRegistry();
+    return json(projectAddons().map((addon) => {
+      const uses = on.has(addon.id) ? projectAddonUses(project.elements, (id) => registry.byId.get(id), [addon]).map((u) => u.path) : [];
+      return { ...addon, enabled: on.has(addon.id), ...(on.has(addon.id) ? { uses } : {}) };
+    }));
+  }));
+  server.registerTool("set_project_addon", {
+    description: "Turn a project add-on on or off for this project (mcedge.json mod.addons). Off is refused while elements use it (the uses are listed: "
+      + "change or delete them first). Returns the mod settings and their problems.",
+    inputSchema: { id: z.string(), enabled: z.boolean() },
+  }, ({ id, enabled }) => guard(() => {
+    const addon = projectAddons().find((a) => a.id === id);
+    if (!addon) throw new Error(`no project add-on "${id}"; see list_project_addons`);
+    const project = loadProject(root);
+    const others = (project.mod.addons ?? []).filter((a) => a !== id);
+    if (!enabled) {
+      const registry = typeRegistry();
+      const uses = projectAddonUses(project.elements, (t) => registry.byId.get(t), [addon]).map((u) => u.path);
+      if (uses.length) throw new Error(`the ${addon.name} add-on is in use, so it stays on: ${uses.slice(0, 20).join(", ")}${uses.length > 20 ? ` and ${uses.length - 20} more` : ""}`);
+    }
+    const mod: ModInfo = { ...project.mod, addons: enabled ? [...others, id] : others };
+    saveModInfo(root, mod);
+    return json({ mod, issues: modIssues() });
+  }));
   const includeIgnored = z.boolean().default(false).describe("Also list problems the project ignores (problems.json), marked ignored: true");
   server.registerTool("validate_project", {
     description: "Every problem the Problems panel shows: path, message, check code and severity (error blocks builds; warning and info do not). "
@@ -176,8 +221,11 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
   }));
 
   // ---- element types ----
-  server.registerTool("list_element_types", { description: "Element types (the New element popup): id, name, folder and description." },
-    () => guard(() => json(typeRegistry().types.map((t) => ({ id: t.id, name: t.name, folder: t.folder, description: t.description })))));
+  server.registerTool("list_element_types", { description: "Element types (the New element popup): id, name, folder and description. Types of project add-ons the project has not turned on are left out (list_project_addons)." },
+    () => guard(() => {
+      const addonType = typeHidden(projectAddons(), loadProject(root).mod);
+      return json(typeRegistry().types.filter((t) => !addonType(t.id)).map((t) => ({ id: t.id, name: t.name, folder: t.folder, description: t.description })));
+    }));
   server.registerTool(
     "element_type_schema",
     {
@@ -192,7 +240,9 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
       },
     },
     ({ type: typeId, compact, page, group, fields, jsonSchema }) => guard(() => {
-      const view = typeSchemaView(type(typeId), { compact, page, group, fields, jsonSchema });
+      // Fields of project add-ons the project has not turned on are left out, as in the editor (Q454); integration fields stay listed.
+      const forProject = typeForProject(type(typeId), { integrations: loadIntegrations().integrations, addons: loadProject(root).mod.addons });
+      const view = typeSchemaView(forProject, { compact, page, group, fields, jsonSchema });
       return compact ? { content: [{ type: "text" as const, text: JSON.stringify(view) }] } : json(view);
     }),
   );

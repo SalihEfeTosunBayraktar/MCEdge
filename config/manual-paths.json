@@ -21,7 +21,7 @@
     { "tools": "^remove_language$", "steps": ["@section.localization", "@localization.removeLanguage"] },
     { "tools": "^(set_tag|delete_tag)$", "steps": ["@section.tags"] },
     { "tools": "^set_variables$", "steps": ["@section.variables"] },
-    { "tools": "^(update_mod|change_mod_identity|set_integration)$", "steps": ["@section.settings"] },
+    { "tools": "^(update_mod|change_mod_identity|set_integration|set_project_addon)$", "steps": ["@section.settings"] },
     { "tools": "^(edit_file|write_file)$", "steps": ["@section.code", "{path}"] },
     { "tools": "^create_project$", "steps": ["@menu.file", "@menu.newProject"] },
     { "tools": "^create_pack$", "steps": ["@menu.tools", "@menu.createPack"] },

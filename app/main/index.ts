@@ -15,6 +15,7 @@ import { registerBlockbench } from "./blockbench.ts";
 import { registerAiPanel } from "./aiPanel.ts";
 import { registerLive } from "./live.ts";
 import { registerGradleNotes } from "./gradleNotes.ts";
+import { ownGradleDaemons, stopGradleDaemons } from "../../src/build/gradle.ts";
 import { registerTools } from "./tools.ts";
 import { registerScenarios } from "./scenarios.ts";
 import { registerProfile } from "./profile.ts";
@@ -117,6 +118,10 @@ app.whenReady().then(() => {
   carryUserErrors();
   registerIpc();
   registerGradleNotes();
+  // Builds and runs reuse Gradle daemons of this app (Q467); quitting stops them, after the before-quit handlers ended
+  // the runs and builds.
+  ownGradleDaemons("app");
+  app.on("will-quit", () => void stopGradleDaemons({ detached: true }));
   registerTools();
   registerScenarios();
   registerProfile();

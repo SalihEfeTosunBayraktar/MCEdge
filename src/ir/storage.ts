@@ -1,7 +1,7 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { typeFields, withDefaults, type Element, type ElementType } from "../elements/model.ts";
-import { elementJsonSchema, typeRegistry } from "../elements/registry.ts";
+import { elementJsonSchema, typeRegistry, type TypeRegistry } from "../elements/registry.ts";
 import { writeFileAtomic } from "../fsAtomic.ts";
 import { ROOT } from "../paths.ts";
 import { renameRuleReads, ruleNameOf } from "./gameRules.ts";
@@ -38,7 +38,7 @@ const SCHEMA_VERSION = 2;
 /** Canonical key order per file type, so saving never reorders a diff. */
 const KEY_ORDER = {
   project: ["$schema", "schemaVersion", "mod"],
-  mod: ["id", "name", "version", "package", "authors", "description", "license", "website", "credits", "logo", "dependencies", "integrations"],
+  mod: ["id", "name", "version", "package", "authors", "description", "license", "website", "credits", "logo", "dependencies", "integrations", "addons"],
   variable: ["name", "type", "scope", "initial"],
 } as const;
 
@@ -69,7 +69,7 @@ export function needsMigration(dir: string): boolean {
   return readHeader(dir).schemaVersion < SCHEMA_VERSION;
 }
 
-export function loadProject(dir: string): ModProject {
+function loadProjectFresh(dir: string): ModProject {
   const header = readHeader(dir);
   if (header.schemaVersion > SCHEMA_VERSION) throw new UserError("error.project.newerSchema", { version: header.schemaVersion });
   const registry = typeRegistry();
@@ -92,6 +92,160 @@ export function loadProject(dir: string): ModProject {
   };
 }
 
+/**
+ * Loads the project. With the cache on (enableProjectCache, the MCP server) a call stats every project file and reuses what
+ * did not change, see loadProjectCached; otherwise it reads everything.
+ */
+export function loadProject(dir: string): ModProject {
+  return projectCacheOn ? loadProjectCached(dir) : loadProjectFresh(dir);
+}
+
+/** The project as loadProject reads it, always from disk and never shared: for callers that change what they get. */
+export { loadProjectFresh };
+
+let projectCacheOn = false;
+
+/**
+ * Q468: the project as loadProject reads it, rebuilt only from files whose stat signature moved, whether or not the process
+ * enabled the cache. The result is deep-frozen and shared: for callers that only read it (the editor's snapshot).
+ */
+export function loadProjectIncremental(dir: string): ModProject {
+  return loadProjectCached(dir);
+}
+
+/**
+ * Q461: the MCP server runs a tool call per request and each one used to read every file again (~0.2-0.6 s on a project with
+ * 1000 elements). With the cache on, loadProject returns an immutable project that is rebuilt only from files whose
+ * mtime/size/inode changed. Opt-in per process: the editor and the CLI still read fresh.
+ */
+export function enableProjectCache(): void {
+  projectCacheOn = true;
+}
+
+interface CachedFile { sig: string; value: unknown }
+interface ProjectCache {
+  registry: TypeRegistry;
+  /** Parsed (and, for elements, defaulted) content per absolute file path, valid while the file's stat signature is the same. */
+  files: Map<string, CachedFile>;
+  /** The last assembled project and the listing+signatures it was built from; returned as is while they are unchanged. */
+  snapshot?: { key: string; project: ModProject };
+  /** The snapshot was checked against the disk in this synchronous run (cleared at the next microtask, i.e. at the first await). */
+  checked?: boolean;
+}
+const projectCaches = new Map<string, ProjectCache>();
+
+/** A write by this process must be seen by the next load even if the file system timestamp did not move (same size within one tick). */
+function forgetFile(path: string): void {
+  for (const cache of projectCaches.values()) {
+    cache.files.delete(path);
+    cache.snapshot = undefined;
+  }
+}
+
+function forgetProjectCache(): void {
+  projectCaches.clear();
+}
+
+function statSig(path: string): string | undefined {
+  const s = statSync(path, { throwIfNoEntry: false });
+  return s ? `${s.mtimeMs}:${s.size}:${s.ino}` : undefined;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function loadProjectCached(dir: string): ModProject {
+  const registry = typeRegistry();
+  let cache = projectCaches.get(dir);
+  // Add-ons installed or removed: the registry object is a new one and every cached element was defaulted by the old types.
+  if (!cache || cache.registry !== registry) projectCaches.set(dir, (cache = { registry, files: new Map() }));
+  // A tool that loads the project several times in one synchronous run (most do) checks the disk once: nothing outside
+  // this process can interleave with synchronous code, and this process's own writes drop the snapshot (forgetFile).
+  if (cache.checked && cache.snapshot) return cache.snapshot.project;
+  const files = cache;
+  const live = new Set<string>();
+  const key: string[] = [];
+  /** The cached parse of a file, or a fresh one when its signature moved; undefined when the file is missing. The signature is taken before reading, so a write in between is caught on the next call. */
+  const read = <T>(path: string, parse: () => T): T | undefined => {
+    const sig = statSig(path);
+    if (sig === undefined) return undefined;
+    live.add(path);
+    key.push(path, sig);
+    const hit = files.files.get(path);
+    if (hit && hit.sig === sig) return hit.value as T;
+    const value = deepFreeze(parse());
+    files.files.set(path, { sig, value });
+    return value;
+  };
+
+  const header = read(join(dir, PROJECT_FILE), () => readHeader(dir));
+  if (!header) return loadProjectFresh(dir); // throws the usual error for a missing header
+  if (header.schemaVersion > SCHEMA_VERSION) throw new UserError("error.project.newerSchema", { version: header.schemaVersion });
+  if (header.schemaVersion === 1) return loadProjectFresh(dir);
+
+  const loadIssues: LoadIssue[] = [];
+  const elements: Record<string, Element[]> = {};
+  for (const type of registry.types) {
+    const folder = join(dir, "elements", type.folder);
+    if (!existsSync(folder)) continue;
+    const list: Element[] = [];
+    for (const name of readdirSync(folder).filter((n) => n.endsWith(".json")).sort()) {
+      const file = join(folder, name);
+      const loaded = read(file, (): { element?: Element; issue?: string } => {
+        try {
+          const parsed = readJson<Element & { $schema?: string }>(file);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new UserError("error.project.notObject");
+          const { $schema: _, ...element } = parsed;
+          return { element: withDefaults(type, element) };
+        } catch (error) {
+          return { issue: errorText(error, file) };
+        }
+      });
+      if (!loaded) continue; // deleted between the listing and the stat
+      if (loaded.element) list.push(loaded.element);
+      else loadIssues.push({ path: `elements/${type.folder}/${name}`, error: loaded.issue! });
+    }
+    if (list.length) elements[type.id] = list;
+  }
+
+  const variables = read(join(dir, VARIABLES_FILE), () => loadVariables(dir)) ?? [];
+  const localization: Record<string, Record<string, string>> = {};
+  const locFolder = join(dir, LOCALIZATION_DIR);
+  if (existsSync(locFolder)) {
+    for (const name of readdirSync(locFolder).filter((n) => n.endsWith(".json"))) {
+      const file = join(locFolder, name);
+      const entries = read(file, () => readJson<Record<string, string>>(file));
+      if (entries) localization[name.slice(0, -".json".length)] = entries;
+    }
+  }
+  const folders = read(join(dir, FOLDERS_FILE), () => readJson<ProjectFolders>(join(dir, FOLDERS_FILE))) ?? NO_FOLDERS;
+  const textureFolders = read(join(dir, TEXTURE_FOLDERS_FILE), () => readJson<ProjectFolders>(join(dir, TEXTURE_FOLDERS_FILE)));
+
+  const snapshotKey = key.join("|");
+  const done = cache;
+  done.checked = true;
+  queueMicrotask(() => { done.checked = false; });
+  if (cache.snapshot?.key === snapshotKey) return cache.snapshot.project;
+  for (const path of [...cache.files.keys()]) if (!live.has(path)) cache.files.delete(path); // deleted files
+  const project = deepFreeze<ModProject>({
+    schemaVersion: SCHEMA_VERSION,
+    mod: { ...MOD_DEFAULTS, ...header.mod, dependencies: header.mod.dependencies ?? [] },
+    elements,
+    variables,
+    localization,
+    folders,
+    ...(textureFolders ? { textureFolders } : {}),
+    ...(loadIssues.length ? { loadIssues } : {}),
+  });
+  cache.snapshot = { key: snapshotKey, project };
+  return project;
+}
+
 /** The mod info as loadProject reads it, without reading the elements (Q302: build start needs only this on the main process). */
 export function loadModInfo(dir: string): ModInfo {
   return { ...MOD_DEFAULTS, ...readHeader(dir).mod };
@@ -112,6 +266,7 @@ export function saveProject(dir: string, project: ModProject): void {
   // Projects carry their schemas so editors and agents can validate files without MCEdge installed.
   cpSync(join(ROOT, "schemas"), join(dir, "schemas"), { recursive: true });
   if (migrating) removeV1Files(dir);
+  forgetProjectCache();
   writeModInfo(dir, project.mod);
   for (const [typeId, list] of Object.entries(project.elements)) for (const element of list) writeElement(dir, typeId, element);
   writeVariables(dir, project.variables);
@@ -162,17 +317,20 @@ export function deleteElement(dir: string, typeId: string, id: string): void {
   ensureCurrent(dir);
   if (!/^[a-z0-9_]+$/.test(id)) throw new UserError("error.element.badId", { id });
   rmSync(join(dir, "elements", elementType(typeId).folder, `${id}.json`));
+  forgetFile(join(dir, "elements", elementType(typeId).folder, `${id}.json`));
 }
 
 export function saveFolders(dir: string, folders: ProjectFolders): void {
   ensureCurrent(dir);
   writeFileAtomic(join(dir, FOLDERS_FILE), JSON.stringify(folders, null, 2) + "\n");
+  forgetFile(join(dir, FOLDERS_FILE));
 }
 
 /** Writes texture-folders.json (KUYRUK 177). */
 export function saveTextureFolders(dir: string, folders: ProjectFolders): void {
   ensureCurrent(dir);
   writeFileAtomic(join(dir, TEXTURE_FOLDERS_FILE), JSON.stringify(folders, null, 2) + "\n");
+  forgetFile(join(dir, TEXTURE_FOLDERS_FILE));
 }
 
 export function loadProblemSettings(dir: string): ProblemSettings {
@@ -196,7 +354,11 @@ export function saveVariables(dir: string, variables: Variable[]): void {
 export function saveLocalization(dir: string, localization: Record<string, Record<string, string>>, removed: readonly string[] = []): void {
   ensureCurrent(dir);
   writeLocalization(dir, localization);
-  for (const code of removed) if (!(code in localization)) rmSync(join(dir, LOCALIZATION_DIR, `${code}.json`), { force: true });
+  for (const code of removed) {
+    if (code in localization) continue;
+    rmSync(join(dir, LOCALIZATION_DIR, `${code}.json`), { force: true });
+    forgetFile(join(dir, LOCALIZATION_DIR, `${code}.json`));
+  }
 }
 
 function elementType(typeId: string): ElementType {
@@ -289,6 +451,7 @@ function writeLocalization(dir: string, localization: Record<string, Record<stri
     // A language whose keys, order and texts are as on disk is not rewritten, so its line ends and layout stay.
     if (existsSync(file) && sameEntries(file, entries)) continue;
     writeFileAtomic(file, JSON.stringify(entries, null, 2) + "\n");
+    forgetFile(file);
   }
 }
 
@@ -368,6 +531,7 @@ function readJson<T>(path: string): T {
 
 function writeJson(path: string, value: object, keyOrder: readonly string[]): void {
   writeFileAtomic(path, JSON.stringify(ordered(value, keyOrder), null, 2) + "\n");
+  forgetFile(path);
 }
 
 function ordered<T extends object>(value: T, keyOrder: readonly string[]): T {

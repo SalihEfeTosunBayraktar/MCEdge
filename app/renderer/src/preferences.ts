@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from "react";
-import type { Preferences } from "../../shared/api.ts";
+import type { AccentId, Preferences } from "../../shared/api.ts";
 import { setMode } from "./experience.ts";
 import { layoutOf } from "./layouts.ts";
 import { setLanguage } from "./strings.ts";
+
+/** Accent choices of the modern look (Q432), the first is the default; the colours are in modern.css. */
+export const ACCENT_IDS: AccentId[] = ["blue", "teal", "violet", "amber", "rose"];
 
 /** Text sizes as window zoom factors. */
 export const TEXT_SIZES = [
@@ -60,6 +63,7 @@ export function applyPreferences(preferences: Preferences): void {
   const root = document.documentElement;
   root.dataset.theme = preferences.theme;
   root.dataset.look = preferences.look ?? "workbench";
+  root.dataset.accent = (preferences.theme === "dark" ? preferences.accentDark : preferences.accentLight) ?? "blue";
   root.dataset.layout = layoutOf(preferences);
   root.dataset.contrast = preferences.highContrast ? "high" : "normal";
   root.dataset.palette = preferences.colorBlind ? "cb" : "default";

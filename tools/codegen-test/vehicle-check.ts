@@ -77,7 +77,9 @@ if (runEngines.length) {
       { op: "command", command: "forceload add -16 -16 31 160" },
       wait(100),
       ...["Dev", "Two", "Three", "Four"].map((name, i) => ({ op: "player", name, pos: [-3 + i, 100, -4], rider: true })),
-      // The world is random: the air over the runway is cleared.
+      // The world is random: the air over the runway is cleared; sand and gravel above would fall onto it (Q430, Q458), so a barrier
+      // ceiling over the air holds them up (the plane climbs only a few blocks).
+      command("ceiling", "fill -8 124 -16 8 124 150 minecraft:barrier"),
       ...[100, 108, 116].map((y) => command("clear the air", `fill -8 ${y} -16 8 ${y + 7} 150 minecraft:air`)),
       command("runway", "fill -8 99 -16 8 99 150 minecraft:stone"),
       // Facing south (yaw 0): its driver's seat is one block in front of its feet, at z 1.5.

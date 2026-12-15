@@ -1,6 +1,6 @@
 {
   "name": "mcedge",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",
@@ -14,8 +14,8 @@
     "test:mcp": "node tools/test-checks.ts mcp",
     "audit:resources": "node tools/ui-test/resource-audit.ts",
     "mcedge": "node src/cli.ts",
-    "dev": "vite build -c vite.generator.config.ts && electron-vite dev",
-    "build:app": "electron-vite build && vite build -c vite.cli.config.ts && vite build -c vite.generator.config.ts",
+    "dev": "vite build -c vite.generator.config.ts && vite build -c vite.validation.config.ts && electron-vite dev",
+    "build:app": "electron-vite build && vite build -c vite.cli.config.ts && vite build -c vite.generator.config.ts && vite build -c vite.validation.config.ts",
     "start": "electron-vite preview",
     "dist": "npm run build:app && electron-builder --win --publish never"
   },

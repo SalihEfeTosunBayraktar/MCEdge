@@ -6,7 +6,9 @@ import { api } from "../api.ts";
 import { useAutosave } from "../hooks/useAutosave.ts";
 import { merge3 } from "../live/merge.ts";
 import { t } from "../strings.ts";
-import { integrations } from "../types.ts";
+import { integrations, projectAddons, typeOf } from "../types.ts";
+import { projectAddonUses } from "../../../../src/elements/projectAddons.ts";
+import { AddonCatalog } from "./AddonCatalog.tsx";
 import { TexturePicker } from "./TexturePicker.tsx";
 import {
   ActionButton, ContextLead, DataTable, Dialog, FindBar, FindSelect, FormGroup, FormRow, PanelEmpty, Problems, TabList
@@ -23,7 +25,7 @@ function withSource(source: Dependency["source"], key: keyof NonNullable<Depende
 }
 
 const NEW_DEPENDENCY: Dependency = { modId: "", version: "*", required: true, side: "both" };
-const TABS = ["mod", "dependencies", "integrations"] as const;
+const TABS = ["mod", "dependencies", "integrations", "addons"] as const;
 type Tab = (typeof TABS)[number];
 type Use = "off" | "optional" | "required";
 
@@ -33,7 +35,8 @@ interface Props {
 }
 
 /**
- * Workspace settings in three tabs (KUYRUK 121): the mod form, the dependency table and the integrations table. Each tab
+ * Workspace settings in tabs (KUYRUK 121): the mod form, the dependency table, the integrations table and the project
+ * add-ons (Q454). Each tab
  * has its own find bar and toolbar in the section frame; the tabs sit under the toolbar (KUYRUK 120).
  */
 /** Where the jars are published (Q238); empty fields leave the key out, so an unpublished mod keeps no publish entry. */
@@ -54,6 +57,7 @@ export function SettingsView({ snapshot, onSaved }: Props) {
           {t(`settings.tab.${k}`)}
           {k === "dependencies" && <span className="lpct">{mod.dependencies.length}</span>}
           {k === "integrations" && <span className="lpct">{used.length}</span>}
+          {k === "addons" && <span className="lpct">{mod.addons?.length ?? 0}</span>}
         </button>
       ))}
     </TabList>
@@ -62,7 +66,7 @@ export function SettingsView({ snapshot, onSaved }: Props) {
   const props = { snapshot, mod, set, tabs, onSaved: (next: ProjectSnapshot) => (replaceMod(next.project.mod), onSaved(next)) };
   return (
     <section className="view">
-      {tab === "mod" ? <ModTab {...props} /> : tab === "dependencies" ? <DependenciesTab {...props} /> : <IntegrationsTab {...props} />}
+      {tab === "mod" ? <ModTab {...props} /> : tab === "dependencies" ? <DependenciesTab {...props} /> : tab === "integrations" ? <IntegrationsTab {...props} /> : <AddonsTab {...props} />}
     </section>
   );
 }
@@ -378,6 +382,80 @@ function IntegrationsTab({ mod, set, tabs }: TabProps) {
             </FormGroup>
           ) : <PanelEmpty text={t("settings.integration.selectHint")} />}
           <p className="hint">{t("settings.integrations.hint")}</p>
+        </PanelDrawer>}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Project add-ons (Q454) as a table; the toolbar and the side panel turn the selected one on or off. Off is refused while
+ * elements use it (the panel says where), so a project never holds what it cannot show or build. Browse catalog opens
+ * the add-on catalog (Q455) in the tab's place.
+ */
+function AddonsTab(props: TabProps) {
+  const [catalog, setCatalog] = useState(false);
+  return catalog ? <AddonCatalog tabs={props.tabs} onBack={() => setCatalog(false)} /> : <ProjectAddonsTable {...props} onCatalog={() => setCatalog(true)} />;
+}
+
+function ProjectAddonsTable({ snapshot, mod, set, tabs, onCatalog }: TabProps & { onCatalog: () => void }) {
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<"all" | "on" | "off">("all");
+  const [selected, setSelected] = useState<string>();
+  const drawer = useDrawer();
+  const on = mod.addons ?? [];
+  const all = projectAddons();
+  const q = query.trim().toLowerCase();
+  const rows = all.filter((a) => (!q || a.name.toLowerCase().includes(q)) && (show === "all" || (show === "on") === on.includes(a.id)));
+  const current = rows.find((a) => a.id === selected);
+  useEffect(() => {
+    if (selected && !current) setSelected(undefined);
+  }, [selected, current]);
+  const uses = current && on.includes(current.id) ? projectAddonUses(snapshot.project.elements, typeOf, [current]).map((u) => u.path) : [];
+  const toggle = (id: string, enable: boolean) => set({ addons: enable ? [...on.filter((a) => a !== id), id] : on.filter((a) => a !== id) });
+  const state = (id: string) => t(on.includes(id) ? "settings.addons.on" : "settings.addons.off");
+  return (
+    <>
+      <FindBar query={query} onQuery={setQuery} placeholder={t("settings.addons.search")} meta={t("settings.addons.count", { on: on.length, count: all.length })}
+        actions={<DrawerToggle open={drawer.open} onToggle={drawer.toggle} />}>
+        <FindSelect icon="filter" label={t("find.show")} value={show} onChange={setShow} options={[
+          { value: "all", label: t("settings.addons.all") },
+          { value: "on", label: t("settings.addons.on") },
+          { value: "off", label: t("settings.addons.off") },
+        ]} />
+      </FindBar>
+      <TabsRow tabs={tabs} actions={<>
+        <ActionButton icon="globe" label={t("settings.addons.catalog")} onClick={onCatalog} />
+        {current && (on.includes(current.id)
+          ? <ActionButton icon="close" label={t("settings.addon.turnOff")} disabled={uses.length > 0} onClick={() => toggle(current.id, false)} />
+          : <ActionButton icon="check" label={t("settings.addon.turnOn")} onClick={() => toggle(current.id, true)} />)}
+      </>} />
+      <div className="split drawerview">
+        <div className="scrollarea">
+          <DataTable rows={rows} rowKey={(a) => a.id} selected={current?.id} onSelect={setSelected} empty={t("settings.addons.none")}
+            columns={[
+              { label: t("settings.addon.col.name"), width: "34%", cell: (a) => <b>{a.name}</b> },
+              { label: t("settings.addon.col.author"), cell: (a) => <span className="dim">{a.author}</span> },
+              { label: t("settings.addon.col.version"), width: "14%", cell: (a) => a.version },
+              { label: t("settings.addon.col.state"), width: "14%", cell: (a) => state(a.id) },
+            ]} />
+        </div>
+        {drawer.open && <PanelDrawer title={t("settings.addon.edit")} label={t("settings.addon.edit")} testId="view-drawer" onClose={drawer.close}>
+          {current ? (
+            <FormGroup title={current.name}>
+              <FormRow label={t("settings.addon.col.state")}>
+                <select aria-label={current.name} value={on.includes(current.id) ? "on" : "off"} onChange={(e) => toggle(current.id, e.target.value === "on")}>
+                  <option value="on">{t("settings.addons.on")}</option>
+                  <option value="off" disabled={uses.length > 0}>{t("settings.addons.off")}</option>
+                </select>
+              </FormRow>
+              <p className="fhelp">{current.description}</p>
+              <p className="fhelp">{t("settings.addon.byAuthor", { version: current.version, author: current.author })} {t("settings.addon.engines", { engines: current.engines.join(", ") })}</p>
+              <p className="fhelp">{t("settings.addon.adds", { fields: Object.values(current.fields).flat().length, blocks: current.blocks.length, types: current.types.length })}</p>
+              {uses.length > 0 && <p className="fhelp" data-testid="addon-in-use">{t("settings.addon.inUse", { count: uses.length, first: uses[0] })}</p>}
+            </FormGroup>
+          ) : <PanelEmpty text={t("settings.addon.selectHint")} />}
+          <p className="hint">{t("settings.addons.hint")}</p>
         </PanelDrawer>}
       </div>
     </>

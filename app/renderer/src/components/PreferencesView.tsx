@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AiConfig, ExperienceLevel, Preferences, UiMode } from "../../../shared/api.ts";
 import { api } from "../api.ts";
 import { LAYOUT_IDS, layoutOf, type LayoutId } from "../layouts.ts";
-import { CODE_FONTS, TEXT_SIZES, UI_FONTS } from "../preferences.ts";
+import { ACCENT_IDS, CODE_FONTS, TEXT_SIZES, UI_FONTS } from "../preferences.ts";
 import { LEVELS } from "../experience.ts";
 import { LANGUAGES, t, type StringKey } from "../strings.ts";
 import { AddonsSection } from "./AddonsSection.tsx";
@@ -64,6 +64,22 @@ export function PreferencesForm({ preferences, onChange, openSection }: Props) {
             <option value="light">{t("top.light")}</option>
           </select>
         </FormRow>
+        {preferences.look === "modern" && (() => {
+          // One accent per colour mode; blue is the default and is not stored.
+          const key = preferences.theme === "dark" ? "accentDark" : "accentLight";
+          const current = preferences[key] ?? "blue";
+          return (
+            <FormRow label={t("prefs.accent")}>
+              <div className="fval accentrow" role="radiogroup" aria-label={t("prefs.accent")} data-testid="pref-accent">
+                {ACCENT_IDS.map((id) => (
+                  <button key={id} type="button" role="radio" aria-checked={id === current} aria-label={t(`prefs.accent.${id}` as StringKey)} title={t(`prefs.accent.${id}` as StringKey)}
+                    className={`accentdot${id === current ? " on" : ""}`} data-accent-id={id} style={{ background: `var(--ac-${id})` }}
+                    onClick={() => set({ [key]: id === "blue" ? undefined : id })} />
+                ))}
+              </div>
+            </FormRow>
+          );
+        })()}
         <FormRow label={t("prefs.layout")}>
           <select value={layoutOf(preferences)} data-testid="pref-layout" onChange={(e) => set({ layout: e.target.value === "default" ? undefined : e.target.value as LayoutId })}>
             {LAYOUT_IDS.map((id) => <option key={id} value={id}>{t(`prefs.layout.${id}` as StringKey)}</option>)}

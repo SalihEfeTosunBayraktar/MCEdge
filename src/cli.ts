@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { buildTarget } from "./build/gradle.ts";
 import { resolveModDependencies } from "./build/modDependencies.ts";
 import { generateTarget } from "./generator/generate.ts";
+import { openPngCache } from "./generator/png.ts";
 import { listEngines, toolchainNeeds } from "./engines/registry.ts";
 import { ensureToolchains } from "./engines/toolchains.ts";
 import EXECUTION from "../config/agent-execution.json" with { type: "json" };
@@ -11,6 +12,7 @@ import { isProjectDir, loadProblemSettings, loadProject } from "./ir/storage.ts"
 import { blocksBuild, classify } from "./ir/problems.ts";
 import { serveMcp } from "./mcp/server.ts";
 import { validateProject } from "./ir/validate.ts";
+import { enableUsedAddons } from "./ir/addons.ts";
 
 const messages: Record<string, string> = JSON.parse(readFileSync(join(ROOT, "config/messages.json"), "utf8"));
 
@@ -49,6 +51,8 @@ async function main(args: string[]): Promise<number> {
     say("notAProject", { dir: projectDir });
     return 2;
   }
+  // A project made before a feature became an add-on (Q454) turns that add-on on, as opening it in the app does.
+  enableUsedAddons(projectDir).forEach((addon) => say("addonEnabled", { addon }));
   const project = loadProject(projectDir);
   // Errors stop the build; warnings and info print and the build goes on; ignored problems stay quiet (KUYRUK 196).
   const { shown: issues } = classify(validateProject(project, projectDir), loadProblemSettings(projectDir));
@@ -69,6 +73,8 @@ async function main(args: string[]): Promise<number> {
 
   let ok = 0;
   let failed = 0;
+  // Q460: the engines share decoded project PNGs.
+  const closePngs = openPngCache();
   for (const target of targets) {
     // One engine failing (offline dependency lookup, a generator exception, Gradle) does not stop the others.
     try {
@@ -99,6 +105,7 @@ ${kind} ${version}: ${Math.round(received / 1e6)}${total ? `/${Math.round(total 
       say("engineFailed", { target: target.id, message: error instanceof Error ? error.message : String(error) });
     }
   }
+  closePngs();
   if (runGradle) say("summary", { ok, total: targets.length });
   return failed > 0 || (runGradle && ok !== targets.length) ? 1 : 0;
 }

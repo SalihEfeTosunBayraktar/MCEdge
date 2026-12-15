@@ -1,8 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { compileProcedure, type CompileScope, type ProcEnv, type ProcedureUnit } from "../procedures/compile.ts";
 import { isNode, type BlockNode, type ProcedureIR } from "../procedures/model.ts";
 import { pascal } from "./java.ts";
+import { writeOutput } from "./output.ts";
 import { procedureBuild } from "./procedures.ts";
 import type { GenEnv } from "./typeModule.ts";
 
@@ -73,10 +75,26 @@ function blockLines(unit: ProcedureUnit, scope: CompileScope, env: ProcEnv, real
 
 function javaFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? javaFiles(path) : name.endsWith(".java") ? [path] : [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? javaFiles(path) : entry.name.endsWith(".java") ? [path] : [];
   });
+}
+
+/**
+ * Q466: blockLines compiles every procedure a second time (about a fifth of a generation). Its result is kept in
+ * out/<engine>/BLOCK_LINES by a hash of everything it depends on: the engine, the compile settings, the unit and the
+ * real compiled source, so an unchanged procedure is not compiled again on the next generation.
+ */
+const BLOCK_LINES = ".mcedge-blocklines.json";
+type Lines = ReturnType<typeof blockLines>;
+
+function cachedBlockLines(cache: Record<string, Lines | null>, used: Record<string, Lines | null>, engineId: string, unit: ProcedureUnit, scope: CompileScope, env: ProcEnv, real: { source: string; clientSource?: string }): Lines {
+  const settings = { gen: env.gen, loader: env.loader, modId: env.modId, pkg: env.pkg, modClass: env.modClass, profile: env.profile, probe: env.probe };
+  const key = createHash("sha1").update(JSON.stringify([engineId, settings, unit, real.source, real.clientSource ?? null])).digest("base64");
+  const lines = key in cache ? (cache[key] ?? undefined) : blockLines(unit, scope, env, real);
+  used[key] = lines ?? null;
+  return lines;
 }
 
 /** Writes the source map of a generated engine folder. */
@@ -91,7 +109,10 @@ export function writeSourceMap(env: GenEnv, outDir: string, lockedPaths: readonl
   const owners: { prefix: string; type: string; id: string }[] = [];
   for (const [type, list] of Object.entries(env.generated)) if (type !== "recipe" && type !== "procedure") for (const e of list) owners.push({ prefix: pascal(e.id), type, id: e.id });
   owners.sort((a, b) => b.prefix.length - a.prefix.length);
-  const lineMaps = new Map<string, ReturnType<typeof blockLines>>();
+  const lineMaps = new Map<string, Lines>();
+  let cache: Record<string, Lines | null> = {};
+  try { cache = JSON.parse(readFileSync(join(outDir, BLOCK_LINES), "utf8")) as typeof cache; } catch { /* none yet */ }
+  const used: Record<string, Lines | null> = {};
   const files: SourceMap["files"] = {};
   for (const file of javaFiles(join(outDir, "src", "main", "java"))) {
     const path = relative(outDir, file).replaceAll("\\", "/");
@@ -101,7 +122,7 @@ export function writeSourceMap(env: GenEnv, outDir: string, lockedPaths: readonl
       if (!lineMaps.has(procedure.id)) {
         const unit = build.scope.procedures.get(procedure.id)!;
         const compiled = build.compiled.get(procedure.id)!;
-        lineMaps.set(procedure.id, blockLines(unit, build.scope, build.env, compiled));
+        lineMaps.set(procedure.id, cachedBlockLines(cache, used, env.engine.id, unit, build.scope, build.env, compiled));
       }
       const lines = lineMaps.get(procedure.id);
       const blocks = procedure.client ? lines?.client : lines?.server;
@@ -120,7 +141,8 @@ export function writeSourceMap(env: GenEnv, outDir: string, lockedPaths: readonl
   // A file with code edits (Q411) is generated but changed: its lines no longer match blocks either.
   for (const path of editedPaths) if (files[path] && !files[path].locked) files[path] = { element: files[path].element, edited: true };
   const map: SourceMap = { version: 1, engine: env.engine.id, files };
-  writeFileSync(join(outDir, SOURCE_MAP_FILE), JSON.stringify(map) + "\n");
+  writeOutput(join(outDir, SOURCE_MAP_FILE), JSON.stringify(map) + "\n");
+  writeOutput(join(outDir, BLOCK_LINES), JSON.stringify(used));
   return map;
 }
 

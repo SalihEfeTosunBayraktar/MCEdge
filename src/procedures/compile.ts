@@ -20,6 +20,8 @@ export interface ProcEnv {
   tag?: (id: string) => string;
   /** Profile runs only (Q219): every procedure times its calls into <pkg>.probe.<modClass>Probe.record. */
   profile?: boolean;
+  /** Scenario probe builds, not profile runs (Q445): a procedure whose java_code blocks were all skipped throws, so the scenario step fails. */
+  probe?: boolean;
 }
 
 /** A procedure as the compiler sees it; built from the project by src/procedures/project.ts. */
@@ -280,6 +282,8 @@ class Compiler {
   readonly serverMethods: string[] = [];
   readonly clientMethods: string[] = [];
   usesQueue = false;
+  /** java_code blocks compiled, and how many of them were generated for this engine (Q445). */
+  private javaCode = { seen: 0, emitted: 0 };
   private temps = 0;
   /** Locals that a delayed body reads or writes: stored in one-element arrays so lambdas may change them. */
   readonly boxed = new Set<string>();
@@ -314,7 +318,11 @@ class Compiler {
     const nullable = unit.skipNullCheck ? [] : unit.deps.filter((d) => ["entity", "world", "damagesource"].includes(DEPENDENCIES[d].type));
     const nullGuard = nullable.length ? `if (${nullable.map((d) => `${d} == null`).join(" || ")}) return${ret ? ` ${defaultValue(ret, imports)}` : ""};\n` : "";
     const guard = nullGuard + this.clientGuard(stack?.blocks ?? [], ctx);
-    const inner = `${guard}${this.declareLocals(ctx)}${body}${ret ? `\nreturn ${defaultValue(ret, imports)};` : ""}`;
+    // Every java_code block was skipped for this engine: nothing of the procedure runs, which a scenario must not pass (Q445).
+    const skipped = env.probe && this.javaCode.seen > 0 && this.javaCode.emitted === 0
+      ? `if (true) throw new IllegalStateException(${JSON.stringify(`procedure ${unit.id}: all its java_code blocks are skipped on ${env.loader} ${env.gen}`)});\n`
+      : "";
+    const inner = `${guard}${skipped}${this.declareLocals(ctx)}${body}${ret ? `\nreturn ${defaultValue(ret, imports)};` : ""}`;
     // Profile runs time every call (Q219); normal builds keep the one plain method.
     const method = env.profile
       ? `public static ${retType} execute(${params}) {\nlong start = System.nanoTime();\ntry {\n${ret ? "return " : ""}executeBody(${unit.deps.join(", ")});\n} finally {\n${env.pkg}.probe.${env.modClass}Probe.record(${JSON.stringify(unit.id)}, System.nanoTime() - start);\n}\n}\n\nprivate static ${retType} executeBody(${params}) {\n${inner}\n}`
@@ -537,6 +545,10 @@ ${body}
       this.issue(path, "not_generated", `Java written for Minecraft ${String(node.fields?.gen)} does nothing on ${this.env.gen}`, node.block);
     } else if (def.id === "java_code" && !javaCodeLoaderMatches(node.fields, this.env.loader)) {
       this.issue(path, "not_generated", `Java written for ${javaCodeLoader(node.fields)} does nothing on ${this.env.loader}`, node.block);
+    }
+    if (def.id === "java_code") {
+      this.javaCode.seen++;
+      if (node.fields?.gen === this.env.gen && javaCodeLoaderMatches(node.fields, this.env.loader)) this.javaCode.emitted++;
     }
     // The Java reads its declared dependencies by name; inside a segment they must reach the receiving method (G32).
     if (def.id === "java_code") for (const name of String(node.fields?.deps ?? "").split(/[\s,]+/)) if (isDependency(name)) this.dep(name, ctx);

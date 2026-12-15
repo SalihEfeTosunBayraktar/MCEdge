@@ -172,6 +172,9 @@ if (runEngines.length) {
       { op: "command", command: "difficulty peaceful" },
       { op: "command", command: "forceload add -32 -32 95 63" },
       wait(100),
+      // The world is random: sand and gravel over the cleared air would fall into the arena and block the vehicles (Q430, Q458). A barrier
+      // ceiling over the air holds them up.
+      command("ceiling", "fill -24 108 -24 88 108 56 minecraft:barrier"),
       ...Array.from({ length: 8 }, (_, i) => command("clear the air", `fill -24 ${100 + i} -24 88 ${100 + i} 56 minecraft:air`)),
       command("floor", "fill -24 99 -24 88 99 56 minecraft:stone"),
       // The car faces south (yaw 0): its driver's seat is half a block in front of its feet, the back seat half behind.

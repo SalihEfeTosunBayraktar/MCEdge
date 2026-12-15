@@ -8,7 +8,8 @@ import { generateTarget } from "../../src/generator/generate.ts";
 import { codeEditView, saveFileEdits, writeCodeEdits, type CodeEdit } from "../../src/generator/codeEdits.ts";
 import { lockElementCode, unlockElementCode } from "../../src/generator/lockedCode.ts";
 import type { ProbeOptions } from "../../src/generator/typeModule.ts";
-import { loadProject } from "../../src/ir/storage.ts";
+import { enableProjectCache, loadProject } from "../../src/ir/storage.ts";
+import { openPngCache } from "../../src/generator/png.ts";
 
 const engineOf = (id: string) => {
   const engine = listEngines().find((e) => e.id === id);
@@ -32,14 +33,23 @@ export const jobs = {
   },
 };
 export type GeneratorJobs = typeof jobs;
-export type GeneratorReply = { ok: true; value: unknown } | { ok: false; message: string };
+export type GeneratorReply = { id?: number; ok: true; value: unknown } | { id?: number; ok: false; message: string };
+export interface GeneratorMessage { kind: keyof GeneratorJobs; args: unknown[]; id?: number; session?: boolean }
 
-process.parentPort?.once("message", ({ data }: { data: { kind: keyof GeneratorJobs; args: unknown[] } }) => {
+let session = false;
+process.parentPort?.on("message", ({ data }: { data: GeneratorMessage }) => {
+  // Q466: a build's process generates engine after engine; the project is read once (then only the files that changed)
+  // and decoded PNGs are kept for the next engine. Only generate jobs run in a session.
+  if (data.session && !session) {
+    session = true;
+    enableProjectCache();
+    openPngCache();
+  }
   let reply: GeneratorReply;
   try {
-    reply = { ok: true, value: (jobs[data.kind] as (...a: unknown[]) => unknown)(...data.args) };
+    reply = { id: data.id, ok: true, value: (jobs[data.kind] as (...a: unknown[]) => unknown)(...data.args) };
   } catch (error) {
-    reply = { ok: false, message: error instanceof Error ? error.message : String(error) };
+    reply = { id: data.id, ok: false, message: error instanceof Error ? error.message : String(error) };
   }
   process.parentPort.postMessage(reply);
 });

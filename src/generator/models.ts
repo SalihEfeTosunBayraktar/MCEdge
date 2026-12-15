@@ -1,9 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 import { scaleObjText, scaleTag, type BlockScale } from "../elements/blockScale.ts";
 import { convertBbmodel } from "../resources/blockbench.ts";
 import { objMaterials } from "../resources/modelTextures.ts";
 import { idClass, jstr } from "./java.ts";
+import { copyOutput, outputExists } from "./output.ts";
+import { projectFileExists } from "./projectFiles.ts";
 import { procedureBuild } from "./procedures.ts";
 import { modClassName } from "./registries.ts";
 import type { GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
@@ -48,7 +50,7 @@ const modelsDir = (env: GenEnv) => join(env.projectDir, "models");
 /** Kind of the project model `name` among `kinds`, or undefined when there is no such file. */
 export function projectModelKind(env: GenEnv, name: string, kinds: ModelKind[] = ["json", "obj"]): ModelKind | undefined {
   if (!NAME.test(name)) return undefined;
-  const has = (ext: string) => existsSync(join(modelsDir(env), name + ext));
+  const has = (ext: string) => projectFileExists(join(modelsDir(env), name + ext));
   for (const kind of kinds) {
     if (kind === "json" && (has(".json") || has(".bbmodel"))) return "json";
     if (kind === "obj" && has(".obj")) return "obj";
@@ -244,11 +246,10 @@ export function copyLockedModelTextures(env: GenEnv, outDir: string, lockedFiles
       if (typeof ref !== "string" || !ref.startsWith(`${env.modId}:`)) continue;
       const path = ref.slice(env.modId.length + 1);
       const target = join(outDir, assets, "textures", `${path}.png`);
-      if (existsSync(target)) continue;
+      if (outputExists(target)) continue;
       const source = projectTexture(env, path);
       if (!source) { warnings.push(`locked ${file}: texture "${ref}" is not a project texture`); continue; }
-      mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(source, target);
+      copyOutput(source, target);
     }
   }
   return warnings;
@@ -260,7 +261,7 @@ const resourceBase = (file: string) => file.replace(/^.*[\\/]/, "").replace(/\.p
 function projectTexture(env: GenEnv, path: string): string | undefined {
   const clean = path.replace(/\.png$/i, "");
   const candidates = [join(modelsDir(env), `${clean}.png`), join(env.projectDir, "textures", `${clean}.png`)];
-  for (const c of candidates) if (existsSync(c)) return c;
+  for (const c of candidates) if (projectFileExists(c)) return c;
   const base = clean.replace(/^.*\//, "").toLowerCase();
   for (const root of [modelsDir(env), join(env.projectDir, "textures")]) {
     const hit = findPng(root, base);

@@ -23,16 +23,16 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".view .findbar")`);
   if (suffix === "before") return void (await app.shot(`${OUT}/settings-${theme}-before.png`));
 
-  // 1. Three tabs under the toolbar; each brings its own find bar and toolbar.
+  // 1. Four tabs under the toolbar (Add-ons since Q454); each brings its own find bar and toolbar.
   const tabs = await app.eval<string[]>(`[...document.querySelectorAll(".view [role=tab]")].map((b) => b.textContent)`);
-  assert(tabs.length === 3 && tabs[0] === "Mod" && tabs[1].startsWith("Dependencies3") && tabs[2].startsWith("Integrations0"), `tabs: ${tabs.join("|")}`);
+  assert(tabs.length === 4 && tabs[0] === "Mod" && tabs[1].startsWith("Dependencies3") && tabs[2].startsWith("Integrations0") && tabs[3].startsWith("Add-ons0"), `tabs: ${tabs.join("|")}`);
   const seen = new Set<string>();
-  for (const name of ["Mod", "Dependencies", "Integrations"]) {
+  for (const name of ["Mod", "Dependencies", "Integrations", "Add-ons"]) {
     await tab(app, name);
     await app.sleep(150);
     seen.add(`${await placeholder(app)} / ${(await buttons(app)).join(",")}`);
   }
-  assert(seen.size === 3, `each tab has its own find bar and toolbar: ${[...seen].join(" | ")}`);
+  assert(seen.size === 4, `each tab has its own find bar and toolbar: ${[...seen].join(" | ")}`);
 
   // 2. Mod: the find bar narrows the form; the identity change rewrites what names the mod.
   await tab(app, "Mod");
