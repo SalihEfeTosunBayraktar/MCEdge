@@ -45,6 +45,13 @@
               "mcreator": "mobModelTexture"
             },
             {
+              "key": "headBone",
+              "type": "text",
+              "label": "Head bone",
+              "help": "Optional, for a Java model from this mod: the part (bone) that turns toward where the mob looks, sideways and up and down, on top of its animations. Usually \"head\". Built-in models turn their own head.",
+              "default": ""
+            },
+            {
               "key": "transparentModelCondition",
               "type": "boolean",
               "label": "Translucent model",
@@ -1611,15 +1618,12 @@
               "label": "Can be tamed",
               "default": false,
               "mcreator": "tameable",
-              "showIf": {
-                "key": "breedable",
-                "equals": true
-              }
+              "help": "Taming items are the items below. A tameable mob breeds only when it can also breed."
             },
             {
               "key": "breedTriggerItems",
               "type": "list",
-              "label": "Breeding items",
+              "label": "Breeding and taming items",
               "default": [],
               "fields": [
                 {
@@ -1632,8 +1636,10 @@
               ],
               "mcreator": "breedTriggerItems",
               "showIf": {
-                "key": "breedable",
-                "equals": true
+                "any": [
+                  { "key": "breedable", "equals": true },
+                  { "key": "tameable", "equals": true }
+                ]
               }
             },
             {

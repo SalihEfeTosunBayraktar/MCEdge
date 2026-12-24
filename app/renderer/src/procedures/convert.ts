@@ -1,5 +1,5 @@
 import { BLOCKS_BY_ID } from "../../../../src/procedures/blocks/index.ts";
-import { IR_FORMAT, isNode, type BlockNode, type InputValue, type Literal, type LocalVariable, type ProcedureIR } from "../../../../src/procedures/model.ts";
+import { booleanField, IR_FORMAT, isNode, type BlockNode, type InputValue, type Literal, type LocalVariable, type ProcedureIR } from "../../../../src/procedures/model.ts";
 import { literalShadow } from "./blocklySetup.ts";
 
 /*
@@ -50,7 +50,8 @@ function node(n: BlockNode): BState {
     state.fields = {};
     for (const [name, value] of Object.entries(n.fields)) {
       const field = def?.fields?.find((f) => f.name === name);
-      state.fields[name] = field?.kind === "checkbox" ? (value === true ? "TRUE" : "FALSE") : value;
+      // A dropdown drops a value it does not offer ("False") and would show "true" (Q485).
+      state.fields[name] = field?.kind === "checkbox" ? (value === true ? "TRUE" : "FALSE") : n.block === "logic_boolean" ? String(booleanField(value) === true) : value;
     }
   }
   const inputs: NonNullable<BState["inputs"]> = {};

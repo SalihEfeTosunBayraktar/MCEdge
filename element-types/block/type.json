@@ -1480,6 +1480,7 @@
                   "key": "renderType",
                   "type": "select",
                   "label": "Model type",
+                  "help": "On a block whose own model is a Java model, \"Custom Java model\" draws that model with this row's main texture.",
                   "default": 10,
                   "options": [
                     {
@@ -1706,11 +1707,32 @@
                   "mcreator": "speed"
                 },
                 {
+                  "key": "trigger",
+                  "type": "select",
+                  "label": "Starts",
+                  "help": "When the animation starts. It plays from its start each time, so an animation that does not loop plays once (\"hold\" in Blockbench keeps its last pose).",
+                  "default": "condition",
+                  "options": [
+                    {
+                      "value": "condition",
+                      "label": "When the play condition turns true"
+                    },
+                    {
+                      "value": "procedure",
+                      "label": "From the \"play block animation\" procedure block"
+                    }
+                  ]
+                },
+                {
                   "key": "condition",
                   "type": "procedure",
                   "label": "Play condition",
-                  "help": "Optional; the animation plays while this returns true.",
+                  "help": "Optional; the animation starts when this turns true and stops when it turns false. Without a condition it always plays, on world time.",
                   "default": "",
+                  "showIf": {
+                    "key": "trigger",
+                    "notEquals": "procedure"
+                  },
                   "trigger": "block_animation",
                   "dependencies": [
                     "x",

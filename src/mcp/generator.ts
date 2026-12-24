@@ -61,7 +61,7 @@ export function registerGeneratorTools(server: McpServer, root: string, guard: (
   server.registerTool(
     "entity_models",
     {
-      description: "Project entity models (models/<name>.java Blockbench export or <name>.bbmodel) usable in living entity model fields: parts, texture size, animations (by the name an animation row may use) and reading problems.",
+      description: "Project entity models (models/<name>.java Blockbench export or <name>.bbmodel) usable in living entity model fields: parts (a part name can be the living entity's headBone, which turns with the look), texture size, animations (by the name an animation row may use) and reading problems.",
       inputSchema: {},
     },
     () =>
@@ -80,7 +80,7 @@ export function registerGeneratorTools(server: McpServer, root: string, guard: (
   server.registerTool(
     "write_ai_goals",
     {
-      description: "Set a living entity's AI goals (field aixml) from IR JSON: the start block followed by goal blocks (category \"ai\" in procedure_blocks), highest priority first. Each goal takes optional procedure fields condition and continueCondition. With an empty program the mob keeps the default goals.",
+      description: "Set a living entity's AI goals (field aixml) from IR JSON: the start block followed by goal blocks (category \"ai\" in procedure_blocks), highest priority first. Each goal but ai_stay_near_home takes optional procedure fields condition and continueCondition. With an empty program the mob keeps the default goals.",
       inputSchema: { entity: z.string(), program: z.record(z.string(), z.unknown()) },
     },
     ({ entity, program }) =>

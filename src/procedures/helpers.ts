@@ -1,4 +1,5 @@
 import type { CodeKey, Loader } from "./blockTypes.ts";
+import { GLYPH_CHARS, GLYPH_ROWS } from "./pixelFont.ts";
 import type { Gen } from "./javaNames.ts";
 import { stackEnergyMethods, type StackEnergyVariant } from "./stackEnergy.ts";
 
@@ -22,11 +23,63 @@ const legacyModern = (legacy: HelperFn, modern: HelperFn, v26?: HelperFn | null)
   ({ "1.16.5": legacy, modern, ...(v26 !== undefined ? { "26.3": v26 } : {}) });
 const all = (fn: (j: Record<string, string>) => string): HelperDef["code"] => ({ all: fn });
 
+const modernParticleOptions = (j: Record<string, string>, v26: boolean) => {
+  const types = "net.minecraft.core.particles";
+  const colored = ["ENTITY_EFFECT", "TINTED_LEAVES", ...(v26 ? ["FLASH"] : [])].map((t) => `type == ${types}.ParticleTypes.${t}`).join(" || ");
+  const blocks = ["BLOCK", "BLOCK_MARKER", "FALLING_DUST", "DUST_PILLAR", "BLOCK_CRUMBLE"].map((t) => `type == ${types}.ParticleTypes.${t}`).join(" || ");
+  const typed = (of: string) => `(${types}.ParticleType<${types}.${of}>) type`;
+  // 26.3 gave these a colour or a strength of their own; before it they are plain particles.
+  const powered = !v26 ? "" : `
+if (type == ${types}.ParticleTypes.EFFECT || type == ${types}.ParticleTypes.INSTANT_EFFECT) return ${types}.SpellParticleOption.create(${typed("SpellParticleOption")}, particleColor(color, 0xFFFFFF), (float) size);
+if (type == ${types}.ParticleTypes.DRAGON_BREATH) return ${types}.PowerParticleOption.create(${typed("PowerParticleOption")}, (float) size);`;
+  return `@SuppressWarnings("unchecked")
+static ${j.ParticleOptions} particleOptions(String id, String color, double size, String option) {
+Object type = ${j.BuiltInRegistries}.PARTICLE_TYPE.getValue(rl(id));
+String extra = option == null ? "" : option.trim();
+if (type == ${types}.ParticleTypes.DUST) return new ${types}.DustParticleOptions(particleColor(color, 0xFF0000), (float) size);
+if (type == ${types}.ParticleTypes.DUST_COLOR_TRANSITION) return new ${types}.DustColorTransitionOptions(particleColor(color, 0xFF0000), particleColor(extra, particleColor(color, 0xFF0000)), (float) size);
+if (${colored}) return ${types}.ColorParticleOption.create(${typed("ColorParticleOption")}, 0xFF000000 | particleColor(color, 0xFFFFFF));${powered}
+if (${blocks}) return new ${types}.BlockParticleOption(${typed("BlockParticleOption")}, block(extra.isEmpty() ? "minecraft:stone" : extra).defaultBlockState());
+if (type == ${types}.ParticleTypes.ITEM) {
+${j.Item} item = item(extra.isEmpty() ? "minecraft:stone" : extra);
+if (item == ${j.Items}.AIR) item = ${j.Items}.STONE;
+return new ${types}.ItemParticleOption(${types}.ParticleTypes.ITEM, ${v26 ? "item" : `new ${j.ItemStack}(item)`});
+}
+return particle(id);
+}`;
+};
+
+/** A Java string literal in plain ASCII. */
+const javaText = (text: string) => JSON.stringify(text).replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /** One of the item energy helpers (Q434) per engine variant. */
 const stackEnergyDef = (method: "amount" | "receive" | "extract"): HelperDef["code"] => {
   const variants: [string, StackEnergyVariant][] = [["1.16.5", "1.16.5"], ["neoforge-1.21.5", "neoforge-1.21.5"], ["neoforge-26.3", "neoforge-26.3"], ["fabric", "fabric"]];
   return Object.fromEntries(variants.map(([key, variant]) => [key, (j: Record<string, string>) => stackEnergyMethods(variant, j.ItemStack)[method]]));
 };
+
+/** aimAt (Q487) on 1.21.5+: lookAt also turns a player's client. */
+const aimAtModern = (j: Record<string, string>, sync: string) => `static void aimAt(${j.Entity} entity, double x, double y, double z, double speed) {
+if (entity == null || entity.level().isClientSide()) return;
+boolean projectile = entity instanceof ${j.Projectile};
+${j.Vec3} way = new ${j.Vec3}(x, y, z).subtract(entity.getX(), projectile ? entity.getY() : entity.getEyeY(), entity.getZ());
+if (way.lengthSqr() < 1.0E-8) return;
+way = way.normalize();
+double velocity = speed > 0 ? speed : projectile ? entity.getDeltaMovement().length() : 0;
+if (velocity > 0) {
+entity.setDeltaMovement(way.scale(velocity));
+entity.${sync} = true;
+}
+if (projectile) {
+entity.setYRot((float) Math.toDegrees(Math.atan2(way.x, way.z)));
+entity.setXRot((float) Math.toDegrees(Math.atan2(way.y, Math.sqrt(way.x * way.x + way.z * way.z))));
+entity.yRotO = entity.getYRot();
+entity.xRotO = entity.getXRot();
+} else {
+entity.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, new ${j.Vec3}(x, y, z));
+if (entity instanceof ${j.LivingEntity} living) living.yBodyRot = living.getYRot();
+}
+}`;
 
 /** Cached gameRuleId (Q215): rule name as a procedure gives it -> registered id. */
 const ruleIdCache = (j: Record<string, string>) => `private static final java.util.Map<String, String> RULE_IDS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -144,7 +197,106 @@ cache.put(template, entries);
 return entries;
 }`;
 
+/** Explosions collected by the firework explosion blocks for the rocket being launched: {shape, colors, fade, trail, twinkle}. */
+const FIREWORK_PENDING = `private static final ThreadLocal<java.util.List<Object[]>> FIREWORK = ThreadLocal.withInitial(java.util.ArrayList::new);
+static void fireworkBegin() {
+FIREWORK.get().clear();
+}`;
+
+/** fireworkLaunch on 1.21.5 and later: explosions are item data components. */
+const fireworkLaunchModern: HelperFn = (j) => `static void fireworkLaunch(${j.LevelAccessor} world, double x, double y, double z, double flight) {
+${j.ServerLevel} level = serverLevel(world);
+if (level == null) return;
+java.util.List<net.minecraft.world.item.component.FireworkExplosion> explosions = new java.util.ArrayList<>();
+for (Object[] e : FIREWORK.get()) explosions.add(new net.minecraft.world.item.component.FireworkExplosion(net.minecraft.world.item.component.FireworkExplosion.Shape.values()[(Integer) e[0]],
+new it.unimi.dsi.fastutil.ints.IntArrayList((int[]) e[1]), new it.unimi.dsi.fastutil.ints.IntArrayList((int[]) e[2]), (Boolean) e[3], (Boolean) e[4]));
+FIREWORK.get().clear();
+${j.ItemStack} stack = new ${j.ItemStack}(${j.Items}.FIREWORK_ROCKET);
+stack.set(${j.DataComponents}.FIREWORKS, new net.minecraft.world.item.component.Fireworks((int) Math.max(0, Math.min(127, flight)), explosions));
+level.addFreshEntity(new net.minecraft.world.entity.projectile.FireworkRocketEntity(level, x, y, z, stack));
+}`;
+
 export const HELPERS: Record<string, HelperDef> = {
+  // ---- real time ----
+  realTime: {
+    code: all(() => `static double realTime(String part) {
+if (part.equals("epoch_seconds")) return java.time.Instant.now().getEpochSecond();
+java.time.LocalDateTime now = java.time.LocalDateTime.now();
+switch (part) {
+case "year": return now.getYear();
+case "month": return now.getMonthValue();
+case "day": return now.getDayOfMonth();
+case "hour": return now.getHour();
+case "minute": return now.getMinute();
+default: return now.getSecond();
+}
+}`),
+  },
+  // Parts out of range roll over (day 32 of December is 1 January); negative once the date has passed.
+  secondsUntil: {
+    code: all(() => `static double secondsUntil(double year, double month, double day, double hour, double minute, double second) {
+try {
+java.time.LocalDateTime date = java.time.LocalDateTime.of((int) year, 1, 1, 0, 0).plusMonths((long) month - 1).plusDays((long) day - 1)
+.plusHours((long) hour).plusMinutes((long) minute).plusSeconds((long) second);
+return date.atZone(java.time.ZoneId.systemDefault()).toEpochSecond() - java.time.Instant.now().getEpochSecond();
+} catch (java.time.DateTimeException | ArithmeticException e) {
+return 0;
+}
+}`),
+  },
+  // ---- fireworks ----
+  fireworkBegin: { code: all(() => FIREWORK_PENDING) },
+  // Colors are "#RRGGBB" or dye names, separated by commas or spaces; other words are skipped.
+  fireworkColors: {
+    code: all((j) => `static int[] fireworkColors(String text) {
+java.util.List<Integer> colors = new java.util.ArrayList<>();
+for (String word : String.valueOf(text).split("[,;\\\\s]+")) {
+if (word.matches("#?[0-9a-fA-F]{6}")) {
+colors.add(Integer.parseInt(word.substring(word.length() - 6), 16));
+continue;
+}
+${j.DyeColor} dye = ${j.DyeColor}.byName(word.toLowerCase(java.util.Locale.ROOT), null);
+if (dye != null) colors.add(dye.getFireworkColor());
+}
+int[] out = new int[colors.size()];
+for (int i = 0; i < out.length; i++) out[i] = colors.get(i);
+return out;
+}`),
+  },
+  fireworkExplosion: {
+    uses: ["fireworkBegin", "fireworkColors"],
+    code: all(() => `static void fireworkExplosion(int shape, String colors, String fade, boolean trail, boolean twinkle) {
+int[] main = fireworkColors(colors);
+// A star without a colour draws black.
+if (main.length == 0) main = new int[]{0xFFFFFF};
+FIREWORK.get().add(new Object[]{shape, main, fireworkColors(fade), trail, twinkle});
+}`),
+  },
+  fireworkLaunch: {
+    uses: ["serverLevel", "fireworkBegin"],
+    code: legacyModern(
+      (j) => `static void fireworkLaunch(${j.LevelAccessor} world, double x, double y, double z, double flight) {
+${j.ServerLevel} level = serverLevel(world);
+if (level == null) return;
+net.minecraft.nbt.ListNBT explosions = new net.minecraft.nbt.ListNBT();
+for (Object[] e : FIREWORK.get()) {
+${j.CompoundTag} explosion = new ${j.CompoundTag}();
+explosion.putByte("Type", (byte) (int) (Integer) e[0]);
+explosion.putIntArray("Colors", (int[]) e[1]);
+explosion.putIntArray("FadeColors", (int[]) e[2]);
+explosion.putBoolean("Trail", (Boolean) e[3]);
+explosion.putBoolean("Flicker", (Boolean) e[4]);
+explosions.add(explosion);
+}
+FIREWORK.get().clear();
+${j.ItemStack} stack = new ${j.ItemStack}(${j.Items}.FIREWORK_ROCKET);
+${j.CompoundTag} data = stack.getOrCreateTagElement("Fireworks");
+data.putByte("Flight", (byte) Math.max(0, Math.min(127, flight)));
+data.put("Explosions", explosions);
+level.addFreshEntity(new net.minecraft.entity.projectile.FireworkRocketEntity(level, x, y, z, stack));
+}`,
+      fireworkLaunchModern),
+  },
   // ---- world access ----
   level: {
     code: all((j) => `static ${j.Level} level(${j.LevelAccessor} world) {
@@ -1230,6 +1382,48 @@ entity.setXRot((float) pitch);
 entity.setYHeadRot((float) yaw);
 }`),
   },
+  aimAt: {
+    // Speed 0: a projectile keeps its speed and anything else only turns. Projectiles store their flight angles the
+    // other way round from a looking entity (atan2 of x over z, up is positive).
+    code: {
+      "1.16.5": (j) => `static void aimAt(${j.Entity} entity, double x, double y, double z, double speed) {
+if (entity == null || entity.level.isClientSide()) return;
+boolean projectile = entity instanceof ${j.Projectile};
+${j.Vec3} way = new ${j.Vec3}(x, y, z).subtract(entity.getX(), projectile ? entity.getY() : entity.getEyeY(), entity.getZ());
+if (way.lengthSqr() < 1.0E-8) return;
+way = way.normalize();
+double velocity = speed > 0 ? speed : projectile ? entity.getDeltaMovement().length() : 0;
+if (velocity > 0) {
+entity.setDeltaMovement(way.scale(velocity));
+entity.hurtMarked = true;
+}
+if (projectile) {
+entity.yRot = (float) Math.toDegrees(Math.atan2(way.x, way.z));
+entity.xRot = (float) Math.toDegrees(Math.atan2(way.y, Math.sqrt(way.x * way.x + way.z * way.z)));
+entity.yRotO = entity.yRot;
+entity.xRotO = entity.xRot;
+if (entity instanceof net.minecraft.entity.projectile.DamagingProjectileEntity && velocity > 0) {
+net.minecraft.entity.projectile.DamagingProjectileEntity fireball = (net.minecraft.entity.projectile.DamagingProjectileEntity) entity;
+fireball.xPower = way.x * 0.1;
+fireball.yPower = way.y * 0.1;
+fireball.zPower = way.z * 0.1;
+}
+} else {
+entity.lookAt(net.minecraft.command.arguments.EntityAnchorArgument.Type.EYES, new ${j.Vec3}(x, y, z));
+if (entity instanceof ${j.LivingEntity}) ((${j.LivingEntity}) entity).yBodyRot = entity.yRot;
+}
+}`,
+      modern: (j) => aimAtModern(j, "hurtMarked"),
+      "26.3": (j) => aimAtModern(j, "needsSync"),
+    },
+  },
+  aimAtEntity: {
+    uses: ["aimAt"],
+    code: all((j) => `static void aimAtEntity(${j.Entity} entity, ${j.Entity} target, double speed) {
+if (entity == null || target == null || entity == target) return;
+aimAt(entity, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(), speed);
+}`),
+  },
   teleport: {
     code: legacyModern(
       (j) => `static void teleport(${j.Entity} entity, double x, double y, double z) {
@@ -1335,12 +1529,13 @@ return entity instanceof ${j.TamableAnimal} && ((${j.TamableAnimal}) entity).isT
 if (entity instanceof ${j.TamableAnimal} && owner instanceof ${j.Player}) ((${j.TamableAnimal}) entity).tame((${j.Player}) owner);
 }`),
   },
+  // A vehicle's hull box (Q491) is no entity of its own: it answers its vehicle as root vehicle without riding it.
   entitiesInRange: {
     uses: ["level"],
     code: all((j) => `static java.util.List<${j.Entity}> entitiesInRange(${j.LevelAccessor} world, double x, double y, double z, double range) {
 ${j.Level} level = level(world);
 if (level == null) return new java.util.ArrayList<>();
-java.util.List<${j.Entity}> list = level.getEntities((${j.Entity}) null, new ${j.AABB}(x - range, y - range, z - range, x + range, y + range, z + range), e -> e.distanceToSqr(x, y, z) <= range * range);
+java.util.List<${j.Entity}> list = level.getEntities((${j.Entity}) null, new ${j.AABB}(x - range, y - range, z - range, x + range, y + range, z + range), e -> e.distanceToSqr(x, y, z) <= range * range && !(e.getVehicle() == null && e.getRootVehicle() != e));
 list.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(x, y, z)));
 return list;
 }`),
@@ -1847,17 +2042,120 @@ else tag.putString(key, String.valueOf(value));
 }`),
   },
   // ---- particles and sounds ----
+  particleColor: {
+    code: all(() => `static int particleColor(String text, int fallback) {
+String hex = text == null ? "" : text.trim();
+if (hex.startsWith("#")) hex = hex.substring(1);
+if (hex.length() != 6) return fallback;
+try {
+return Integer.parseInt(hex, 16);
+} catch (NumberFormatException e) {
+return fallback;
+}
+}`),
+  },
+  // Q480: a particle with what its type needs (colour, size, second colour, block or item); other types as they are.
+  particleOptions: {
+    uses: ["particle", "particleColor", "block", "item"],
+    code: legacyModern(
+      (j) => `static ${j.ParticleOptions} particleOptions(String id, String color, double size, String option) {
+Object type = net.minecraftforge.registries.ForgeRegistries.PARTICLE_TYPES.getValue(rl(id));
+String extra = option == null ? "" : option.trim();
+if (type == net.minecraft.particles.ParticleTypes.DUST) {
+int rgb = particleColor(color, 0xFF0000);
+return new net.minecraft.particles.RedstoneParticleData((rgb >> 16 & 255) / 255.0F, (rgb >> 8 & 255) / 255.0F, (rgb & 255) / 255.0F, (float) size);
+}
+if (type == net.minecraft.particles.ParticleTypes.BLOCK || type == net.minecraft.particles.ParticleTypes.FALLING_DUST) {
+@SuppressWarnings("unchecked")
+net.minecraft.particles.ParticleType<net.minecraft.particles.BlockParticleData> blockType = (net.minecraft.particles.ParticleType<net.minecraft.particles.BlockParticleData>) type;
+return new net.minecraft.particles.BlockParticleData(blockType, block(extra.isEmpty() ? "minecraft:stone" : extra).defaultBlockState());
+}
+if (type == net.minecraft.particles.ParticleTypes.ITEM) {
+${j.Item} item = item(extra.isEmpty() ? "minecraft:stone" : extra);
+return new net.minecraft.particles.ItemParticleData(net.minecraft.particles.ParticleTypes.ITEM, new ${j.ItemStack}(item == ${j.Items}.AIR ? ${j.Items}.STONE : item));
+}
+return particle(id);
+}`,
+      (j) => modernParticleOptions(j, false),
+      (j) => modernParticleOptions(j, true)),
+  },
   serverParticles: {
-    uses: ["serverLevel", "particle"],
-    code: all((j) => `static void serverParticles(${j.LevelAccessor} world, String id, double x, double y, double z, double count, double dx, double dy, double dz, double speed) {
+    uses: ["serverLevel", "particleOptions"],
+    code: legacyModern(
+      // 1.16.5 sends far particles only player by player. Returns how many players got them.
+      (j) => `static int serverParticles(${j.LevelAccessor} world, String id, double x, double y, double z, double count, double dx, double dy, double dz, double speed, String color, double size, String option, boolean far) {
 ${j.ServerLevel} level = serverLevel(world);
-if (level != null) level.sendParticles(particle(id), x, y, z, (int) count, dx, dy, dz, speed);
+if (level == null) return 0;
+${j.ParticleOptions} options = particleOptions(id, color, size, option);
+if (!far) return level.sendParticles(options, x, y, z, (int) count, dx, dy, dz, speed);
+int sent = 0;
+for (net.minecraft.entity.player.ServerPlayerEntity player : level.players()) {
+if (level.sendParticles(player, options, true, x, y, z, (int) count, dx, dy, dz, speed)) sent++;
+}
+return sent;
+}`,
+      // Without "far" the game reaches players within 32 blocks, with it within 512. Returns how many players got them.
+      (j) => `static int serverParticles(${j.LevelAccessor} world, String id, double x, double y, double z, double count, double dx, double dy, double dz, double speed, String color, double size, String option, boolean far) {
+${j.ServerLevel} level = serverLevel(world);
+if (level == null) return 0;
+return level.sendParticles(particleOptions(id, color, size, option), far, false, x, y, z, (int) count, dx, dy, dz, speed);
+}`),
+  },
+  // Q482: text or a bitmap drawn as one particle per dot, standing upright and centred at the position.
+  patternCells: {
+    code: all(() => `private static final String GLYPHS = ${javaText(GLYPH_CHARS)};
+private static final String GLYPH_ROWS = ${javaText(GLYPH_ROWS)};
+/** The dots as {columns right of the centre, rows below it}. Text lines ("|") are centred each; a bitmap row ("/") lights every character but space, ".", "0" and "_". */
+static java.util.List<double[]> patternCells(String content, boolean bitmap) {
+java.util.List<double[]> cells = new java.util.ArrayList<>();
+String[] lines = String.valueOf(content).split(bitmap ? "[\\\\n/|]" : "[\\\\n|]", -1);
+if (bitmap) {
+int width = 0;
+for (String line : lines) width = Math.max(width, line.length());
+for (int r = 0; r < lines.length; r++) {
+for (int c = 0; c < lines[r].length(); c++) {
+if (" .0_".indexOf(lines[r].charAt(c)) < 0) cells.add(new double[] {c - (width - 1) / 2.0, r - (lines.length - 1) / 2.0});
+}
+}
+return cells;
+}
+for (int l = 0; l < lines.length; l++) {
+double left = (lines[l].length() * 6 - 2) / 2.0;
+for (int i = 0; i < lines[l].length(); i++) {
+int glyph = GLYPHS.indexOf(Character.toUpperCase(lines[l].charAt(i)));
+if (glyph < 0) glyph = GLYPHS.indexOf('?');
+for (int r = 0; r < 9; r++) {
+int row = Character.digit(GLYPH_ROWS.charAt(glyph * 9 + r), 32);
+for (int c = 0; c < 5; c++) {
+if ((row & 16 >> c) != 0) cells.add(new double[] {i * 6 + c - left, l * 9 + r - (lines.length * 9 - 1) / 2.0});
+}
+}
+}
+}
+return cells;
+}`),
+  },
+  particlePattern: {
+    uses: ["patternCells", "serverParticles"],
+    code: all((j) => `/** Yaw is where the drawing faces (0 south, 90 west): it reads left to right from there. Returns the particles sent, summed over the players. */
+static int particlePattern(${j.LevelAccessor} world, String id, double x, double y, double z, String content, boolean bitmap, double yaw, double scale, String color, double size, String option, boolean far) {
+double across = Math.cos(Math.toRadians(yaw)) * scale;
+double depth = Math.sin(Math.toRadians(yaw)) * scale;
+int sent = 0;
+for (double[] cell : patternCells(content, bitmap)) {
+sent += serverParticles(world, id, x + cell[0] * across, y - cell[1] * scale, z + cell[0] * depth, 1, 0, 0, 0, 0, color, size, option, far);
+}
+return sent;
 }`),
   },
   clientParticle: {
-    uses: ["particle"],
-    code: all((j) => `static void clientParticle(${j.LevelAccessor} world, String id, double x, double y, double z, double dx, double dy, double dz) {
-if (world != null) world.addParticle(particle(id), x, y, z, dx, dy, dz);
+    uses: ["level", "particleOptions"],
+    code: all((j) => `static void clientParticle(${j.LevelAccessor} world, String id, double x, double y, double z, double dx, double dy, double dz, String color, double size, String option, boolean far) {
+if (world == null) return;
+${j.ParticleOptions} options = particleOptions(id, color, size, option);
+${j.Level} level = level(world);
+if (far && level != null) level.addAlwaysVisibleParticle(options, true, x, y, z, dx, dy, dz);
+else world.addParticle(options, x, y, z, dx, dy, dz);
 }`),
   },
   playSound: {
@@ -2911,6 +3209,18 @@ ${j.BlockPos} pos = pos(x, y, z);
 ${j.BlockState} state = world.getBlockState(pos);
 ${j.Property}<?> property = state.getBlock().getStateDefinition().getProperty(name);
 if (property instanceof ${j.BooleanProperty}) world.setBlock(pos, state.setValue((${j.BooleanProperty}) property, value), 3);
+}`),
+  },
+  // Q478: a block event whose id and parameter carry the animation's key (16 bits of its name's hash); the server
+  // passes it to the block (its block entity) and, when that plays a row, to every client watching the block.
+  playBlockAnimation: {
+    uses: ["level", "pos"],
+    code: all((j) => `static void playBlockAnimation(${j.LevelAccessor} world, double x, double y, double z, String animation) {
+${j.Level} level = level(world);
+if (level == null || level.isClientSide()) return;
+${j.BlockPos} pos = pos(x, y, z);
+int key = animation.hashCode() & 0xFFFF;
+level.blockEvent(pos, level.getBlockState(pos).getBlock(), key >> 8, key & 0xFF);
 }`),
   },
   // Damages a stack as a tool is damaged (unbreaking applies); when that breaks it, one is taken and the next starts undamaged.

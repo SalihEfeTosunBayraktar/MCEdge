@@ -3,7 +3,7 @@ import { codeFor, javaCodeLoader, javaCodeLoaderMatches, type BlockDef, type Cod
 import { HELPERS } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
 import {
-  DEPENDENCIES, isDependency, isNode, mainStack, type BlockNode, type Dependency, type InputValue, type Literal, type LocalType,
+  booleanField, DEPENDENCIES, isDependency, isNode, mainStack, type BlockNode, type Dependency, type InputValue, type Literal, type LocalType,
   type ProcedureIR, type Side, type ValueType,
 } from "./model.ts";
 
@@ -79,7 +79,7 @@ export interface CompileIssue {
   /** Path of the block in the IR ("stacks[0].blocks[3]"), or "" for the procedure. */
   path: string;
   block?: string;
-  kind: "not_generated" | "side" | "empty_input" | "unknown_block" | "unknown_variable" | "missing_procedure" | "return";
+  kind: "not_generated" | "side" | "empty_input" | "unknown_block" | "unknown_variable" | "missing_procedure" | "return" | "invalid_value";
   message: string;
   /** For side issues: the side the block needs. */
   side?: "server" | "client";
@@ -242,6 +242,8 @@ interface Ctx {
   segment?: SegmentBuilder;
   /** Inside a delayed (wait) body: locals must be boxed. */
   inLambda: boolean;
+  /** Inside a delayed body: the Java names of the locals copied when its Wait ran (Q483). */
+  copies?: ReadonlyMap<string, string>;
   /** Imports of the class being written. */
   imports: ImportSet;
   /** Locals referenced by this method (declared at its top). */
@@ -285,7 +287,7 @@ class Compiler {
   /** java_code blocks compiled, and how many of them were generated for this engine (Q445). */
   private javaCode = { seen: 0, emitted: 0 };
   private temps = 0;
-  /** Locals that a delayed body reads or writes: stored in one-element arrays so lambdas may change them. */
+  /** Locals that delayed bodies change: one shared one-element array each, so later bodies see the change. */
   readonly boxed = new Set<string>();
   readonly localTypes: Map<string, LocalType>;
 
@@ -362,20 +364,13 @@ class Compiler {
     this.issues.push({ path, kind, message, block });
   }
 
-  /** Locals used inside wait bodies need boxing. */
+  /**
+   * Locals delayed bodies change stay one shared box. A loop's own variable and every local they only read are
+   * copied when Wait runs instead, so each delayed body keeps the values of its own loop pass (Q483).
+   */
   private findBoxed(blocks: BlockNode[]): void {
-    const visit = (n: BlockNode, inWait: boolean) => {
-      if (!isNode(n)) return;
-      const def = BLOCKS_BY_ID.get(n.block);
-      if (inWait && def?.fields?.some((f) => f.kind === "variable")) {
-        for (const f of def.fields) if (f.kind === "variable") this.boxed.add(String(n.fields?.[f.name] ?? ""));
-      }
-      for (const value of Object.values(n.inputs ?? {})) {
-        if (Array.isArray(value)) value.forEach((v) => visit(v, inWait || n.block === "wait"));
-        else if (isNode(value)) visit(value, inWait);
-      }
-    };
-    blocks.forEach((b) => visit(b, false));
+    const { written, loops } = localUses(blocks, true);
+    for (const name of written) if (!loops.has(name)) this.boxed.add(name);
   }
 
   private declareLocals(ctx: Ctx, skip: ReadonlySet<string> = new Set()): string {
@@ -383,7 +378,10 @@ class Compiler {
       const type = this.localTypes.get(name)!;
       const jt = javaType(type, ctx.imports);
       const init = defaultValue(type, ctx.imports);
-      return this.boxed.has(name) ? `final ${jt}[] var_${name} = {${init}};\n` : `${jt} var_${name} = ${init};\n`;
+      if (!this.boxed.has(name)) return `${jt} var_${name} = ${init};\n`;
+      return jt.includes("<")
+        ? `@SuppressWarnings("unchecked")\nfinal ${jt}[] var_${name} = new ${jt.slice(0, jt.indexOf("<"))}[] {${init}};\n`
+        : `final ${jt}[] var_${name} = {${init}};\n`;
     }).join("");
   }
 
@@ -518,7 +516,22 @@ ${body}
   private wait(node: BlockNode, def: BlockDef, ctx: Ctx, path: string): string {
     const ticks = this.value(node.inputs?.ticks, "number", ctx, `${path}.inputs.ticks`);
     const list = (Array.isArray(node.inputs?.do) ? node.inputs!.do : []) as BlockNode[];
-    const body = this.statements(list, { ...ctx, inLambda: true }, `${path}.inputs.do`);
+    // Copies are taken where Wait runs; a body that changes its copy (an inner loop variable) gets a mutable one.
+    const copies = new Map(ctx.copies);
+    const taken: string[] = [];
+    const own: string[] = [];
+    const uses = localUses(list);
+    for (const name of uses.all) {
+      const type = this.localTypes.get(name);
+      if (!type || this.boxed.has(name)) continue;
+      const jt = javaType(type, ctx.imports);
+      const copy = `_${name}${++this.temps}`;
+      taken.push(`final ${jt} ${copy} = ${this.local(name, ctx, path)};\n`);
+      const changed = uses.written.has(name);
+      if (changed) own.push(`${jt} ${copy}w = ${copy};\n`);
+      copies.set(name, changed ? `${copy}w` : copy);
+    }
+    const body = this.statements(list, { ...ctx, inLambda: true, copies }, `${path}.inputs.do`);
     if (!codeFor(def, this.env.gen, this.env.loader)) {
       this.issue(path, "not_generated", `not generated for ${this.env.loader} ${this.env.gen}`, node.block);
       return "";
@@ -526,7 +539,7 @@ ${body}
     this.usesQueue = true;
     this.useHelper("queue");
     const helpers = ctx.imports.qualified(`${this.env.pkg}.procedures.ProcedureHelpers`);
-    return `${helpers}.queue(${this.dep("world", ctx)}, (int) ${paren(ticks)}, () -> {\n${body}\n});`;
+    return `${taken.join("")}${helpers}.queue(${this.dep("world", ctx)}, (int) ${paren(ticks)}, () -> {\n${own.join("")}${body}\n});`;
   }
 
   /** Code of a block through its definition; undefined when the engine does not generate it. */
@@ -562,6 +575,7 @@ ${body}
     }
     const fields: Record<string, Literal> = {};
     for (const field of def.fields ?? []) fields[field.name] = node.fields?.[field.name] ?? field.default ?? (field.kind === "checkbox" ? false : field.kind === "number" ? 0 : "");
+    if (def.id === "logic_boolean" && booleanField(node.fields?.value) === undefined) this.issue(path, "invalid_value", `"${String(node.fields?.value)}" is not true or false; false is used`, node.block);
     const args = this.args(inputs, fields, ctx, path);
     let code = fn(args);
     if (!def.output) code = this.bindRepeated(code, def, inputs, ctx, fn, fields, path);
@@ -622,7 +636,7 @@ ${body}
     if (typeof value === "number") return type === "text" ? JSON.stringify(String(value)) : jnum(value);
     if (typeof value === "boolean") return type === "text" ? JSON.stringify(String(value)) : String(value);
     if (type === "number") return jnum(Number(value) || 0);
-    if (type === "logic") return value === "true" ? "true" : "false";
+    if (type === "logic") return String(booleanField(value) === true);
     return JSON.stringify(value);
   }
 
@@ -647,6 +661,8 @@ ${body}
       this.issue(path, "unknown_variable", `unknown local variable "${name}"`);
       return "var_missing";
     }
+    const copy = ctx.copies?.get(name);
+    if (copy) return copy;
     if (ctx.segment && !ctx.locals.has(name)) {
       if (TRANSFERABLE.has(type)) {
         const key = `var_${name}`;
@@ -721,6 +737,33 @@ ${body}
     this.helpers.add(name);
     for (const dep of HELPERS[name].uses ?? []) this.useHelper(dep);
   }
+}
+
+/**
+ * The locals a block list names: all of them, the ones it assigns, and the loop variables among those. With
+ * `delayedOnly`, assignments count only inside Wait bodies (loop variables always).
+ */
+function localUses(blocks: BlockNode[], delayedOnly = false): { all: Set<string>; written: Set<string>; loops: Set<string> } {
+  const all = new Set<string>();
+  const written = new Set<string>();
+  const loops = new Set<string>();
+  const visit = (n: BlockNode, delayed: boolean) => {
+    if (!isNode(n) || n.disabled) return;
+    for (const f of BLOCKS_BY_ID.get(n.block)?.fields ?? []) {
+      if (f.kind !== "variable") continue;
+      const name = String(n.fields?.[f.name] ?? "");
+      const loop = n.block.startsWith("for_");
+      all.add(name);
+      if (loop) loops.add(name);
+      if ((loop || /^local_\w+_(set|change)$/.test(n.block)) && (delayed || !delayedOnly)) written.add(name);
+    }
+    for (const value of Object.values(n.inputs ?? {})) {
+      if (Array.isArray(value)) value.forEach((v) => visit(v, delayed || n.block === "wait"));
+      else if (isNode(value)) visit(value, delayed);
+    }
+  };
+  blocks.forEach((b) => visit(b, false));
+  return { all, written, loops };
 }
 
 /** "stone" -> "<mod>:stone"; "minecraft:stone" stays. */

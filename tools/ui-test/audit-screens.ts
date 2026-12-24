@@ -158,13 +158,6 @@ async function runPass(pass: Pass) {
         await shoot(app, pass, "elements-context-menu");
         await closeOverlays(app);
       });
-      await step("wide rail + actions", async () => {
-        await home(app);
-        await app.click(".rail .rtoggle");
-        await app.sleep(200);
-        await shoot(app, pass, "elements-wide");
-        await app.click(".rail .rtoggle");
-      });
       await step("element filter", async () => {
         await home(app);
         await app.eval(`document.querySelector(".findbar select")?.focus()`);

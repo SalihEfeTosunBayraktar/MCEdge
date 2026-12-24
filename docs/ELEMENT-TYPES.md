@@ -232,9 +232,11 @@ clicks on blocks (forge-1.16.5 and NeoForge PlayerInteractEvent.RightClickBlock,
 hand, not sneaking and not riding, the player sits on the free seat nearest the click; a taken seat refuses, and so does one whose room overlaps a rider
 that lies or would lie (a lying body takes `LIE_REACH` 0.75 blocks either way along its yaw, any rider `SEAT_ROOM` 0.3
 across), so a sofa's lying spot and the sitting spots under it are not used at once. The seat is
-`<Mod>Seats.Seat` (entity `<modid>:mcedge_seat`, invisible, never saved, no renderer output) at the seat surface; the
+`<Mod>Seats.Seat` (entity `<modid>:mcedge_seat`, invisible, no renderer output) at the seat surface; the
 player's feet are 0.6 blocks below it (`SIT_DROP`) and it faces the seat's yaw. Sneaking stands up (vanilla); the seat
-removes itself when nobody sits on it or the block is broken or replaced. Procedure blocks: `entity_sit_on_block`
+removes itself when nobody sits on it or the block is broken or replaced. A seated mob and its seat are saved together
+and still sit after a restart; a player who left the game seated comes back standing (Q495, check
+`node tools/codegen-test/q495-seat-restart-check.ts`). Procedure blocks: `entity_sit_on_block`
 (`entity`, `x`, `y`, `z`; a seat block's free seat nearest the entity, any other block on the top of its shape),
 `entity_is_sitting` (`entity`), `entity_stand_up` (`entity`). There is no sit/stand trigger yet. A lying seat
 (synced to clients) places its rider itself (`positionRider`) and, on each client, gives it the sleeping pose with body
@@ -410,7 +412,10 @@ draw the entity's model or another project model with their own texture. Animati
 animation of the model by its full name (`RubyBeastAnimation.WALK`, `animation.beast.walk`) or its last part
 (`walk`); Blockbench animation exports in any `models/*.java` file count. MCEdge plays them with its own keyframe
 sampler (`<Mod>Animator`), also on 1.16.5. AI goals (`aixml`) are the `ai_*` blocks (category "ai") under the start
-block, highest priority first; an empty program keeps the default goals. `ai_work` is a job written as procedures: a start condition (`condition`), a `procedure` run every tick while the goal is active, and a keep-going condition (`continueCondition`, the start condition when empty). MCP: `entity_models`, `write_ai_goals`.
+block, highest priority first; an empty program keeps the default goals. `ai_work` is a job written as procedures: a start condition (`condition`), a `procedure` run every tick while the goal is active, and a keep-going condition (`continueCondition`, the start condition when empty). `ai_stay_near_home` (`radius`, `speed`; no conditions) keeps the mob near
+the block where it first spawned, saved with the mob (`McedgeHome`): outside the radius it walks back, and `ai_wander` / `ai_wander_avoid_water`
+stay inside (the vanilla home restriction; `ai_fly_random` picks its targets without it, so a flying mob only turns back). Check:
+`node tools/codegen-test/q496-stay-near-home-check.ts`. MCP: `entity_models`, `write_ai_goals`.
 
 Resources > Import entity model (also a button on the Models tab, MCP `import_resources` with `entity: true`) keeps a
 `.bbmodel` as `models/<name>.bbmodel` (it is not converted to a JSON block model) and puts its textures in
@@ -484,7 +489,10 @@ driver's) call `<Mod>Vehicles` (package `entity`); on other mounts they use the 
 
 Driving (Q409, `driveMembers` in `src/generator/mob/vehicle.ts`): `vehicleMovement` is `land` (the ground physics of
 a mob), `boat` (floats with the water 0.3 blocks over its feet, `waterSpeed` blocks a second, does not move on land) or
-`plane` (`flightSpeed`, `stallSpeed`; a project stored before Q409 with the `flight` checkbox loads as `plane`,
+`hover` (Q484: `flightSpeed`, `climbSpeed`; drives like `land` but in the air, turning on the spot: the jump key rises,
+the sneak key sinks, without them it keeps its height; in the air sneak does not dismount (mount event on NeoForge and
+Forge, a `Player.wantsToStopRiding` mixin on Fabric) and it gets the driver out only on the ground; climbing and
+speeding up burn fuel, an empty tank sinks slowly), or `plane` (`flightSpeed`, `stallSpeed`; a project stored before Q409 with the `flight` checkbox loads as `plane`,
 `upgradeVehicleMovement` in `src/elements/model.ts`). The forward key (with `canControlForward`; always for a plane)
 builds the speed up over `acceleration` seconds, the backward key brakes over `braking` seconds and then reverses at
 `reverseSpeed` % of the top speed (not a plane); without a key the vehicle rolls out four times slower. `steering`

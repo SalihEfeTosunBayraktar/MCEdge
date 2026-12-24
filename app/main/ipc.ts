@@ -60,7 +60,7 @@ import { codeProjectInfo } from "./codeProject.ts";
 import { generateInChild, generator, generatorSession, type GeneratorSession } from "./generatorProcess.ts";
 import { diffPatches, type SnapshotReply } from "../shared/snapshotPatch.ts";
 import type { ValidationReply, ValidationRequest } from "./validationWorker.ts";
-import { markOwn, ownWrite, watchedDir, watchedDirs, watchProject } from "./watch.ts";
+import { isEditorSave, markEditorSave, markOwn, ownWrite, watchedDir, watchedDirs, watchProject } from "./watch.ts";
 import { machineInfo, suggestLight } from "../../src/performance.ts";
 import { UserError } from "../../src/userError.ts";
 import {
@@ -195,7 +195,7 @@ export function registerIpc(): void {
     // An outside write (an agent over MCP) the editor has not merged yet, because the file watcher had not reported it
     // when this save left, is merged here instead of being overwritten with the editor's older copy (KUYRUK 159).
     let merged: ProjectSnapshot["merged"];
-    if (base && existsSync(file)) {
+    if (base && existsSync(file) && !isEditorSave(file)) {
       // Read as the editor got it (defaults filled, Q406: list rows saved before a column existed), so only real outside
       // changes count.
       const disk = loadElement(dir, typeId, element.id);
@@ -206,7 +206,7 @@ export function registerIpc(): void {
       }
     }
     saveElement(dir, typeId, element);
-    markOwn([file]);
+    markEditorSave(file);
     // The reply carries the saved element at once; the problems follow from the validation worker (Q469).
     const reply = saveReply(dir, () => snapshotWithElement(dir, typeId, element.id, true));
     scheduleIssues(event.sender, dir);
@@ -248,18 +248,18 @@ export function registerIpc(): void {
   // The draft views (mod settings, tags, variables, localization) send the copy they were edited from: an outside write
   // made since (an agent over MCP) is merged per key instead of being overwritten with the view's older copy (Q332).
   ipcMain.handle("mod:save", (_e, dir: string, mod: ModInfo, base?: ModInfo) =>
-    (saveModInfo(dir, withDisk(dir, mod, base, loadModInfo, merge3)), markOwn([join(dir, "mcedge.json")]), saveReply(dir, () => snapshot(dir))));
+    (saveModInfo(dir, withDisk(dir, "mcedge.json", mod, base, loadModInfo, merge3)), markEditorSave(join(dir, "mcedge.json")), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("tags:save", (_e, dir: string, tags: ElementTag[], base?: ElementTag[]) =>
-    (saveTags(dir, withDisk(dir, tags, base, loadTags, (b, m, t) => mergeKeyed(b, m, t, tagKey))), markOwn([join(dir, "tags.json")]), saveReply(dir, () => snapshot(dir))));
+    (saveTags(dir, withDisk(dir, "tags.json", tags, base, loadTags, (b, m, t) => mergeKeyed(b, m, t, tagKey))), markEditorSave(join(dir, "tags.json")), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("folders:save", (_e, dir: string, folders: ProjectFolders) => (saveFolders(dir, folders), markOwn([join(dir, "folders.json")]), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("texture-folders:save", (_e, dir: string, folders: ProjectFolders) =>
     (saveTextureFolders(dir, folders), markOwn([join(dir, TEXTURE_FOLDERS_FILE)]), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("problems:update", (_e, dir: string, action: ProblemAction) =>
     (saveProblemSettings(dir, applyProblemAction(loadProblemSettings(dir), action)), markOwn([join(dir, PROBLEMS_FILE)]), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("variables:save", (_e, dir: string, variables: Variable[], base?: Variable[]) =>
-    (saveVariables(dir, withDisk(dir, variables, base, loadVariables, (b, m, t) => mergeKeyed(b, m, t, variableKey))), markOwn([join(dir, "variables.json")]), saveReply(dir, () => snapshot(dir))));
+    (saveVariables(dir, withDisk(dir, "variables.json", variables, base, loadVariables, (b, m, t) => mergeKeyed(b, m, t, variableKey))), markEditorSave(join(dir, "variables.json")), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("localization:save", (_e, dir: string, localization: Localization, removed: string[] = [], base?: Localization) =>
-    (localization = withDisk(dir, localization, base, loadLocalization, merge3), saveLocalization(dir, localization, removed), markOwn([...Object.keys(localization), ...removed].map((lang) => join(dir, "localization", `${lang}.json`))), saveReply(dir, () => snapshot(dir))));
+    (localization = withDisk(dir, undefined, localization, base, loadLocalization, merge3), saveLocalization(dir, localization, removed), markOwn([...Object.keys(localization), ...removed].map((lang) => join(dir, "localization", `${lang}.json`))), saveReply(dir, () => snapshot(dir))));
   ipcMain.handle("texture:import", async (event, dir: string, folder: string) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(window!, {
@@ -413,8 +413,8 @@ const tagKey = (tag: ElementTag) => `${tag.type}|${tag.id}`;
 const variableKey = (variable: Variable) => variable.name;
 
 /** What a draft view saves: its copy, with what changed on disk since `base` (its copy's starting point) merged in. */
-function withDisk<T>(dir: string, mine: T, base: T | undefined, read: (dir: string) => T, merge: (base: T, mine: T, theirs: T) => MergeResult<T>): T {
-  if (base === undefined || needsMigration(dir)) return mine;
+function withDisk<T>(dir: string, file: string | undefined, mine: T, base: T | undefined, read: (dir: string) => T, merge: (base: T, mine: T, theirs: T) => MergeResult<T>): T {
+  if (base === undefined || needsMigration(dir) || (file && isEditorSave(join(dir, file)))) return mine;
   const disk = read(dir);
   return same(disk, base) ? mine : merge(base, mine, disk).value;
 }

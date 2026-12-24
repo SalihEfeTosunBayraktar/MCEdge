@@ -6,6 +6,9 @@ import { at, body, check, dir, dropdown, ent, idField, list, logic, num, pos, qi
 
 const h = (c: CodeArgs, name: string) => c.h(name);
 const S = (c: CodeArgs) => c.i.itemstack;
+// Vanilla's explosion shapes; the index is the shape id on every engine.
+const FIREWORK_SHAPES = ["small_ball", "large_ball", "star", "creeper", "burst"];
+const REAL_TIME_PARTS = ["year", "month", "day", "hour", "minute", "second", "epoch_seconds"];
 const SOUND_CATEGORIES = ["MASTER", "MUSIC", "RECORDS", "WEATHER", "BLOCKS", "HOSTILE", "NEUTRAL", "PLAYERS", "AMBIENT", "VOICE"];
 
 const worldBlocks: BlockDef[] = [
@@ -15,6 +18,12 @@ const worldBlocks: BlockDef[] = [
     special: true, deps: W, fields: [idField("dimension", "dimension", "minecraft:overworld")], inputs: [body()], code: () => "",
   }),
   value("world_time", "world", "both", "number", { deps: W, code: (c) => `${h(c, "dayTime")}(${world(c)})` }),
+  // The real clock of the machine the procedure runs on, in its time zone.
+  value("real_time", "world", "both", "number", { fields: [dropdown("part", REAL_TIME_PARTS)], code: (c) => `${h(c, "realTime")}(${c.s(String(c.f.part))})` }),
+  value("real_seconds_until", "world", "both", "number", {
+    inputs: [num("year", 2030), num("month", 1), num("day", 1), num("hour", 0), num("minute", 0), num("second", 0)],
+    code: (c) => `${h(c, "secondsUntil")}(${c.i.year}, ${c.i.month}, ${c.i.day}, ${c.i.hour}, ${c.i.minute}, ${c.i.second})`,
+  }),
   stmt("world_set_time", "world", "server", { deps: W, inputs: [num("time", 1000)], code: (c) => `${h(c, "setTime")}(${world(c)}, ${c.i.time});` }),
   // Ticks since the world began, not wrapped to one day.
   value("world_total_day_time", "world", "both", "number", { deps: W, code: (c) => `${h(c, "totalDayTime")}(${world(c)})` }),
@@ -54,6 +63,15 @@ const worldBlocks: BlockDef[] = [
   stmt("world_lightning", "world", "server", {
     deps: W, inputs: xyz(), fields: [check("visual", false)],
     code: (c) => `${h(c, "lightning")}(${world(c)}, ${at(c)}, ${c.f.visual === true});`,
+  }),
+  // The explosion blocks inside add to the rocket that is being built (see helpers firework*).
+  stmt("firework_launch", "world", "server", {
+    deps: W, inputs: [...xyz(), num("flight", 1), body("explosions")],
+    code: (c) => `${h(c, "fireworkBegin")}();\n${c.i.explosions}\n${h(c, "fireworkLaunch")}(${world(c)}, ${at(c)}, ${c.i.flight});`,
+  }),
+  stmt("firework_explosion", "world", "server", {
+    fields: [dropdown("shape", FIREWORK_SHAPES)], inputs: [txt("colors", "#ff0000"), txt("fade", ""), logic("trail", false), logic("twinkle", false)],
+    code: (c) => `${h(c, "fireworkExplosion")}(${Math.max(0, FIREWORK_SHAPES.indexOf(String(c.f.shape)))}, ${c.i.colors}, ${c.i.fade}, ${c.i.trail}, ${c.i.twinkle});`,
   }),
   stmt("world_broadcast", "world", "server", { deps: W, inputs: [txt("text", "Hello everyone")], code: (c) => `${h(c, "broadcast")}(${world(c)}, ${c.i.text});` }),
   stmt("world_spawn_entity", "world", "server", {
@@ -133,6 +151,8 @@ const blockBlocks: BlockDef[] = [
   }),
   stmt("block_set_property", "blocks", "server", { deps: W, fields: [textField("property", "power")], inputs: [...xyz(), num("value", 15)], code: (c) => `${h(c, "setBlockProperty")}(${world(c)}, ${at(c)}, ${c.s(String(c.f.property))}, ${c.i.value});` }),
   stmt("block_set_property_logic", "blocks", "server", { deps: W, fields: [textField("property", "powered")], inputs: [...xyz(), logic("value", true)], code: (c) => `${h(c, "setBlockPropertyLogic")}(${world(c)}, ${at(c)}, ${c.s(String(c.f.property))}, ${c.i.value});` }),
+  // Q478: restarts a Java model block's animation row on every watching client (a block event, like a chest lid).
+  stmt("block_play_animation", "blocks", "server", { deps: W, fields: [textField("animation", "open")], inputs: xyz(), code: (c) => `${h(c, "playBlockAnimation")}(${world(c)}, ${at(c)}, ${c.s(String(c.f.animation))});` }),
   stmt("block_place_keeping", "blocks", "server", {
     deps: W, fields: [idField("block", "block", "minecraft:stone"), check("data", true)], inputs: xyz(),
     code: (c) => `${h(c, "placeKeeping")}(${world(c)}, ${at(c)}, ${qid(c, "block")}, ${c.f.data !== false});`,
@@ -154,6 +174,11 @@ const blockBlocks: BlockDef[] = [
   // besides the controller the structure has (0 when not formed).
   value("structure_formed", "blocks", "server", "logic", { deps: W, inputs: xyz(), code: (c) => `${h(c, "structureFormed")}(${world(c)}, ${at(c)})` }),
   value("structure_members", "blocks", "server", "number", { deps: W, inputs: xyz(), code: (c) => `${h(c, "structureMembers")}(${world(c)}, ${at(c)})` }),
+  // Q488: the origin of the multi-block whose part is at the position, so a click on any part can act on the origin.
+  value("multiblock_origin", "blocks", "both", "number", {
+    deps: W, inputs: xyz(), fields: [dropdown("axis", ["X", "Y", "Z"])],
+    code: (c) => `${c.pkg}.block.${c.modClass}MultiBlock.originCoordinate(${world(c)}, ${at(c)}, ${c.f.axis === "Y" ? 1 : c.f.axis === "Z" ? 2 : 0})`,
+  }),
   value("block_in_tag", "blocks", "both", "logic", { inputs: [state()], fields: [idField("tag", "tag", "minecraft:logs")], code: (c) => `${h(c, "blockInTag")}(${c.i.blockstate}, ${qtag(c, "tag")})` }),
   value("block_state_of", "blocks", "both", "blockstate", { fields: [idField("block", "block", "minecraft:stone")], code: (c) => `${h(c, "blockState")}(${qid(c, "block")})` }),
   // Q265: read a structure template (.nbt) block by block. A structure without a namespace is this mod's (project structures/<name>.nbt).
@@ -211,6 +236,13 @@ const entityBlocks: BlockDef[] = [
     code: (c) => `${h(c, "swingArm")}(${E(c)}, ${c.f.hand !== "off"});`,
   }),
   stmt("entity_set_rotation", "entity", "both", { inputs: [ent(), num("yaw", 0), num("pitch", 0)], code: (c) => `${h(c, "setRotation")}(${E(c)}, ${c.i.yaw}, ${c.i.pitch});` }),
+  // Q487: turns an entity or projectile to a target; a projectile's flight turns with it.
+  stmt("entity_aim_at_entity", "entity", "server", {
+    inputs: [ent(), ent("target"), num("speed", 0)], code: (c) => `${h(c, "aimAtEntity")}(${E(c)}, ${c.i.target}, ${c.i.speed});`,
+  }),
+  stmt("entity_aim_at", "entity", "server", {
+    inputs: [ent(), ...xyz(), num("speed", 0)], code: (c) => `${h(c, "aimAt")}(${E(c)}, ${at(c)}, ${c.i.speed});`,
+  }),
   value("entity_velocity_x", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getDeltaMovement().x` }),
   value("entity_velocity_y", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getDeltaMovement().y` }),
   value("entity_velocity_z", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getDeltaMovement().z` }),
@@ -504,21 +536,31 @@ const projectileBlocks: BlockDef[] = [
   }),
 ];
 
+/** Colour (#RRGGBB), size and second colour / block / item of the particle types that take them (Q480). */
+const particleLook = () => [txt("color", ""), num("size", 1), txt("option", "")];
+const look = (c: CodeArgs) => `${c.i.color}, ${c.i.size}, ${c.i.option}, ${c.f.far === true}`;
+
 const particleBlocks: BlockDef[] = [
   stmt("particle_spawn", "particles", "client", {
-    deps: W, fields: [idField("particle", "particle", "minecraft:happy_villager")], inputs: [...xyz(), num("vx", 0), num("vy", 0), num("vz", 0)],
-    code: (c) => `${h(c, "clientParticle")}(${world(c)}, ${qid(c, "particle")}, ${at(c)}, ${c.i.vx}, ${c.i.vy}, ${c.i.vz});`,
+    deps: W, fields: [idField("particle", "particle", "minecraft:happy_villager"), check("far", false)], inputs: [...xyz(), num("vx", 0), num("vy", 0), num("vz", 0), ...particleLook()],
+    code: (c) => `${h(c, "clientParticle")}(${world(c)}, ${qid(c, "particle")}, ${at(c)}, ${c.i.vx}, ${c.i.vy}, ${c.i.vz}, ${look(c)});`,
   }),
   stmt("particle_burst", "particles", "client", {
-    deps: W, fields: [idField("particle", "particle", "minecraft:happy_villager")], inputs: [...xyz(), num("count", 20), num("spread", 1)],
+    deps: W, fields: [idField("particle", "particle", "minecraft:happy_villager"), check("far", false)], inputs: [...xyz(), num("count", 20), num("spread", 1), ...particleLook()],
     code: (c) => {
       const i = c.temp("i");
-      return `for (int ${i} = 0; ${i} < (int) ${c.i.count}; ${i}++) {\n${h(c, "clientParticle")}(${world(c)}, ${qid(c, "particle")}, ${c.i.x} + (Math.random() - 0.5) * ${c.i.spread}, ${c.i.y} + (Math.random() - 0.5) * ${c.i.spread}, ${c.i.z} + (Math.random() - 0.5) * ${c.i.spread}, 0, 0.05, 0);\n}`;
+      return `for (int ${i} = 0; ${i} < (int) ${c.i.count}; ${i}++) {\n${h(c, "clientParticle")}(${world(c)}, ${qid(c, "particle")}, ${c.i.x} + (Math.random() - 0.5) * ${c.i.spread}, ${c.i.y} + (Math.random() - 0.5) * ${c.i.spread}, ${c.i.z} + (Math.random() - 0.5) * ${c.i.spread}, 0, 0.05, 0, ${look(c)});\n}`;
     },
   }),
   stmt("particle_server", "particles", "server", {
-    deps: W, fields: [idField("particle", "particle", "minecraft:flame")], inputs: [...xyz(), num("count", 10), num("dx", 0.3), num("dy", 0.3), num("dz", 0.3), num("speed", 0.02)],
-    code: (c) => `${h(c, "serverParticles")}(${world(c)}, ${qid(c, "particle")}, ${at(c)}, ${c.i.count}, ${c.i.dx}, ${c.i.dy}, ${c.i.dz}, ${c.i.speed});`,
+    deps: W, fields: [idField("particle", "particle", "minecraft:flame"), check("far", false)], inputs: [...xyz(), num("count", 10), num("dx", 0.3), num("dy", 0.3), num("dz", 0.3), num("speed", 0.02), ...particleLook()],
+    code: (c) => `${h(c, "serverParticles")}(${world(c)}, ${qid(c, "particle")}, ${at(c)}, ${c.i.count}, ${c.i.dx}, ${c.i.dy}, ${c.i.dz}, ${c.i.speed}, ${look(c)});`,
+  }),
+  // Q482: a word in the sky or any dot picture; yaw is where it faces, scale the blocks between dots.
+  stmt("particle_pattern", "particles", "server", {
+    deps: W, fields: [idField("particle", "particle", "minecraft:dust"), dropdown("mode", ["text", "bitmap"]), check("far", true)],
+    inputs: [txt("content", "2027"), ...xyz(), num("yaw", 0), num("scale", 0.5), txt("color", "#FFD700"), num("size", 1), txt("option", "")],
+    code: (c) => `${h(c, "particlePattern")}(${world(c)}, ${qid(c, "particle")}, ${at(c)}, ${c.i.content}, ${c.f.mode === "bitmap"}, ${c.i.yaw}, ${c.i.scale}, ${look(c)});`,
   }),
 ];
 

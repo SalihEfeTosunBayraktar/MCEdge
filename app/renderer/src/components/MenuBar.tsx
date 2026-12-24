@@ -124,7 +124,6 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         { ...k("menu.preferences"), shortcut: "Ctrl+,", onClick: cmd.showPreferences },
         { ...k("top.theme"), onClick: cmd.toggleTheme },
         { ...k("menu.simpleMode"), checked: simpleMode(), onClick: cmd.toggleSimpleMode },
-        { ...k("menu.toggleRail"), shortcut: "Ctrl+\\", onClick: when(cmd.hasRail, cmd.toggleRail) },
         sep,
         { ...k("menu.back"), shortcut: "Alt+Left", onClick: when(p, cmd.back) },
         { ...k("menu.forward"), shortcut: "Alt+Right", onClick: when(p, cmd.forward) },

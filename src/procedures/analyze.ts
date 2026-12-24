@@ -3,7 +3,7 @@ import { codeFor, javaCodeLoader, javaCodeLoaderMatches, type BlockDef, type Cod
 import { HELPERS, helperCode } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
 import {
-  DEPENDENCIES, isDependency, isNode, mainStack, sortDependencies, walkNodes, type BlockNode, type Dependency, type ProcedureIR,
+  booleanField, DEPENDENCIES, isDependency, isNode, mainStack, sortDependencies, walkNodes, type BlockNode, type Dependency, type ProcedureIR,
 } from "./model.ts";
 
 /**
@@ -129,7 +129,7 @@ export interface BlockWarning {
   /** IR path of the block ("stacks[0].blocks[2]"). */
   path: string;
   block: string;
-  kind: "missing_dependency" | "not_generated" | "java_loader" | "unknown_block" | "unknown_variable" | "unknown_procedure" | "empty_input" | "unattached";
+  kind: "missing_dependency" | "not_generated" | "java_loader" | "unknown_block" | "unknown_variable" | "unknown_procedure" | "empty_input" | "unattached" | "invalid_value";
   message: string;
   /** Loader a java_code block is written for, for java_loader. */
   loader?: string;
@@ -175,6 +175,9 @@ export function analyzeProcedure(ir: ProcedureIR, options: AnalyzeOptions): Anal
     if (engine && def.id === "java_code" && node.fields?.gen === engine.gen && !javaCodeLoaderMatches(node.fields, engine.loader)) {
       const loader = javaCodeLoader(node.fields);
       warnings.push({ path, block: node.block, kind: "java_loader", loader, message: `Java written for ${loader} does nothing on ${engine.name}` });
+    }
+    if (def.id === "logic_boolean" && booleanField(node.fields?.value) === undefined) {
+      warnings.push({ path, block: node.block, kind: "invalid_value", message: `"${String(node.fields?.value)}" is not true or false; false is used` });
     }
     for (const field of def.fields ?? []) {
       const value = String(node.fields?.[field.name] ?? "");

@@ -28,6 +28,8 @@ export interface Goals {
   lines: string[];
   /** Ids of the goal blocks used (for attributes and navigation set-up). */
   blocks: Set<string>;
+  /** Radius in blocks of the ai_stay_near_home goal, when used (Q496). */
+  homeRadius?: number;
 }
 
 export function goalBlocks(e: Element): BlockNode[] {
@@ -47,6 +49,7 @@ export function compileGoals(env: GenEnv, e: Element, t: MobTraits): Goals {
   const at = { x: `${self}.getX()`, y: `${self}.getY()`, z: `${self}.getZ()`, world: `${self}.${N.level}`, entity: self };
   const lines: string[] = [];
   const blocks = new Set<string>();
+  let homeRadius: number | undefined;
   const nodes = goalBlocks(e);
   nodes.forEach((n, index) => {
     const prio = index + 1;
@@ -268,6 +271,12 @@ ${legacy ? "" : `            @Override
         break;
       case "ai_wander": if (pathfinder()) add("goalSelector", `new ${G}.${legacy ? "RandomWalkingGoal" : "RandomStrollGoal"}(this, ${speed(0.8)})`); break;
       case "ai_wander_avoid_water": if (pathfinder()) add("goalSelector", `new ${G}.${legacy ? "WaterAvoidingRandomWalkingGoal" : "WaterAvoidingRandomStrollGoal"}(this, ${speed(0.8)})`); break;
+      case "ai_stay_near_home":
+        // The entity class sets the vanilla home restriction this goal walks back into (entity.ts).
+        if (!pathfinder()) break;
+        homeRadius ??= Math.max(1, Math.round(numF("radius", 16)));
+        add("goalSelector", `new ${G}.MoveTowardsRestrictionGoal(this, ${speed(1)})`);
+        break;
       case "ai_fly_random":
         if (pathfinder()) add("goalSelector", `new ${G}.${legacy ? "RandomWalkingGoal" : "RandomStrollGoal"}(this, ${speed(0.8)}, 20)`, [`            @Override
             protected ${N.Vec} getPosition() {
@@ -314,5 +323,5 @@ ${legacy ? "" : `            @Override
       ? "if (this.getNavigation() instanceof net.minecraft.pathfinding.GroundPathNavigator) ((net.minecraft.pathfinding.GroundPathNavigator) this.getNavigation()).setCanOpenDoors(true);"
       : "this.getNavigation().getNodeEvaluator().setCanOpenDoors(true);");
   }
-  return { lines, blocks };
+  return { lines, blocks, homeRadius };
 }

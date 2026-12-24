@@ -1,5 +1,5 @@
 import { javaCodeLoader, javaCodeLoaderMatches, type BlockDef } from "../blockTypes.ts";
-import { LOCAL_TYPES, type LocalType, type ValueType } from "../model.ts";
+import { booleanField, LOCAL_TYPES, type LocalType, type ValueType } from "../model.ts";
 import { anyIn, body, dropdown, ent, global, list, logic, num, numField, procedure, stmt, textField, txt, value, variable, W } from "./dsl.ts";
 
 /* Flow, logic, loops, math, text, lists and variables: the general-purpose blocks. */
@@ -79,7 +79,7 @@ const logicBlocks: BlockDef[] = [
     inputs: [logic("cond", true), body("then"), body("else")],
     code: (c) => `if (${c.i.cond}) {\n${c.i.then}\n} else {\n${c.i.else}\n}`,
   }),
-  value("logic_boolean", "logic", "both", "logic", { fields: [dropdown("value", ["true", "false"])], code: (c) => String(c.f.value === "false" ? "false" : "true") }),
+  value("logic_boolean", "logic", "both", "logic", { fields: [dropdown("value", ["true", "false"])], code: (c) => String(booleanField(c.f.value) === true) }),
   value("logic_compare", "logic", "both", "logic", {
     inputs: [num("a", 0), num("b", 0)], fields: [dropdown("op", Object.keys(COMPARE))],
     code: (c) => `${c.i.a} ${COMPARE[String(c.f.op)] ?? "=="} ${c.i.b}`,

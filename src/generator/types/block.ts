@@ -10,7 +10,7 @@ import { checkDisplay, displayUse } from "../blockDisplay.ts";
 import { builtInFurniture, connectedBlock, patternBlockstate, patternCode, patternModels, patternShape } from "../connectedBlock.ts";
 import { checkHologramSign, isHologramSign, signLang, signOpen } from "../hologramSigns.ts";
 import { fabricBlockHooks, fabricBlockHooksSource } from "../fabricBlockHooks.ts";
-import { javaBlockModel, javaItemModel } from "../javaModels.ts";
+import { javaBlockModel, javaBlockStates, javaItemModel } from "../javaModels.ts";
 import { blockProperties, blockstateWithStates, propertyCode, stateCondition, stateHelper, stateRows } from "../states.ts";
 import { customModel, customModelElements, customModelSlot } from "../models.ts";
 import { blockScale, CUBE_RENDERS, effectiveScale, isScaled, MODEL_MAX, MODEL_MIN, scaledBlock, scaleModelElements, type BlockScale } from "../../elements/blockScale.ts";
@@ -371,6 +371,7 @@ function element(block: Element, env: GenEnv): ElementContext {
     known.set(...formed.known);
   }
   const rows = base === "" && !pattern ? stateRows(env, block, known) : [];
+  if (render === 4) javaBlockStates(env, block, rows);
   if (pattern && list(block.states).length) procedureBuild(env).warnings.push(`block/${id}: connected furniture has no state overrides; they are left out`);
   if (stateProps.length) {
     members.push(override(`protected void createBlockStateDefinition(${n.builder} builder)`, `super.createBlockStateDefinition(builder);\n        builder.add(${stateProps.join(", ")});`));
@@ -660,8 +661,9 @@ ${facings("ceiling")}
   // State rows: their own model (and textures) for the property values they name.
   for (const r of rows) {
     let rowRender = (tint && TINTED_RENDER[Number(r.row.renderType)]) || Number(r.row.renderType) || 10;
-    if (rowRender === 4) {
-      procedureBuild(env).warnings.push(`block/${id}: state ${r.index + 1}: Java models are drawn by the block entity, not per state; the cube is used`);
+    // Q478: on a Java model block the renderer draws the row's texture; the row's block model only holds its particle.
+    if (rowRender === 4 && render !== 4) {
+      procedureBuild(env).warnings.push(`block/${id}: state ${r.index + 1}: the Java model type needs the block's own model type to be a Java model; the cube is used`);
       rowRender = 10;
     }
     const sfx = `state${r.index}`;

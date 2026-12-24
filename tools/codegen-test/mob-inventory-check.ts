@@ -107,6 +107,9 @@ if (runEngines.length) {
       { op: "wait", ticks: 20 },
       { op: "player", name: "Dev", pos: [0.5, 100, -1.5], ticking: !fabric },
       command("floor", "fill 0 99 -3 40 99 8 minecraft:stone"),
+      // A new world has hills here: a mob summoned inside one suffocates. The corner keeps the fill from failing in open air.
+      { op: "setblock", label: "corner", pos: [40, 110, 8], block: "minecraft:stone" },
+      command("air", "fill 0 100 -3 40 110 8 minecraft:air"),
       command("summon the ridable mob", `summon ${type} 0.5 100 0.5 {NoAI:1b,NoGravity:1b}`),
       command("summon the other mob", `summon ${MOD}:cart 0.5 100 4.5 {NoAI:1b,NoGravity:1b}`),
       wait(100),

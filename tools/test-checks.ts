@@ -21,6 +21,7 @@ const EXCLUDED: Record<string, Record<string, string>> = {
     "bubble-other-check": "runs Gradle on a built project (manual)",
     "rename-real-check": "needs a project dir argument (a real project)",
     "q413-tasit-check": "needs the converted tasit_modu copy as an argument (local project, not in the repo)",
+    "q486-q489-runtime-check": "heavy: Gradle and a dedicated server per engine, needs engine names",
   },
   mcp: {
     "client": "helper, not a test",

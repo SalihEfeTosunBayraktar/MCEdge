@@ -13,7 +13,6 @@ import { ExportDialog } from "./components/ExportDialog.tsx";
 import { NewTaskDialog } from "./components/AgentTasks.tsx";
 import { LocalizationView } from "./components/LocalizationView.tsx";
 import { MenuBar } from "./components/MenuBar.tsx";
-import { useStoredFlag } from "./hooks/useStoredFlag.ts";
 import { CODE_SECTIONS, Rail, type Section } from "./components/Rail.tsx";
 import { GitView } from "./git/GitView.tsx";
 import { ResourcesView } from "./components/ResourcesView.tsx";
@@ -67,7 +66,6 @@ const CodeWorkspace = lazy(() => import("./code/CodeWorkspace.tsx").then((m) => 
 const LEGACY_THEME_KEY = "mcedge.theme";
 
 export function App() {
-  const [railWide, setRailWide] = useStoredFlag("rail.wide", false);
   const [snapshot, setSnapshot] = useState<ProjectSnapshot>();
   /**
    * A snapshot a save or reload of the open project brings back. One that arrives after that project was closed or
@@ -141,13 +139,12 @@ export function App() {
     void api.setTitleBarTheme(next.look === "modern" ? `modern-${next.theme}` : next.theme);
   };
   const theme = preferences?.theme ?? "dark";
-  // Choosing a layout preset (Q429) applies what CSS cannot: Focus collapses the left menu and closes the panels. The first value (loaded preferences) is not a choice.
+  // Choosing a layout preset (Q429) applies what CSS cannot: Focus closes the panels. The first value (loaded preferences) is not a choice.
   const layout = preferences && layoutOf(preferences);
   const seenLayout = useRef<LayoutId>(undefined);
   useEffect(() => {
     if (!layout) return;
     if (seenLayout.current && seenLayout.current !== layout) {
-      if (LAYOUTS[layout].collapseRail) setRailWide(false);
       if (LAYOUTS[layout].closePanels) (setBottomPanel(undefined), setAgentsPanel(undefined));
     }
     seenLayout.current = layout;
@@ -507,8 +504,6 @@ export function App() {
     closeEditor: activeTab ? () => closeTabs([activeTab]) : undefined,
     back: () => walk(-1),
     forward: () => walk(1),
-    hasRail: !!snapshot || !!code,
-    toggleRail: () => setRailWide(!railWide),
     toggleTheme: () => preferences && setPreferences({ ...preferences, theme: theme === "dark" ? "light" : "dark" }),
     toggleSimpleMode: () => preferences && setPreferences({ ...preferences, mode: preferences.mode === "simple" ? "advanced" : "simple" }),
     go: (next) => (setOpen(undefined), setPainting(undefined), setSection(next)),
@@ -533,7 +528,7 @@ export function App() {
   };
 
   // App-wide shortcuts (Help > Keyboard shortcuts): F5 run, Shift+F5 stop, Ctrl+B build, Ctrl+Shift+B build all, Ctrl+E export,
-  // Ctrl+N new element, Ctrl+F the section's search, Ctrl+W close the editor (KUYRUK 128), Ctrl+, preferences (Q254), Ctrl+\ the left menu (Q352). Enter, F2 and Delete belong to the element list.
+  // Ctrl+N new element, Ctrl+F the section's search, Ctrl+W close the editor (KUYRUK 128), Ctrl+, preferences (Q254). Enter, F2 and Delete belong to the element list.
   const cmdRef = useRef(cmd);
   cmdRef.current = cmd;
   useEffect(() => {
@@ -542,10 +537,8 @@ export function App() {
       const plain = e.ctrlKey && !e.shiftKey && !e.altKey;
       // Ctrl+N, Ctrl+F and Ctrl+W wait while a dialog is open.
       const free = !document.querySelector(".backdrop");
-      // Ctrl+\ (on a Turkish keyboard AltGr+-, which reports Ctrl+Alt) collapses or expands the left menu.
       const action =
-        e.ctrlKey && !e.shiftKey && !e.metaKey && e.key === "\\" ? free && c.hasRail && c.toggleRail
-        : e.key === "F5" ? (e.shiftKey ? c.running && c.stop : c.canRun && c.run)
+        e.key === "F5" ? (e.shiftKey ? c.running && c.stop : c.canRun && c.run)
         : e.ctrlKey && e.code === "KeyB" ? c.canBuild && (() => c.build(e.shiftKey))
         : plain && e.code === "KeyE" ? c.canBuild && c.exportJar
         : plain && e.code === "KeyN" ? free && c.hasProject && c.newElement
@@ -700,7 +693,7 @@ export function App() {
       <MenuBar cmd={cmd} projectName={snapshot?.project.mod.name ?? code?.name} engines={code ? [] : projectEngines} engineId={engineId} onEngineChange={chooseEngine} />
       {!preferences || typesLoaded !== languageCode ? null : code ? (
         <div className="body">
-          <Rail wide={railWide} onToggle={cmd.toggleRail} active={codeSection} sections={CODE_SECTIONS} onSelect={(s) => setCodeSection(s === "git" ? "git" : "code")} />
+          <Rail active={codeSection} sections={CODE_SECTIONS} onSelect={(s) => setCodeSection(s === "git" ? "git" : "code")} />
           <main className="content">
             <SectionName.Provider value={t(`section.${codeSection}`)}>
             {/* The editor stays mounted while the Git view is shown, so open tabs and unsaved edits survive. */}
@@ -720,9 +713,9 @@ export function App() {
           tourOffer={preferences.level === "new" && !preferences.tour ? { onStart: cmd.startTour, onDecline: () => setPreferences({ ...preferences, tour: { status: "skipped" } }) } : undefined} />
       ) : (
         <div className="body">
-          <Rail wide={railWide} onToggle={cmd.toggleRail} active={section} onSelect={cmd.go}
+          <Rail active={section} onSelect={cmd.go}
             editors={(s) => (
-              <SectionEditors snapshot={snapshot} section={s} sectionName={t(`section.${s}`)} tabs={tabs} active={activeTab} wide={railWide}
+              <SectionEditors snapshot={snapshot} section={s} sectionName={t(`section.${s}`)} tabs={tabs} active={activeTab}
                 closed={closedGroups} onToggleGroup={toggleGroup} onShow={showTab} onClose={closeTabs} onSaveClose={(key) => void saveAndClose(key)} onReveal={revealTab} />
             )} />
           <main className={`content ${tabs.length ? "withtabs" : ""}`}>

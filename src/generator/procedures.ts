@@ -3,7 +3,7 @@ import { typeRegistry } from "../elements/registry.ts";
 import { compileProcedure, defaultValue, type CompiledProcedure, type CompileIssue, type CompileScope, type ProcEnv, type Segment } from "../procedures/compile.ts";
 import { ImportSet } from "../procedures/javaNames.ts";
 import { DEPENDENCIES, type Dependency } from "../procedures/model.ts";
-import { compileScope, globalVars, type FieldUse } from "../procedures/project.ts";
+import { compileScope, globalVars, syncsVariables, type FieldUse } from "../procedures/project.ts";
 import { BLOCK_PLACE_LISTENERS, HOE_USE_LISTENERS } from "../procedures/triggers.ts";
 import { FABRIC_HOOKS, hookMixins, hookSource, usedHooks } from "../procedures/fabricHooks.ts";
 import { structurePartSource } from "./structures.ts";
@@ -127,7 +127,7 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
   if (signs) segments.push(...signSegments(penv));
   const listensToPlace = qualified.some((t) => t.includes(BLOCK_PLACE_LISTENERS));
   const listensToHoe = qualified.some((t) => t.includes(HOE_USE_LISTENERS));
-  const syncsVars = vars.length > 0;
+  const syncsVars = syncsVariables(project);
   // GUI labels whose text procedure runs on the server: the menu sends each text when it changes (KUYRUK 105).
   const syncsGuiText = (env.generated.gui ?? []).some((g) => guiServerTexts(g, scope).length > 0);
   if (syncsGuiText) segments.push({ name: GUI_TEXT_SEGMENT, path: "gui_text", direction: "toClient", fields: [{ name: "menu", type: "number" }, { name: "index", type: "number" }, { name: "text", type: "text" }], method: "receive", owner: guiTextClass(penv) });

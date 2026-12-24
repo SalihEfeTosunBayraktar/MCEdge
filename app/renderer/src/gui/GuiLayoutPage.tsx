@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { visibility, type FieldDef, type GroupDef } from "../../../../src/elements/model.ts";
 import type { Element, ProjectSnapshot } from "../../../shared/api.ts";
 import { FieldList, type FormContext } from "../components/ElementFields.tsx";
+import { TitleRow } from "../components/TitleRow.tsx";
 import { Icon, type IconName } from "../components/Icon.tsx";
 import { Texture } from "../components/Texture.tsx";
 import { ActionButton, ContextMenu, Dialog, FormGroup, FormRow, MenuList, type MenuItem, Separator, ShortcutsButton } from "../components/ui.tsx";
@@ -759,7 +760,7 @@ export function GuiLayoutPage({ snapshot, typeId, draft, ctx, layout, groups, al
       {page === "settings" && (
         <div className="gpage" role="region" aria-label={t(overlay ? "gui.page.overlay" : "gui.page.settings")}>
           <div className="gpagebody form procform guiform guisettings">
-            <ScreenSettings groups={groups} layoutKey={layout.key} all={all} draft={draft} ctx={ctx} onChange={onChange} />
+            <ScreenSettings typeId={typeId} groups={groups} layoutKey={layout.key} all={all} draft={draft} ctx={ctx} onChange={onChange} />
           </div>
         </div>
       )}
@@ -1397,7 +1398,8 @@ function MultiWidgetForm({ list, layers, overlay, ctx, layoutKey, onLayer, onLoc
 }
 
 /** The element's other fields (size, inventory offset, background, grid, triggers) in their groups. */
-function ScreenSettings({ groups, layoutKey, all, draft, ctx, onChange }: {
+function ScreenSettings({ typeId, groups, layoutKey, all, draft, ctx, onChange }: {
+  typeId: string;
   groups: GroupDef[];
   layoutKey: string;
   all: FieldDef[];
@@ -1409,6 +1411,9 @@ function ScreenSettings({ groups, layoutKey, all, draft, ctx, onChange }: {
   const visible = visibility(scope);
   return (
     <>
+      <FormGroup title={t("group.element")}>
+        <TitleRow typeId={typeId} draft={draft} onChange={onChange} />
+      </FormGroup>
       {groups.map((g) => {
         const fields = g.fields.filter((f) => f.key !== layoutKey);
         if (!fields.some((f) => visible(f.key))) return null;

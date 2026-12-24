@@ -555,7 +555,7 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       aixml: ai(["ai_float"], ["ai_attack_melee", { speed: 1.3, longMemory: true }], ["ai_attack_range_melee", { range: 3 }], ["ai_leap"], ["ai_hurt_by_target", { callHelp: true }], ["ai_target_entity", { entity: "minecraft:player", mustSee: true }], ["ai_target_entity", { entity: "minecraft:pig", condition: "always" }], ["ai_target_entity", { entity: "ruby_sheep" }], ["ai_avoid_entity", { entity: "minecraft:creeper" }], ["ai_avoid_entity", { entity: "minecraft:player" }], ["ai_wander_avoid_water", { speed: 0.9, continueCondition: "always" }], ["ai_watch_entity", { entity: "minecraft:player" }], ["ai_watch_entity", { entity: "minecraft:cow" }], ["ai_look_around"], ["ai_doors_open", { mode: "open_and_close" }], ["ai_doors_break"], ["ai_break_blocks", { block: "minecraft:sand" }], ["ai_restrict_sun"], ["ai_move_indoors"], ["ai_find_water"], ["ai_breathe_air"], ["ai_climb_powder_snow"], ["ai_attack_procedure", { procedure: "entity_log" }], ["ai_follow_mob"], ["ai_follow_boat"], ["ai_eat_grass"], ["ai_panic"]) },
     ruby_sheep: { mobName: "Ruby Sheep", mobModelName: "Cow", mobBehaviourType: "Creature", mobSpawningType: "creature", breedable: true, tameable: true, breedTriggerItems: [{ item: "ruby" }, { item: "#minecraft:flowers" }], mobModelTexture: "textures/ruby_block.png", doesDespawnWhenIdle: false, mobCreatureType: "UNDEAD", onRightClickedOn: "entity_log",
       ridable: true, canControlForward: true, canControlStrafe: true, guiBoundTo: "ruby_gui", inventorySize: 3, inventoryStackSize: 16,
-      aixml: ai(["ai_float"], ["ai_panic", { speed: 1.4 }], ["ai_breed"], ["ai_tempt", { item: "ruby" }], ["ai_tempt", { item: "#minecraft:flowers", scared: true }], ["ai_follow_parent"], ["ai_follow_owner"], ["ai_owner_hurt_by_target"], ["ai_owner_hurt_target"], ["ai_wander"]) },
+      aixml: ai(["ai_float"], ["ai_panic", { speed: 1.4 }], ["ai_breed"], ["ai_tempt", { item: "ruby" }], ["ai_tempt", { item: "#minecraft:flowers", scared: true }], ["ai_follow_parent"], ["ai_follow_owner"], ["ai_owner_hurt_by_target"], ["ai_owner_hurt_target"], ["ai_stay_near_home", { radius: 12, speed: 0.9 }], ["ai_wander"]) },
     ruby_bat: { mobModelTexture: "textures/ruby_block.png", mobName: "Ruby Bat", mobModelName: "Ghast", visualScale: 0.3, modelWidth: 0.8, modelHeight: 0.8, flyingMob: true, mobSpawningType: "ambient", restrictionBiomes: [{ biome: "#minecraft:is_overworld" }],
       ranged: true, rangedAttackItem: "ruby", rangedAttackInterval: 30, sensitiveToVibration: true, vibrationalEvents: [{ event: "minecraft:step" }, { event: "minecraft:block_place" }], vibrationSensitivityRadius: 12, onReceivedVibration: "plain_log", canReceiveVibrationCondition: "always",
       aixml: ai(["ai_fly_random", { speed: 1 }], ["ai_attack_fly", { speed: 1.2 }], ["ai_target_entity", { entity: "minecraft:player" }], ["ai_doors_open"]) },
@@ -936,6 +936,24 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     energymove: { commandName: "energymove", permissionLevel: "No requirement", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
       ...[300, 5000].map((amount) => ({ block: "log", inputs: { text: joinAll(`[energy] moved ${amount} -> `, fromNumber({ block: "block_energy_move", inputs: { x: 0, y: 100, z: 14, x2: 1, y2: 100, z2: 14, amount } })) } })),
       { block: "log", inputs: { text: joinAll("[energy] move result ", fromNumber({ block: "block_energy", fields: { what: "stored" }, inputs: { x: 0, y: 100, z: 14 } }), " ", fromNumber({ block: "block_energy", fields: { what: "stored" }, inputs: { x: 1, y: 100, z: 14 } })) } },
+    ] }] } },
+    // Q477 (q477-firework-runtime.sh): one rocket with all five shapes; names and hex colours, an unknown word, no colour.
+    skyprobe: { commandName: "skyprobe", permissionLevel: "No requirement", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
+      { block: "firework_launch", inputs: { x: 8.5, y: 100, z: 8.5, flight: 2, explosions: [
+        { block: "firework_explosion", fields: { shape: "large_ball" }, inputs: { colors: "#ff0000, blue, nonsense", fade: "FFFFFF", trail: true, twinkle: false } },
+        { block: "firework_explosion", fields: { shape: "star" }, inputs: { colors: "#00ff00", fade: "", trail: false, twinkle: true } },
+        { block: "firework_explosion", fields: { shape: "creeper" }, inputs: { colors: "" } },
+        { block: "firework_explosion", fields: { shape: "burst" } },
+        { block: "firework_explosion", fields: { shape: "small_ball" } },
+      ] } },
+    ] }] } },
+    // Q481 (q481-realtime-runtime.sh): the real clock parts, and seconds until one minute past the next full hour's date.
+    clockprobe: { commandName: "clockprobe", permissionLevel: "No requirement", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
+      { block: "log", inputs: { text: joinAll("[clock]", ...["year", "month", "day", "hour", "minute", "second", "epoch_seconds"].flatMap((part) => [" ", fromNumber({ block: "real_time", fields: { part } })])) } },
+      { block: "log", inputs: { text: joinAll("[clock] until ", fromNumber({ block: "real_seconds_until", inputs: {
+        year: { block: "real_time", fields: { part: "year" } }, month: { block: "real_time", fields: { part: "month" } },
+        day: { block: "real_time", fields: { part: "day" } }, hour: { block: "math_arithmetic", fields: { op: "ADD" }, inputs: { a: { block: "real_time", fields: { part: "hour" } }, b: 1 } } } }),
+        " past ", fromNumber({ block: "real_seconds_until", inputs: { year: 2000, month: 1, day: 1 } })) } },
     ] }] } },
     rubyop: { commandName: "rubyop", type: "MULTIPLAYER_ONLY", permissionLevel: "2" },
     rubyclient: { commandName: "rubyclient", type: "CLIENTSIDE", argsxml: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [

@@ -108,7 +108,6 @@
 :root[data-look="modern"] .msep { border-top: 1px solid var(--line); margin: 5px 4px; }
 :root[data-look="modern"] .rtab { width: calc(100% - 8px); margin: 0 4px 2px; border-radius: var(--r); }
 :root[data-look="modern"] .rtab.on { background: var(--sel-strong); color: var(--accent); box-shadow: none; }
-:root[data-look="modern"] .rtoggle { width: calc(100% - 8px); margin-inline: 4px; border-radius: var(--r); }
 :root[data-look="modern"] .abtn.primary { background: var(--accent); color: var(--accent-fg); box-shadow: none; font-weight: 600; }
 :root[data-look="modern"] .abtn.primary:hover:not(:disabled) { background: var(--accent-2); }
 :root[data-look="modern"] .runbtn.go { color: var(--accent); }

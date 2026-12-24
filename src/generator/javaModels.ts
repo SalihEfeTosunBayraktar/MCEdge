@@ -6,6 +6,7 @@ import { idClass, idExpr, jfloat, jstr, pascal } from "./java.ts";
 import { animatorClass, findAnimation, loadModel, modelClass, modelExists, modelOutputs } from "./mob/models.ts";
 import { projectModelKind } from "./models.ts";
 import { procedureBuild, procedureCallById } from "./procedures.ts";
+import { stateCondition, stateHelper, type StateRow } from "./states.ts";
 import type { GenEnv, JavaSourceFile } from "./typeModule.ts";
 
 /**
@@ -14,7 +15,10 @@ import type { GenEnv, JavaSourceFile } from "./typeModule.ts";
  *
  * Blocks (model type 4) get a block entity (the inventory block entity, without slots when the block has none) and a
  * block entity renderer that draws the model turned to the block's facing, with the element's animations playing
- * while their condition holds (MCEdge's keyframe sampler, <Mod>Animator). Items, tools (also a shield's blocking
+ * while their condition holds (MCEdge's keyframe sampler, <Mod>Animator). Q478: an animation with a condition is timed
+ * from when the condition turned true (so a non-looping one plays once), one started by procedures ("play block
+ * animation", a block event the server sends to watching clients) from when it was started; one without either runs on
+ * world time. State rows of the Java model type draw the model with their own texture. Items, tools (also a shield's blocking
  * model) and the items of such blocks are drawn by an item renderer: Forge 1.16.5's ItemStackTileEntityRenderer
  * (builtin/entity item model), and on 1.21.5 and 26.3 a special model renderer ("minecraft:special" item model)
  * registered through NeoForge's event or, on Fabric, which has no API for it, a client mixin.
@@ -25,7 +29,7 @@ import type { GenEnv, JavaSourceFile } from "./typeModule.ts";
 
 const usages = new WeakMap<object, Map<string, Uses>>();
 interface ItemUse { key: string; model: string; texture: string; blocking?: { model: string }; animations?: Record<string, unknown>[] }
-interface BlockUse { block: Element; model: string; texture: string; translucent: boolean }
+interface BlockUse { block: Element; model: string; texture: string; translucent: boolean; states: { when: string; texture: string }[] }
 interface Uses { items: ItemUse[]; blocks: BlockUse[] }
 function uses(env: GenEnv): Uses {
   const perProject = usages.get(env.generated) ?? new Map<string, Uses>();
@@ -93,8 +97,85 @@ export function javaBlockModel(env: GenEnv, block: Element, texture: string): bo
     procedureBuild(env).warnings.push(`block/${block.id}: Java model "${model}" is not a project model (models/${model}.java or .bbmodel); the block is drawn as a cube`);
     return false;
   }
-  uses(env).blocks.push({ block, model, texture, translucent: block.hasTransparency === true && block.transparencyType === "TRANSLUCENT" });
+  uses(env).blocks.push({ block, model, texture, translucent: block.hasTransparency === true && block.transparencyType === "TRANSLUCENT", states: [] });
   return true;
+}
+
+/** State rows of the Java model type (4): the renderer draws the model with the row's texture while the row matches. */
+export function javaBlockStates(env: GenEnv, block: Element, rows: StateRow[]): void {
+  const use = uses(env).blocks.find((b) => b.block.id === block.id);
+  if (!use) return;
+  use.states = rows.filter((r) => Number(r.row.renderType) === 4).map((r) => ({ when: stateCondition(r), texture: `${env.modId}:textures/block/${block.id}_state${r.index}.png` }));
+}
+
+// ---- Q478: block animation timing
+
+/** How a block animation row starts: always (world time), when its condition turns true, or from procedures. */
+type BlockAnimMode = "always" | "condition" | "procedure";
+const rowMode = (row: Record<string, unknown>): BlockAnimMode => (row.trigger === "procedure" ? "procedure" : row.condition ? "condition" : "always");
+const blockAnimRows = (block: Element) => (Array.isArray(block.animations) ? (block.animations as Record<string, unknown>[]) : []);
+/** Whether the block is a Java model block whose animations are timed per block entity (Q478). */
+export const timedJavaBlock = (block: Element) =>
+  !String(block.blockBase ?? "") && Number(block.renderType) === 4 && blockAnimRows(block).some((row) => rowMode(row) !== "always");
+
+/** Java's String.hashCode, folded to the 16 bits a block event carries (event id: high byte, parameter: low byte). */
+export function animationKey(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (Math.imul(h, 31) + name.charCodeAt(i)) | 0;
+  return h & 0xffff;
+}
+
+/**
+ * Block entity members of a timed Java model block: the start tick of each animation row (-1 while it is off; on the
+ * client also set by the renderer from the row's condition) and the block event "play block animation" sends.
+ */
+export function javaBlockEntityAnimation(env: GenEnv, block: Element): string {
+  if (!timedJavaBlock(block)) return "";
+  const rows = blockAnimRows(block);
+  const played = rows.map((row, slot) => ({ slot, key: animationKey(String(row.animation ?? "")), mode: rowMode(row) })).filter((r) => r.mode === "procedure");
+  const keys = new Map<number, number>();
+  for (const r of played) {
+    const other = keys.get(r.key);
+    if (other !== undefined && String(rows[other].animation) !== String(rows[r.slot].animation)) {
+      procedureBuild(env).warnings.push(`block/${block.id}: animations "${String(rows[other].animation)}" and "${String(rows[r.slot].animation)}" share a block event key; rename one`);
+    }
+    keys.set(r.key, r.slot);
+  }
+  const level = env.mc === "1.16.5" ? "this.level" : "this.getLevel()";
+  return `
+    /** Game tick each animation row started at, or -1 while it is off (Q478). */
+    public final long[] mcedgeAnimationStart = new long[] {${rows.map(() => "-1L").join(", ")}};
+
+    /** Block event of "play block animation": (event id << 8 | parameter) is the animation's key; restarts its rows. */
+    @Override
+    public boolean triggerEvent(int id, int param) {
+        int key = (id & 0xFF) << 8 | (param & 0xFF);
+        boolean played = false;
+${played.map((r) => `        if (key == ${r.key}) { this.mcedgeAnimationStart[${r.slot}] = ${level} == null ? 0L : ${level}.getGameTime(); played = true; }`).join("\n")}
+        return played || super.triggerEvent(id, param);
+    }
+`;
+}
+
+/** Block member passing block events to the block entity (the block is not a vanilla entity block subclass). */
+export function javaBlockEventMember(env: GenEnv, block: Element): string {
+  if (!timedJavaBlock(block)) return "";
+  if (env.mc === "1.16.5") {
+    return `
+    @Override
+    public boolean triggerEvent(net.minecraft.block.BlockState state, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, int id, int param) {
+        net.minecraft.tileentity.TileEntity blockEntity = world.getBlockEntity(pos);
+        return blockEntity != null && blockEntity.triggerEvent(id, param);
+    }
+`;
+  }
+  return `
+    @Override
+    protected boolean triggerEvent(net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, int id, int param) {
+        net.minecraft.world.level.block.entity.BlockEntity blockEntity = world.getBlockEntity(pos);
+        return blockEntity != null && blockEntity.triggerEvent(id, param);
+    }
+`;
 }
 
 export interface JavaModelOutputs { sources: JavaSourceFile[]; clientInit: string[]; mixins: { id: string; code: string; client?: boolean }[] }
@@ -126,20 +207,37 @@ ${renderers.map((r) => `            event.register(${idExpr(env, `${env.modId}:$
 
 const rendererName = (b: BlockUse) => `${pascal(b.block.id)}BlockRenderer`;
 
-/** Animation statements for `bones` at `seconds`, each guarded by its condition flag `playing[i]`. */
-function animations(env: GenEnv, b: BlockUse): { index: number; speed: string; cond?: string }[] {
+interface BlockAnim { index: number; speed: string; slot: number; mode: BlockAnimMode; cond?: string }
+
+/** Animation rows of a block that are in its model, with their row slot and how they start. */
+function animations(env: GenEnv, b: BlockUse): BlockAnim[] {
   const m = loadModel(env, b.model);
-  const rows = Array.isArray(b.block.animations) ? (b.block.animations as Record<string, unknown>[]) : [];
+  const rows = blockAnimRows(b.block);
   const deps = { x: "pos.getX()", y: "pos.getY()", z: "pos.getZ()", world: "world", blockstate: "blockstate" };
-  return rows.flatMap((row) => {
+  return rows.flatMap((row, slot) => {
     const index = findAnimation(m, String(row.animation ?? ""));
     if (index < 0) {
       procedureBuild(env).warnings.push(`block/${b.block.id}: animation "${String(row.animation ?? "")}" is not in project model "${b.model}"`);
       return [];
     }
-    const cond = procedureCallById(env, row.condition, deps, `block/${b.block.id}: animation condition`, "logic");
-    return [{ index, speed: jfloat(Number(row.speed) || 1), cond }];
+    const mode = rowMode(row);
+    const cond = mode === "condition" ? procedureCallById(env, row.condition, deps, `block/${b.block.id}: animation condition`, "logic") : undefined;
+    return [{ index, speed: jfloat(Number(row.speed) || 1), slot, mode: mode === "condition" && !cond ? "always" : mode, cond }];
   });
+}
+
+/**
+ * Per row, with world, pos, blockstate and blockEntity in scope: the statement updating its start tick from the
+ * condition (on/off edges), whether it plays and its time in seconds.
+ */
+function timing(a: BlockAnim): { update?: string; playing: string; seconds: string } {
+  const start = `blockEntity.mcedgeAnimationStart[${a.slot}]`;
+  if (a.mode === "always") return { playing: "true", seconds: "(now + partialTicks) / 20.0F" };
+  return {
+    update: a.mode === "condition" ? `if (${a.cond}) { if (${start} < 0L) ${start} = now; } else ${start} = -1L;` : undefined,
+    playing: `${start} >= 0L`,
+    seconds: `(now - ${start} + partialTicks) / 20.0F`,
+  };
 }
 
 /** Animations of an item's Java model; conditions run on the client with the local player and the stack. */
@@ -179,10 +277,21 @@ function blockRenderer(env: GenEnv, b: BlockUse): JavaSourceFile {
   const anims = animations(env, b);
   const id = idClass(env);
   const texture = idExpr(env, b.texture);
-  const apply = (bones: string, seconds: string, playing: (i: number) => string) => anims.map((a, i) => {
-    const call = `${A}.apply(${bones}, ${M}.ANIMATIONS[${a.index}], ${seconds} * ${a.speed}, 1.0F);`;
-    return a.cond ? `if (${playing(i)}) ${call}` : call;
-  });
+  const S = env.mc === "1.16.5" ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
+  const times = anims.map(timing);
+  const updates = times.flatMap((t) => (t.update ? [t.update] : []));
+  const call = (bones: string, a: BlockAnim, seconds: string) => `${A}.apply(${bones}, ${M}.ANIMATIONS[${a.index}], ${seconds} * ${a.speed}, 1.0F);`;
+  // 1.16.5 and 1.21.5 pose the model while drawing: start ticks, then each playing row.
+  const pose = anims.length
+    ? `        if (world != null) {\n            long now = world.getGameTime();\n${[...updates, ...anims.map((a, i) => (times[i].playing === "true" ? "" : `if (${times[i].playing}) `) + call("this.model.bones", a, times[i].seconds))].map((l) => `            ${l}`).join("\n")}\n        }`
+    : "";
+  // State rows of the Java model type: the model with their texture (Q478).
+  const textures = `    private static final ${id} TEXTURE = ${texture};${b.states.map((s, i) => `\n    private static final ${id} TEXTURE_${i} = ${idExpr(env, s.texture)};`).join("")}`;
+  const textureMethod = `    /** Texture of the block state: the first matching Java model state row's, or the block's. */
+    private static ${id} texture(${S} state) {
+${b.states.map((s, i) => `        if (${s.when}) return TEXTURE_${i};\n`).join("")}        return TEXTURE;
+    }
+${b.states.length ? stateHelper(env) : ""}`;
   let code: string;
   if (env.mc === "1.16.5") {
     const type = b.translucent ? "entityTranslucent" : "entityCutoutNoCull";
@@ -190,7 +299,7 @@ function blockRenderer(env: GenEnv, b: BlockUse): JavaSourceFile {
 
 /** Generated by MCEdge: draws ${b.block.id} with its Java model (models/${b.model}). */
 public class ${cls} extends net.minecraft.client.renderer.tileentity.TileEntityRenderer<${BE}> {
-    private static final ${id} TEXTURE = ${texture};
+${textures}
     private final ${M}<net.minecraft.entity.Entity> model = new ${M}<>();
 
     public ${cls}(net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher dispatcher) {
@@ -202,18 +311,18 @@ public class ${cls} extends net.minecraft.client.renderer.tileentity.TileEntityR
         net.minecraft.world.World world = blockEntity.getLevel();
         net.minecraft.util.math.BlockPos pos = blockEntity.getBlockPos();
         net.minecraft.block.BlockState blockstate = blockEntity.getBlockState();
-        float seconds = world == null ? 0.0F : (world.getGameTime() + partialTicks) / 20.0F;
         this.model.resetBones();
-${world(anims.length, apply("this.model.bones", "seconds", (i) => `(${anims[i].cond})`))}
+${pose}
         pose.pushPose();
         pose.translate(0.5D, 0.0D, 0.5D);
         pose.mulPose(net.minecraft.util.math.vector.Vector3f.YP.rotationDegrees(180.0F - yaw(blockstate)));
         pose.translate(0.0D, 1.5D, 0.0D);
         pose.scale(-1.0F, -1.0F, 1.0F);
-        this.model.renderToBuffer(pose, buffers.getBuffer(net.minecraft.client.renderer.RenderType.${type}(TEXTURE)), light, overlay, 1.0F, 1.0F, 1.0F, 1.0F);
+        this.model.renderToBuffer(pose, buffers.getBuffer(net.minecraft.client.renderer.RenderType.${type}(texture(blockstate))), light, overlay, 1.0F, 1.0F, 1.0F, 1.0F);
         pose.popPose();
     }
 
+${textureMethod}
 ${yawMethod(env)}
 }
 `;
@@ -223,7 +332,7 @@ ${yawMethod(env)}
 
 /** Generated by MCEdge: draws ${b.block.id} with its Java model (models/${b.model}). */
 public class ${cls} implements net.minecraft.client.renderer.blockentity.BlockEntityRenderer<${BE}> {
-    private static final ${id} TEXTURE = ${texture};
+${textures}
     private final ${M} model = new ${M}(${M}.createBodyLayer().bakeRoot());
 
     public ${cls}(net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider.Context context) {
@@ -234,41 +343,49 @@ public class ${cls} implements net.minecraft.client.renderer.blockentity.BlockEn
         net.minecraft.world.level.Level world = blockEntity.getLevel();
         net.minecraft.core.BlockPos pos = blockEntity.getBlockPos();
         net.minecraft.world.level.block.state.BlockState blockstate = blockEntity.getBlockState();
-        float seconds = world == null ? 0.0F : (world.getGameTime() + partialTicks) / 20.0F;
         this.model.resetBones();
-${world(anims.length, apply("this.model.bones", "seconds", (i) => `(${anims[i].cond})`))}
+${pose}
         pose.pushPose();
         pose.translate(0.5D, 0.0D, 0.5D);
         pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180.0F - yaw(blockstate)));
         pose.translate(0.0D, 1.5D, 0.0D);
         pose.scale(-1.0F, -1.0F, 1.0F);
-        this.model.renderToBuffer(pose, buffers.getBuffer(net.minecraft.client.renderer.RenderType.${type}(TEXTURE)), light, overlay);
+        this.model.renderToBuffer(pose, buffers.getBuffer(net.minecraft.client.renderer.RenderType.${type}(texture(blockstate))), light, overlay);
         pose.popPose();
     }
 
+${textureMethod}
 ${yawMethod(env)}
 }
 `;
   } else {
     const type = b.translucent ? "entityTranslucent" : "entityCutout";
-    const S = "net.minecraft.client.renderer.entity.state.LivingEntityRenderState";
+    const LS = "net.minecraft.client.renderer.entity.state.LivingEntityRenderState";
+    const n = Math.max(1, anims.length);
+    const extract = anims.length
+      ? `        if (world != null) {
+            long now = world.getGameTime();
+${[...updates, ...anims.flatMap((_, i) => [`state.pose.playing[${i}] = ${times[i].playing};`, `state.pose.seconds[${i}] = ${times[i].seconds};`])].map((l) => `            ${l}`).join("\n")}
+        } else java.util.Arrays.fill(state.pose.playing, false);`
+      : "";
     code = `package ${pkg};
 
 /** Generated by MCEdge: draws ${b.block.id} with its Java model (models/${b.model}). */
 public class ${cls} implements net.minecraft.client.renderer.blockentity.BlockEntityRenderer<${BE}, ${cls}.State> {
-    private static final ${id} TEXTURE = ${texture};
+${textures}
     private final Model model = new Model(${M}.createBodyLayer().bakeRoot());
 
-    /** What the renderer needs from the block entity: its facing and the animation time and flags. */
+    /** What the renderer needs from the block entity: its facing, texture and the animation times and flags. */
     public static class State extends net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState {
         float yaw = 180.0F;
+        ${id} texture = TEXTURE;
         final Pose pose = new Pose();
     }
 
-    /** The model's state: animation time and which animations play. */
-    public static class Pose extends ${S} {
-        float seconds;
-        final boolean[] playing = new boolean[${Math.max(1, anims.length)}];
+    /** The model's state: each animation's time and whether it plays. */
+    public static class Pose extends ${LS} {
+        final float[] seconds = new float[${n}];
+        final boolean[] playing = new boolean[${n}];
     }
 
     /** The project model with the block's animations. */
@@ -278,10 +395,10 @@ public class ${cls} implements net.minecraft.client.renderer.blockentity.BlockEn
         }
 
         @Override
-        public void setupAnim(${S} state) {
+        public void setupAnim(${LS} state) {
             super.setupAnim(state);
             if (!(state instanceof Pose p)) return;
-${apply("this.bones", "p.seconds", (i) => `p.playing[${i}]`).map((l) => `            ${l}`).join("\n")}
+${anims.map((a, i) => `            if (p.playing[${i}]) ${call("this.bones", a, `p.seconds[${i}]`)}`).join("\n")}
         }
     }
 
@@ -300,8 +417,8 @@ ${apply("this.bones", "p.seconds", (i) => `p.playing[${i}]`).map((l) => `       
         net.minecraft.core.BlockPos pos = blockEntity.getBlockPos();
         net.minecraft.world.level.block.state.BlockState blockstate = blockEntity.getBlockState();
         state.yaw = yaw(blockstate);
-        state.pose.seconds = world == null ? 0.0F : (world.getGameTime() + partialTicks) / 20.0F;
-${anims.map((a, i) => `        state.pose.playing[${i}] = ${a.cond ? `world != null && (${a.cond})` : "true"};`).join("\n")}
+        state.texture = texture(blockstate);
+${extract}
     }
 
     @Override
@@ -311,21 +428,16 @@ ${anims.map((a, i) => `        state.pose.playing[${i}] = ${a.cond ? `world != n
         pose.rotate(com.mojang.math.Axis.YP.rotationDegrees(180.0F - state.yaw));
         pose.translate(0.0D, 1.5D, 0.0D);
         pose.scale(-1.0F, -1.0F, 1.0F);
-        collector.submitModel(this.model, state.pose, pose, net.minecraft.client.renderer.rendertype.RenderTypes.${type}(TEXTURE), state.lightCoords, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 0);
+        collector.submitModel(this.model, state.pose, pose, net.minecraft.client.renderer.rendertype.RenderTypes.${type}(state.texture), state.lightCoords, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 0);
         pose.popPose();
     }
 
+${textureMethod}
 ${yawMethod(env)}
 }
 `;
   }
   return { path: `${pkg.replaceAll(".", "/")}/${cls}.java`, code };
-}
-
-/** Statements run with world, pos and blockstate in scope; conditions only when the world is known. */
-function world(count: number, lines: string[]): string {
-  if (!count) return "";
-  return `        if (world != null) {\n${lines.map((l) => `            ${l}`).join("\n")}\n        }`;
 }
 
 function blockRegistration(env: GenEnv, b: BlockUse): string[] {

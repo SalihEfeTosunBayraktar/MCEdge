@@ -30,6 +30,7 @@ import { SeatPreview, VehicleSeatPreview } from "../models/Lazy3d.tsx";
 import { blockScaleOf, type Scale3 } from "../models/blockScale.ts";
 import { Sprite } from "./Sprite.tsx";
 import { Texture } from "./Texture.tsx";
+import { TitleRow } from "./TitleRow.tsx";
 import { ActionBar, ActionButton, ContextMenu, Dialog, MenuList, Problems, Separator, TabList } from "./ui.tsx";
 import { useRowSnapshot } from "./rowSnapshot.ts";
 
@@ -372,15 +373,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
                         <label>{t("field.id")}</label>
                         <div className="fval"><code>{snapshot.project.mod.id}:{draft.id}</code></div>
                       </div>
-                      {!hasNameField && (
-                        <div className="frow efrow">
-                          <label>{t("field.title")}</label>
-                          <div className="fctl">
-                            <input value={draft.title ?? ""} placeholder={draft.id} onChange={(e) => setField("title", e.target.value)} />
-                            <p className="fhelp">{t("field.titleHelp")}</p>
-                          </div>
-                        </div>
-                      )}
+                      {!hasNameField && <TitleRow typeId={type.id} draft={draft} onChange={setField} />}
                     </section>
                   )}
                   {sectioned(p.groups).map((part) => {

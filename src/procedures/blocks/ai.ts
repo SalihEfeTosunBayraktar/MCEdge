@@ -6,7 +6,7 @@ import { check, dropdown, idField, numField, stmt } from "./dsl.ts";
  * (the first block has the highest priority). The goal code itself is written by the living entity generator
  * (src/generator/mob/ai.ts), which knows the mob class; the code tables here only say where a goal exists:
  * powder snow (1.17) is missing on 1.16.5. In an ordinary procedure these blocks do nothing and are reported.
- * Every goal takes two optional procedures: a start condition and a keep-going condition.
+ * Every goal but ai_stay_near_home takes two optional procedures: a start condition and a keep-going condition.
  */
 
 const ONLY_IN_AI = () => "";
@@ -41,6 +41,8 @@ export const AI_BLOCKS: BlockDef[] = [
   goal("ai_follow_boat"),
   goal("ai_wander", [speed(0.8)]),
   goal("ai_wander_avoid_water", [speed(0.8)]),
+  // Q496: no conditions; its radius also bounds the wandering goals all the time.
+  stmt("ai_stay_near_home", "ai", "server", { fields: [numField("radius", 16), speed(1)], code: ALL }),
   goal("ai_fly_random", [speed(0.8)]),
   goal("ai_swim_random", [speed(1)]),
   goal("ai_look_around"),

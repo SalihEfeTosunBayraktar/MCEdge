@@ -8,6 +8,7 @@ import { projectFileExists } from "../projectFiles.ts";
 import { withFont } from "../fonts.ts";
 import { GUI_SESSION_SEGMENT, GUI_TEXT_SEGMENT, guiServerTexts, guiTextRead, procEnv, procedureBuild, procedureCall, procedureCallById } from "../procedures.ts";
 import { modClassName } from "../registries.ts";
+import { syncsVariables } from "../../procedures/project.ts";
 import { frameIndexExpr, imageKey, textureAnimationsClass, textureAnimationsSource } from "../textureAnimations.ts";
 import type { AnimationSchedule } from "../../resources/textureAnimation.ts";
 import { widgetSchedule } from "../../resources/widgetAnimation.ts";
@@ -1247,7 +1248,7 @@ ${guis.map((g) => `    public static final net.neoforged.neoforge.registries.Def
   const level = legacy ? "player.level" : "player.level()";
   const be = legacy ? "net.minecraft.tileentity.TileEntity" : "net.minecraft.world.level.block.entity.BlockEntity";
   // A screen reads variables as it opens, so they go out before it rather than at the end of the tick.
-  const flush = env.project.variables.length && procedureBuild(env).compiled.size ? `        ${pkg}.procedures.${modClassName(env)}Variables.flush(player);\n` : "";
+  const flush = syncsVariables(env.project) && procedureBuild(env).compiled.size ? `        ${pkg}.procedures.${modClassName(env)}Variables.flush(player);\n` : "";
   const openCall = (g: ElementContext) => {
     const title = text(env, `gui.${env.modId}.${g.id}`);
     const provider = `new ${N.Provider}((id, inventory, p) -> new ${menu(g)}(id, inventory, slots, pos), ${title})`;

@@ -76,6 +76,12 @@ export function asProgram(value: unknown, withStart = true): ProcedureIR {
   return emptyProgram(withStart);
 }
 
+/** The value a logic_boolean field holds, in any letter case; undefined when it is neither true nor false (Q485). */
+export function booleanField(value: unknown): boolean | undefined {
+  const text = String(value ?? "true").trim().toLowerCase();
+  return text === "true" ? true : text === "false" ? false : undefined;
+}
+
 export const isNode = (value: unknown): value is BlockNode =>
   !!value && typeof value === "object" && !Array.isArray(value) && typeof (value as BlockNode).block === "string";
 

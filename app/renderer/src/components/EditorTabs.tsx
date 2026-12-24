@@ -124,18 +124,16 @@ export function useClosedGroups(): [ReadonlySet<string>, (group: string) => void
 /**
  * The open editors of one rail section, under its tab (Q357, Q358): grouped by element type (textures as one group) like
  * the grouped apps of a taskbar. A group's tile shows up to four mini icons of its editors and their count, and folds
- * its entries in or out. Collapsed menu: tiles and entries are icons with the names as tooltips; expanded: the type
- * name and each editor's name. A click shows an editor; Delete, the x or a middle click closes it; the right-click menu
+ * its entries in or out. Tiles and entries are icons with the names as tooltips. A click shows an editor; Delete, the x or a middle click closes it; the right-click menu
  * (Shift+F10) closes it, saves and closes it, closes the others, its group or all, and shows it in its section's list.
  */
-export function SectionEditors({ snapshot, section, sectionName, tabs, active, wide, closed, onToggleGroup, onShow, onClose, onSaveClose, onReveal }: {
+export function SectionEditors({ snapshot, section, sectionName, tabs, active, closed, onToggleGroup, onShow, onClose, onSaveClose, onReveal }: {
   snapshot: ProjectSnapshot;
   section: string;
   sectionName: string;
   /** Every open editor (all sections), in the order they were opened. */
   tabs: TabKey[];
   active?: TabKey;
-  wide: boolean;
   closed: ReadonlySet<string>;
   onToggleGroup: (group: string) => void;
   onShow: (key: TabKey) => void;
@@ -178,11 +176,9 @@ export function SectionEditors({ snapshot, section, sectionName, tabs, active, w
             <button type="button" className="regtile" aria-expanded={open} title={label} aria-label={label}
               onClick={() => onToggleGroup(group)} onContextMenu={(e) => openMenu(e, group)}
               onKeyDown={(e) => (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && openMenu(e, group)}>
-              {wide && <Icon name="chev" size={10} />}
               <span className={`minis n${Math.min(keys.length, 4)}`} aria-hidden="true">
                 {keys.slice(0, 4).map((key) => <TabIcon key={key} snapshot={snapshot} tabKey={key} size={keys.length === 1 ? 16 : 10} />)}
               </span>
-              {wide && <span className="regname">{groupName(group)}</span>}
               <span className="regcount" aria-hidden="true">{keys.length}</span>
             </button>
             {open && keys.map((key) => {
@@ -200,10 +196,6 @@ export function SectionEditors({ snapshot, section, sectionName, tabs, active, w
                     <TabIcon snapshot={snapshot} tabKey={key} size={16} />
                     <span className="etname">{name}</span>
                   </button>
-                  {wide && (
-                    <button type="button" className="etclose" tabIndex={-1} title={t("ctx.closeEntry", { name })} aria-label={t("ctx.closeEntry", { name })}
-                      onClick={() => onClose([key])}><Icon name="close" size={10} /></button>
-                  )}
                 </div>
               );
             })}

@@ -1,6 +1,6 @@
 /**
  * Q352 phase 8: the "after" screenshots of the new layout (not a test, run by hand; listed in run-all's NOT_TESTS).
- * en/tr x dark/light x 100 %/150 % text at 1280x720, each with the left menu collapsed and expanded: the Mod elements
+ * en/tr x dark/light x 100 %/150 % text at 1280x720, the Mod elements
  * grid, the element editor, the GUI editor, the texture editor, Resources and Settings -> design/352/after/.
  *   node tools/ui-test/capture-q352-after.ts
  */
@@ -56,42 +56,39 @@ for (const lang of ["en", "tr"] as const) {
       const app = await launchApp({ project: dir, userData, width: 1280, height: 720 });
       try {
         await app.waitFor(`document.querySelectorAll(".tile").length > 1 && document.querySelector(".rail")`, 30000);
-        for (const menu of ["collapsed", "expanded"]) {
-          if ((menu === "expanded") !== (await app.eval<boolean>(`document.querySelector(".rail").classList.contains("wide")`))) await app.click(".rtoggle");
-          const shot = async (screen: string) => {
-            // The default screenshot of a zoomed window shows only its top-left corner: clip the whole 1280x720 window instead.
-            const r = await app.cdp("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 1280, height: 720, scale: 1 } });
-            const path = resolve(REPO, `${OUT}/${screen}-${tag}-${menu}.png`);
-            mkdirSync(dirname(path), { recursive: true });
-            await app.sleep(150);
-            writeFileSync(path, Buffer.from(r.data, "base64"));
-            count++;
-          };
-          await section(app, "elements");
-          if (!(await app.eval<boolean>(`!!document.querySelector(".tiles")`))) await back(app);
-          await shot("grid");
-          await tile(app, "Ruby Lamp");
-          await app.waitFor(`document.querySelector(".pgsec")`, 15000);
-          await app.sleep(500);
-          await shot("element-editor");
-          await back(app);
-          await tile(app, "machine");
-          await app.waitFor(`document.querySelector(".guistage")`, 15000);
-          await app.sleep(800);
-          await shot("gui-editor");
-          await back(app);
-          await section(app, "resources");
-          await app.sleep(500);
-          await shot("resources");
-          await app.click(".texcell", "zomb.png", { double: true });
-          await app.waitFor(`document.querySelector(".paintcanvas")`, 15000);
-          await app.sleep(800);
-          await shot("texture-editor");
-          await back(app);
-          await section(app, "settings");
-          await app.sleep(500);
-          await shot("settings");
-        }
+        const shot = async (screen: string) => {
+          // The default screenshot of a zoomed window shows only its top-left corner: clip the whole 1280x720 window instead.
+          const r = await app.cdp("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 1280, height: 720, scale: 1 } });
+          const path = resolve(REPO, `${OUT}/${screen}-${tag}.png`);
+          mkdirSync(dirname(path), { recursive: true });
+          await app.sleep(150);
+          writeFileSync(path, Buffer.from(r.data, "base64"));
+          count++;
+        };
+        await section(app, "elements");
+        if (!(await app.eval<boolean>(`!!document.querySelector(".tiles")`))) await back(app);
+        await shot("grid");
+        await tile(app, "Ruby Lamp");
+        await app.waitFor(`document.querySelector(".pgsec")`, 15000);
+        await app.sleep(500);
+        await shot("element-editor");
+        await back(app);
+        await tile(app, "machine");
+        await app.waitFor(`document.querySelector(".guistage")`, 15000);
+        await app.sleep(800);
+        await shot("gui-editor");
+        await back(app);
+        await section(app, "resources");
+        await app.sleep(500);
+        await shot("resources");
+        await app.click(".texcell", "zomb.png", { double: true });
+        await app.waitFor(`document.querySelector(".paintcanvas")`, 15000);
+        await app.sleep(800);
+        await shot("texture-editor");
+        await back(app);
+        await section(app, "settings");
+        await app.sleep(500);
+        await shot("settings");
         console.log(`PASS ${tag}`);
       } catch (e) {
         process.exitCode = 1;

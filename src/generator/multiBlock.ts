@@ -102,7 +102,7 @@ function names(env: GenEnv) {
     ? {
       Block: "net.minecraft.block.Block", Blocks: "net.minecraft.block.Blocks", State: "net.minecraft.block.BlockState", Pos: "net.minecraft.util.math.BlockPos",
       Props: "net.minecraft.block.AbstractBlock.Properties", Int: "net.minecraft.state.IntegerProperty", Reader: "net.minecraft.world.IWorldReader",
-      Level: "net.minecraft.world.World", Player: "net.minecraft.entity.player.PlayerEntity", Direction: "net.minecraft.util.Direction",
+      Level: "net.minecraft.world.World", Accessor: "net.minecraft.world.IWorld", Player: "net.minecraft.entity.player.PlayerEntity", Direction: "net.minecraft.util.Direction",
       client: "level.isClientSide", outside: "net.minecraft.world.World.isOutsideBuildHeight(p)", replaceable: "there.getMaterial().isReplaceable()",
       canPlace: "level.getBlockState(p).getMaterial().isReplaceable()",
     }
@@ -110,7 +110,7 @@ function names(env: GenEnv) {
       Block: "net.minecraft.world.level.block.Block", Blocks: "net.minecraft.world.level.block.Blocks", State: "net.minecraft.world.level.block.state.BlockState",
       Pos: "net.minecraft.core.BlockPos", Props: "net.minecraft.world.level.block.state.BlockBehaviour.Properties",
       Int: "net.minecraft.world.level.block.state.properties.IntegerProperty", Reader: "net.minecraft.world.level.LevelReader",
-      Level: "net.minecraft.world.level.Level", Player: "net.minecraft.world.entity.player.Player", Direction: "net.minecraft.core.Direction",
+      Level: "net.minecraft.world.level.Level", Accessor: "net.minecraft.world.level.LevelAccessor", Player: "net.minecraft.world.entity.player.Player", Direction: "net.minecraft.core.Direction",
       client: "level.isClientSide()", outside: "level.isOutsideBuildHeight(p)", replaceable: "there.canBeReplaced()",
       canPlace: "level.getBlockState(p).canBeReplaced()",
     };
@@ -173,6 +173,10 @@ function overrides(env: GenEnv): string {
 `;
 }
 
+/** Whether procedures call the base class (multiblock_origin), which a mod without multi-blocks then gets too. */
+export const procedureUsesMultiBlocks = (env: GenEnv) =>
+  [...procedureBuild(env).compiled.values()].some((c) => `${c.source}${c.clientSource ?? ""}`.includes(`${modClassName(env)}MultiBlock.`));
+
 /** The shared base class of a mod's multi-blocks. */
 export function multiBlockBase(env: GenEnv): JavaSourceFile {
   const N = names(env);
@@ -215,6 +219,14 @@ public abstract class ${simple} extends ${N.Block} {
     /** The origin of the block that the part at \`pos\` belongs to. */
     public ${N.Pos} origin(${S} state, ${N.Pos} pos) {
         return pos.subtract(offset(state.getValue(part()), quarters(state)));
+    }
+
+    /** One coordinate (0 x, 1 y, 2 z) of the origin of the multi-block whose part is at a position; the position's own where there is none. */
+    public static double originCoordinate(${N.Accessor} level, double x, double y, double z, int axis) {
+        ${N.Pos} pos = ${env.mc === "1.16.5" ? `new ${N.Pos}(x, y, z)` : `${N.Pos}.containing(x, y, z)`};
+        ${S} state = level.getBlockState(pos);
+        if (state.getBlock() instanceof ${simple}) pos = ((${simple}) state.getBlock()).origin(state, pos);
+        return axis == 1 ? pos.getY() : axis == 2 ? pos.getZ() : pos.getX();
     }
 
     /** Whether cell \`part\` of the block at \`origin\` holds that part, facing the same way. */

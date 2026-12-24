@@ -65,6 +65,7 @@ export function procedureWarnings(snapshot: ProjectSnapshot, element: Element, i
         : w.kind === "java_loader" ? t("proc.warn.javaLoader", { loader: w.loader ?? "", engine: engine?.name ?? "" })
         : w.kind === "unknown_variable" ? t("proc.warn.variable")
           : w.kind === "unknown_procedure" ? t("proc.warn.procedure")
+            : w.kind === "invalid_value" ? t("proc.warn.boolean")
             : w.kind === "unknown_block" ? t("proc.warn.unknownBlock", { block: w.block })
               : t("proc.warn.noStart"),
   }));

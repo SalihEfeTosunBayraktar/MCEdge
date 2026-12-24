@@ -201,27 +201,17 @@ input[type="number"]::-webkit-inner-spin-button { opacity: .5; }
 
 /* body: rail + content */
 .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 36px minmax(0, 1fr); }
-/* The wide rail is as wide as its longest name, so no name is cut in any language (KUYRUK 122). */
-.body:has(.rail.wide) { grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); }
 /* The Agents side panel (Q428) is a third column: the workspace keeps its height. */
 .body:has(.agentsdock) { grid-template-rows: minmax(0, 1fr); grid-template-columns: 36px minmax(0, 1fr) minmax(300px, var(--panel-w)); }
-.body:has(.rail.wide):has(.agentsdock) { grid-template-columns: minmax(150px, max-content) minmax(0, 1fr) minmax(300px, var(--panel-w)); }
 .rail { display: flex; flex-direction: column; min-height: 0; padding-top: 6px; border-right: var(--bw) solid var(--edge); overflow: hidden; }
 .rtab { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; flex: none; height: var(--rtab-h); margin-bottom: 2px; overflow: hidden; padding: 0; color: var(--fg-2); }
 .rtab:not(.on):not(:disabled):hover { background: var(--sel); color: var(--fg); }
 .rtab.on { color: var(--accent-fg); background: var(--accent); box-shadow: inset 2px 2px 0 var(--accent-2), inset -2px 0 0 var(--accent-3); font-weight: bold; }
-.rtoggle { display: flex; align-items: center; justify-content: center; width: 100%; height: 22px; flex: none; margin-bottom: 4px; color: var(--fg-3); }
-.rtoggle:hover { background: var(--sel); color: var(--fg); }
-.rtoggle .ico { transform: rotate(-90deg); }
-.rail.wide .rtoggle .ico { transform: rotate(90deg); }
-.rail.wide .rtoggle { justify-content: flex-start; gap: 10px; padding: 0 12px; white-space: nowrap; font-size: 12px; }
 .rgap { display: block; margin-top: auto; height: 0; border-top: var(--bw) dashed var(--line); margin-bottom: 6px; }
 /* Icons only: the names stay for the tooltip and screen readers, but take no room. */
 /* Text for a screen reader only (a keyboard hint, a live announcement). */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.rail:not(.wide) .rlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.rail.wide .rtab { justify-content: flex-start; padding: 0 12px; white-space: nowrap; }
-.rlabel { white-space: nowrap; }
+.rlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .content { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .view { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 
@@ -1137,8 +1127,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .agentsdock { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-left: var(--bw) solid var(--edge); background: var(--surface); box-shadow: inset 2px 0 0 var(--hi); }
 /* On a narrow window the panel floats over the workspace instead of squeezing it. */
 @media (max-width: 900px) {
-  .body:has(.agentsdock), .body:has(.rail.wide):has(.agentsdock) { position: relative; grid-template-columns: 36px minmax(0, 1fr); }
-  .body:has(.rail.wide):has(.agentsdock) { grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); }
+  .body:has(.agentsdock) { position: relative; grid-template-columns: 36px minmax(0, 1fr); }
   .agentsdock { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(var(--panel-w), 92vw); }
 }
 .agentsdock > .panelgrip { position: absolute; left: -3px; top: 0; bottom: 0; float: none; margin: 0; height: auto; }
@@ -1525,10 +1514,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .ctxentry.on { box-shadow: inset 2px 0 0 var(--accent); }
 .ctxlist .ctxshow { flex: 1; min-width: 0; }
 .ctxlist .ctxshow .etname { flex: 1; min-width: 0; }
-.ctxlist .etclose { height: 26px; padding: 0 8px; }
 .ctxlist .ctxall:disabled { color: var(--fg-3); }
-.etclose { display: inline-flex; align-items: center; padding: 2px; color: var(--fg-3); background: none; }
-.etclose:hover { color: var(--danger); }
 
 /* Quick open, Ctrl+K (KUYRUK 136) */
 .backdrop.quickback { align-items: flex-start; padding-top: 72px; }
@@ -1966,7 +1952,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .fcrumbs { flex: none; margin-right: 4px; }
 .fcrumbs .ctxtrail { max-width: 24em; }
 .fcrumbs .crumb:hover { text-decoration: none; }
-/* Q357: the open editors in the left menu, under the project sections; they never widen the wide rail. */
+/* Q357: the open editors in the left menu, under the project sections; they never widen the rail. */
 .rmain { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
 /* Q358: under its section, one tile per group (type or textures) with up to four mini icons, like a taskbar's grouped apps. */
 .capnote { position: fixed; left: 16px; bottom: 36px; z-index: 50; max-width: 360px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--plank-2); color: var(--fg); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); font-size: 12px; }
@@ -1980,21 +1966,13 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .minis.n1 { grid-template-columns: 16px; grid-auto-rows: 16px; padding: 3px; }
 .minis > * { width: 100%; height: 100%; }
 .regcount { position: absolute; right: 1px; bottom: 1px; min-width: 12px; padding: 0 2px; font-size: 10px; line-height: 12px; text-align: center; color: var(--fg); background: var(--bg); }
-.rail.wide .regtile { justify-content: flex-start; padding: 0 8px 0 14px; }
-.rail.wide .regtile .ico { flex: none; transform: rotate(-90deg); }
-.rail.wide .regroup.open .regtile .ico { transform: none; }
-.rail.wide .regcount { position: static; margin-left: auto; background: none; color: var(--fg-3); }
-.regname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.rail.wide .reshow { padding-left: 34px; }
 .reditor { display: flex; align-items: center; height: 28px; }
 .reditor.on { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .reshow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 4px 0 12px; color: var(--fg-2); background: none; }
 .reshow:hover, .reditor.on .reshow { color: var(--fg); }
 .reshow .etname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail:not(.wide) .reshow { justify-content: center; padding: 0; }
-.rail:not(.wide) .reshow .etname { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.reditor .etclose { flex: none; height: 24px; padding: 0 8px; }
-.reditor:not(:hover):not(.on):not(:focus-within) .etclose { opacity: 0; }
+.rail .reshow { justify-content: center; padding: 0; }
+.rail .reshow .etname { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .ctxlead:empty { display: none; }
 .ctxlead .addpop { left: 0; top: calc(100% + 6px); }
 .crumbs li.ctxtrail { flex: 0 1 auto; overflow: hidden; gap: 0; }

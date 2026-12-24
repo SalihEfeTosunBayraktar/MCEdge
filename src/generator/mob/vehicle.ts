@@ -20,6 +20,8 @@ import { names, soundExpr as soundEventExpr } from "./entity.ts";
 /** A mob that is a vehicle: not a monster, no goals of its own, never despawns. */
 export const isVehicle = (e: Element) => e.ridable === true && e.vehicle === true;
 export const isPlane = (e: Element) => isVehicle(e) && movementOf(e) === "plane";
+/** Q484: flies without wings: jump rises, sneak sinks, without a key it stays where it is. */
+export const isHover = (e: Element) => isVehicle(e) && movementOf(e) === "hover";
 
 const EXITS = ["auto", "left", "right", "front", "back"];
 interface Seat { x: number; y: number; z: number; exit: number }
@@ -646,10 +648,10 @@ export function tell(env: GenEnv, player: string, key: string): string {
 }
 
 /** How a vehicle moves (Q409): on the ground, floating on water, or flying. Stored before Q409 as `flight`. */
-export type Movement = "land" | "boat" | "plane";
+export type Movement = "land" | "boat" | "plane" | "hover";
 export function movementOf(e: Element): Movement {
   const value = e.flight === true ? "plane" : str(e.vehicleMovement);
-  return value === "boat" || value === "plane" ? value : "land";
+  return value === "boat" || value === "plane" || value === "hover" ? value : "land";
 }
 
 /** A number field, its default when it was never stored, clamped. */
@@ -668,7 +670,9 @@ export interface DriveParts { fields: string[]; members: string[]; ctor: string[
  * speed (acceleration), the backward key brakes and then reverses, without a key it rolls out; the driver's look or the
  * left and right keys turn it, by at most the turn rate a tick, scaled by the speed on the ground (a standing vehicle does
  * not turn); it never strafes. Water deeper than `maxWaterDepth` floods the engine (no thrust, no fuel use, the driver is
- * told). A boat floats at the water surface and moves only in water; a plane flies above its stall speed.
+ * told). A boat floats at the water surface and moves only in water; a plane flies above its stall speed. A hover
+ * vehicle (Q484) drives like a land one in the air: the jump key rises, the sneak key sinks (the driver gets out with it
+ * only on the ground), without them it keeps its height; with an empty tank it sinks slowly.
  *
  * The server moves the vehicle as before. The driver's client moves it too, each tick in aiStep (the keys act at once
  * instead of a ping later), and keeps its own place while the server's copy, which trails it by the ping, is near; when
@@ -684,6 +688,7 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
   const kind = movementOf(e);
   const plane = kind === "plane";
   const boat = kind === "boat";
+  const hover = kind === "hover";
   const M = j.legacy ? "net.minecraft.util.math.MathHelper" : "net.minecraft.util.Mth";
   const yaw = j.yaw();
   const ground = j.legacy ? "this.onGround" : "this.onGround()";
@@ -793,9 +798,10 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
   const fuel = fuelled ? " && this.mcedgeFuel()" : "";
   const throttleOf = forwardKey ? "driver == null ? 0.0F : mcedgeThrottle(driver)" : "0.0F";
   // Land and water: brake against the way it rolls (no fuel needed), thrust with fuel, else roll out.
-  const speedStep = `if (throttle != 0.0F && speed * throttle < 0.0) speed = throttle > 0.0F ? Math.min(0.0, speed + ${R(brake)}) : Math.max(0.0, speed - ${R(brake)});
-        else if (${reverse > 0 ? "throttle != 0.0F" : "throttle > 0.0F"}${fuel}) speed = Math.max(${R(-reverse)}, Math.min(1.0, speed + throttle * ${R(accel)}));
+  const speedStepWith = (needs: string) => `if (throttle != 0.0F && speed * throttle < 0.0) speed = throttle > 0.0F ? Math.min(0.0, speed + ${R(brake)}) : Math.max(0.0, speed - ${R(brake)});
+        else if (${reverse > 0 ? "throttle != 0.0F" : "throttle > 0.0F"}${needs}) speed = Math.max(${R(-reverse)}, Math.min(1.0, speed + throttle * ${R(accel)}));
         else speed = speed > 0.0 ? Math.max(0.0, speed - ${R(coast)}) : Math.min(0.0, speed + ${R(coast)});`;
+  const speedStep = speedStepWith(fuel);
   const resetFall = j.legacy ? "this.fallDistance = 0.0F;" : "this.resetFallDistance();";
   let body: string;
   if (plane) {
@@ -823,6 +829,64 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
         else ${resetFall}
         this.setDeltaMovement(nose.x * speed, rise, nose.z * speed);
         this.move(${j.mover}.SELF, this.getDeltaMovement());
+        if (this.horizontalCollision) speed *= 0.3;
+        if (this.isInWater()) speed *= 0.8;
+        this.mcedgeSpeed = speed;`;
+  } else if (hover) {
+    const climb = R(num(e.climbSpeed, 6, 0.5, 40) / 20);
+    const DATA = j.legacy
+      ? `net.minecraft.network.datasync.DataParameter<Float> DATA_MCEDGE_LIFT = net.minecraft.network.datasync.EntityDataManager.defineId(${cls}.class, net.minecraft.network.datasync.DataSerializers.FLOAT)`
+      : `net.minecraft.network.syncher.EntityDataAccessor<Float> DATA_MCEDGE_LIFT = net.minecraft.network.syncher.SynchedEntityData.defineId(${cls}.class, net.minecraft.network.syncher.EntityDataSerializers.FLOAT)`;
+    out.fields.push(`    /** Climb this tick in blocks, set by the server from the driver's keys (the driver's client goes by it). */
+    private static final ${DATA};
+    /** The sneak key still held from sinking: it does not let the driver out on landing. */
+    private boolean mcedgeSinking;`);
+    out.defines.push(j.legacy ? "this.entityData.define(DATA_MCEDGE_LIFT, 0.0F);" : "builder.define(DATA_MCEDGE_LIFT, 0.0F);");
+    const keysOf = j.legacy
+      ? `if (!(driver instanceof ${n.serverPlayer})) return 0;
+        Boolean jumping = net.minecraftforge.fml.common.ObfuscationReflectionHelper.getPrivateValue(${n.living}.class, (${n.living}) driver, "field_70703_bu");
+        return (jumping ? 1 : 0) - (driver.isShiftKeyDown() ? 1 : 0);`
+      : `if (!(driver instanceof ${n.serverPlayer} player)) return 0;
+        return (${lastInput("jump")} ? 1 : 0) - (${lastInput("shift")} ? 1 : 0);`;
+    out.members.push(`    /** The driver's jump and sneak keys: 1 up, -1 down, 0 for none or both. */
+    private static int mcedgeClimb(${n.entity} driver) {
+        ${keysOf}
+    }`, `    /** The climb of this tick (server): the keys, and a slow sink with an empty tank. */
+    private void mcedgeLift(${n.entity} driver, int climb) {
+        boolean sneaking = ${j.legacy ? "driver != null && driver.isShiftKeyDown()" : `driver instanceof ${n.serverPlayer} player && ${lastInput("shift")}`};
+        if (climb < 0 && !${ground}) this.mcedgeSinking = true;
+        else if (!sneaking) this.mcedgeSinking = false;
+        float lift = climb * ${climb}F;${fuelled ? `
+        if (climb == 0 && this.rideFuel <= 0 && this.entityData.get(DATA_MCEDGE_NO_FUEL)) lift = -0.08F;` : ""}
+        this.entityData.set(DATA_MCEDGE_LIFT, lift);
+    }`, `    /** Sneaking in the air sinks instead of getting out. */
+    @Override
+    public boolean mcedgeKeepsRider() {
+        return !${ground} || this.mcedgeSinking;
+    }`);
+    body = `        boolean flooded = this.mcedgeFlooded(driver);
+        double speed = flooded ? 0.0 : this.mcedgeSpeed;
+        if (flooded) throttle = 0.0F;
+        if (!${j.client}) {
+            int climb = driver == null ? 0 : mcedgeClimb(driver);
+            if (flooded) climb = Math.min(climb, 0);${fuelled ? `
+            // Climbing and speeding up burn fuel; braking, sinking and holding the height do not.
+            if ((climb > 0 || throttle != 0.0F && speed * throttle >= 0.0) && !this.mcedgeFuel()) {
+                throttle = 0.0F;
+                climb = Math.min(climb, 0);
+            }` : ""}
+            this.mcedgeLift(driver, climb);
+        }${fuelled ? " else if (throttle != 0.0F && speed * throttle >= 0.0 && !this.mcedgeFuel()) throttle = 0.0F;" : ""}
+        ${speedStepWith("")}
+        // In the air it turns on the spot; on the ground like a car.
+        if (driver != null) this.mcedgeTurn(driver, ${ground} ? Math.min(1.0, Math.abs(speed)) : 1.0, ${ground} && speed < 0.0);
+        ${V} nose = ${V}.directionFromRotation(0.0F, ${yaw});
+        double rise = this.entityData.get(DATA_MCEDGE_LIFT);
+        // A touch of weight keeps a landed one on the ground; one resting on a block lands before its first move (Q492).
+        if (rise == 0.0 && (${ground} || !${j.legacy ? "this.level" : "this.level()"}.noCollision(this, this.getBoundingBox().move(0.0, -0.04, 0.0)))) rise = -0.04;
+        this.setDeltaMovement(nose.x * speed * ${R(num(e.flightSpeed, 20, 1, 100) / 20)}, rise, nose.z * speed * ${R(num(e.flightSpeed, 20, 1, 100) / 20)});
+        this.move(${j.mover}.SELF, this.getDeltaMovement());
+        ${resetFall}
         if (this.horizontalCollision) speed *= 0.3;
         if (this.isInWater()) speed *= 0.8;
         this.mcedgeSpeed = speed;`;
@@ -876,7 +940,7 @@ ${body}
     ? `    @Override
     public void travel(${V} direction) {
         if (this.level.isClientSide) {
-            ${kind === "land" ? "if (!this.mcedgeDrivenHere()) " : ""}this.calculateEntityAnimation(this, ${plane});
+            ${kind === "land" ? "if (!this.mcedgeDrivenHere()) " : ""}this.calculateEntityAnimation(this, ${plane || hover});
             return;
         }
         this.mcedgeDrive();
@@ -1013,7 +1077,7 @@ export const cameraDistance = (e: Element) => (isVehicle(e) ? num(e.cameraDistan
 /** How far away clients see a living entity, in blocks (Q410): a plane's untouched default (64) becomes 160. */
 export function trackingRange(e: Element): number {
   const range = Number(e.trackingRange) || 64;
-  return isPlane(e) && range === 64 ? 160 : range;
+  return (isPlane(e) || isHover(e)) && range === 64 ? 160 : range;
 }
 
 /** The client class that plays the vehicles' engine sounds (Q410). */
@@ -1022,7 +1086,7 @@ export const engineSoundsClass = (env: GenEnv) => `${env.project.mod.package}.cl
 /** A vehicle's top speed in km/h: the engine sound's pitch is highest there (Q410). */
 export function topKmh(e: Element): number {
   const kind = movementOf(e);
-  const perSecond = kind === "plane" ? num(e.flightSpeed, 20, 1, 100)
+  const perSecond = kind === "plane" || kind === "hover" ? num(e.flightSpeed, 20, 1, 100)
     : kind === "boat" ? num(e.waterSpeed, 8, 0.5, 100)
       : blocksPerSecond("attribute", Number(e.movementSpeed) || 0.3);
   return Math.max(1, perSecond * 3.6);

@@ -1527,6 +1527,7 @@
       },
       "states.renderType": {
         "label": "Model türü",
+        "help": "Kendi modeli Java modeli olan bir blokta \"Özel Java modeli\", o modeli bu kaydın ana dokusuyla çizer.",
         "options": {
           "10": "Yerleşik: normal küp",
           "11": "Yerleşik: tek doku",
@@ -1596,9 +1597,17 @@
       "animations.speed": {
         "label": "Hız"
       },
+      "animations.trigger": {
+        "label": "Başlar",
+        "help": "Animasyonun ne zaman başladığı. Her seferinde baştan oynar; döngü olmayan bir animasyon bir kez oynar (Blockbench'teki \"hold\" son pozda bırakır).",
+        "options": {
+          "condition": "Oynatma koşulu doğru olduğunda",
+          "procedure": "\"Blok animasyonu oynat\" prosedür bloğuyla"
+        }
+      },
       "animations.condition": {
         "label": "Oynatma koşulu",
-        "help": "İsteğe bağlı; bu doğru döndürdüğü sürece animasyon oynar."
+        "help": "İsteğe bağlı; bu doğru olduğunda animasyon başlar, yanlış olduğunda durur. Koşul yoksa dünya zamanıyla hep oynar."
       },
       "name": {
         "label": "Ad",
@@ -4311,6 +4320,10 @@
       "mobModelTexture": {
         "label": "Doku"
       },
+      "headBone": {
+        "label": "Kafa kemiği",
+        "help": "İsteğe bağlı, bu moddaki bir Java modeli için: canlının baktığı yöne, sağa sola ve yukarı aşağı dönen parça (kemik); animasyonlarının üstüne eklenir. Genellikle \"head\". Yerleşik modeller kafalarını kendileri döndürür."
+      },
       "transparentModelCondition": {
         "label": "Yarı saydam model"
       },
@@ -4610,11 +4623,12 @@
       },
       "vehicleMovement": {
         "label": "Hareket",
-        "help": "Karada: zeminde gider. Tekne: su yüzeyinde yüzer ve yalnız suda ilerler. Uçak: ileri tuşu gazdır, tutunma hızının üstünde kanatlar taşır; altında uçak alçalır ya da yerde tekerlek üstünde gider.",
+        "help": "Karada: zeminde gider. Tekne: su yüzeyinde yüzer ve yalnız suda ilerler. Uçak: ileri tuşu gazdır, tutunma hızının üstünde kanatlar taşır; altında uçak alçalır ya da yerde tekerlek üstünde gider. Havada durma: drone gibi olduğu yerde uçar; zıplama yükseltir, eğilme alçaltır (havadayken sürücüyü indirmez).",
         "options": {
           "land": "Karada",
           "boat": "Tekne",
-          "plane": "Uçak"
+          "plane": "Uçak",
+          "hover": "Havada durma"
         }
       },
       "steering": {
@@ -4650,6 +4664,10 @@
       },
       "flightSpeed": {
         "label": "En yüksek uçuş hızı (saniyede blok)"
+      },
+      "climbSpeed": {
+        "label": "Yükselme ve alçalma hızı (saniyede blok)",
+        "help": "Zıplama tuşunun yükseltme, eğilme tuşunun alçaltma hızı."
       },
       "stallSpeed": {
         "label": "Tutunma hızı (saniyede blok)"
@@ -4916,10 +4934,11 @@
         "help": "Çiftleşme yapay zekâyı zorla açar ve temel yapay zekâyı kapatır."
       },
       "tameable": {
-        "label": "Evcilleştirilebilir"
+        "label": "Evcilleştirilebilir",
+        "help": "Evcilleştirme eşyaları aşağıdaki eşyalardır. Evcil bir yaratık yalnız \"Çiftleşebilir\" de açıksa yavrular."
       },
       "breedTriggerItems": {
-        "label": "Çiftleştirme eşyaları"
+        "label": "Çiftleştirme ve evcilleştirme eşyaları"
       },
       "breedTriggerItems.item": {
         "label": "Eşya veya blok"

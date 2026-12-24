@@ -49,7 +49,7 @@ generating byte-identically.
 
 ## Vehicles (`config/project-addons/vehicles.json`)
 
-Owns the 32 vehicle fields of `living_entity` (Behavior > Movement, from `vehicle` to `hitchReach`: movement modes,
+Owns the 33 vehicle fields of `living_entity` (Behavior > Movement, from `vehicle` to `hitchReach`: movement modes,
 fuel, hull boxes, towing, engine sound, camera, ...) and the blocks `entity_vehicle_fuel`, `entity_vehicle_fuel_step`,
 `entity_vehicle_has_fuel`, `entity_speed_kmh`, `entity_hitch_trailer`, `entity_unhitch`, `entity_trailer_of`,
 `entity_tower_of`. All five engines.

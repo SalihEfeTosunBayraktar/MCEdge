@@ -1,7 +1,7 @@
 import type { Element } from "../../elements/model.ts";
 import { idExpr, jfloat, list, str } from "../java.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
-import { animatorClass, BUILTIN_MODELS, findAnimation, loadModel, modelClass, modelExists } from "./models.ts";
+import { animatorClass, boneNames, BUILTIN_MODELS, findAnimation, loadModel, modelClass, modelExists } from "./models.ts";
 import { bankAngle, isVehicle } from "./vehicle.ts";
 
 /**
@@ -71,6 +71,23 @@ export function animationRows(env: GenEnv, e: Element, warn: (t: string) => void
   });
 }
 
+/**
+ * Q479: index (BONE_NAMES order) of the bone that follows the entity's look (`headBone`), or -1. Only project models
+ * have one; built-in models turn their own head, so a name on them is warned about, as is a name the model lacks.
+ */
+export function headBoneIndex(env: GenEnv, e: Element, warn: (t: string) => void): number {
+  const bone = str(e.headBone);
+  if (!bone) return -1;
+  const model = mobModel(env, e, () => {});
+  if (model.kind !== "project") {
+    warn(`head bone "${bone}" needs a project model (models/<name>.java or .bbmodel); built-in model "${model.name}" turns its own head`);
+    return -1;
+  }
+  const index = boneNames(env, model.name).indexOf(bone);
+  if (index < 0) warn(`head bone "${bone}" is not a part of project model "${model.name}"`);
+  return index;
+}
+
 const tex = (env: GenEnv, path: string) => `${env.modId}:textures/entity/${path}.png`;
 
 export function rendererSource(env: GenEnv, input: RenderInput): JavaSourceFile {
@@ -81,6 +98,7 @@ export function rendererSource(env: GenEnv, input: RenderInput): JavaSourceFile 
   const shadow = jfloat(Number(e.modelShadowSize) || 0.5);
   const fixedScale = Number(e.visualScale) || 1;
   const anims = animationRows(env, e, input.warn);
+  const head = headBoneIndex(env, e, input.warn);
   const layers = list<Record<string, unknown>>(e.modelLayers);
   const id = legacy ? "net.minecraft.util.ResourceLocation" : env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation";
   const texture = idExpr(env, tex(env, String(e.id)));
@@ -122,7 +140,7 @@ export function rendererSource(env: GenEnv, input: RenderInput): JavaSourceFile 
       M = `${v.legacy.replace(/^new /, "").replace(/<>.*$/, "")}<${entity}>`; base = `${R}.MobRenderer<${entity}, ${M}>`; modelExpr = v.legacy;
     } else {
       M = `${cls}.Model`; base = `${R}.MobRenderer<${entity}, ${M}>`; modelExpr = "new Model()";
-      members.push(animatedModel1165(env, input, model.name, anims, rowCond));
+      members.push(animatedModel1165(env, input, model.name, anims, rowCond, head));
     }
     layers.forEach((row, i) => ctor.push(layer1165(env, input, row, i, M, rowCond)));
     if (scaleLines.length) members.push(`    @Override\n    protected void scale(${entity} entity, com.mojang.blaze3d.matrix.MatrixStack pose, float partialTick) {\n${scaleLines.map((l) => `        ${l}`).join("\n")}\n    }`);
@@ -170,7 +188,7 @@ ${members.join("\n\n")}
       stateBase = `${ST}.LivingEntityRenderState`;
       M = `${cls}.Model`; base = `${R}.MobRenderer<${entity}, ${cls}.State, ${M}>`;
       modelExpr = `new Model(context.bakeLayer(${modelClass(env, model.name)}.LAYER_LOCATION))`;
-      members.push(animatedModelModern(env, input, model.name, anims, rowCond));
+      members.push(animatedModelModern(env, input, model.name, anims, rowCond, head));
     }
     layers.forEach((row, i) => ctor.push(layerModern(env, input, row, i, M, rowCond)));
     const holding = model.name === "Villager" || model.name === "Witch"
@@ -245,8 +263,14 @@ function animationCode(env: GenEnv, input: RenderInput, name: string, anims: Ani
   });
 }
 
-function animatedModel1165(env: GenEnv, input: RenderInput, name: string, anims: Anim[], rowCond: RowCond): string {
-  const lines = animationCode(env, input, name, anims, rowCond, "ageInTicks", "limbSwing", "limbSwingAmount");
+/** Q479: the head bone turned by the look (degrees, relative to the body), added to its pose like an animation. */
+const headLook = (head: number, yaw: string, pitch: string) => (head < 0 ? [] : [
+  `this.bones[${head}].yRot += ${yaw} * ((float) Math.PI / 180.0F);`,
+  `this.bones[${head}].xRot += ${pitch} * ((float) Math.PI / 180.0F);`,
+]);
+
+function animatedModel1165(env: GenEnv, input: RenderInput, name: string, anims: Anim[], rowCond: RowCond, head: number): string {
+  const lines = [...animationCode(env, input, name, anims, rowCond, "ageInTicks", "limbSwing", "limbSwingAmount"), ...headLook(head, "netHeadYaw", "headPitch")];
   return `    /** The project model with this entity's animations. */
     public static class Model extends ${modelClass(env, name)}<${input.entity}> {
         @Override
@@ -257,8 +281,8 @@ ${lines.map((l) => `            ${l}`).join("\n")}
     }`;
 }
 
-function animatedModelModern(env: GenEnv, input: RenderInput, name: string, anims: Anim[], rowCond: RowCond): string {
-  const lines = animationCode(env, input, name, anims, rowCond, "state.ageInTicks", "state.walkAnimationPos", "state.walkAnimationSpeed");
+function animatedModelModern(env: GenEnv, input: RenderInput, name: string, anims: Anim[], rowCond: RowCond, head: number): string {
+  const lines = [...animationCode(env, input, name, anims, rowCond, "state.ageInTicks", "state.walkAnimationPos", "state.walkAnimationSpeed"), ...headLook(head, "state.yRot", "state.xRot")];
   const S = `${ST}.LivingEntityRenderState`;
   return `    /** The project model with this entity's animations. */
     public static class Model extends ${modelClass(env, name)} {

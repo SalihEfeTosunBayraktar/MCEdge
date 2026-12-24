@@ -148,12 +148,19 @@ export function syncBlockbench(session: BlockbenchSession): string[] {
 /** Watches the work folder and syncs a moment after Blockbench writes; returns the watcher to close. */
 export function watchBlockbench(session: BlockbenchSession, onSynced: (files: string[]) => void): FSWatcher {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const watcher = watch(session.work, { recursive: true }, () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
+  const sync = () => {
+    try {
       const files = syncBlockbench(session);
       if (files.length) onSynced(files);
-    }, 300);
+    } catch (error) {
+      // A file Blockbench (or a scanner) still holds open is read again shortly (Q497); anything else is a real fault.
+      if (!["EBUSY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      timer = setTimeout(sync, 300);
+    }
+  };
+  const watcher = watch(session.work, { recursive: true }, () => {
+    clearTimeout(timer);
+    timer = setTimeout(sync, 300);
   });
   watcher.on("error", () => watcher.close());
   return watcher;

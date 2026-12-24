@@ -14,7 +14,7 @@ export function addElement(project: string, typeId: string, id: string, values: 
 }
 
 /** A 1x1 PNG, for textures a test makes up. */
-const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+export const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 /**
  * Gives a project copy its own texture folders, each holding two textures made here, so a test does not depend on

@@ -6,6 +6,7 @@ import { procedureLookup, PROGRAM_FIELD } from "../../../../src/procedures/proje
 import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
 import { FieldList, rowKeys, type FormContext } from "../components/ElementFields.tsx";
 import { Icon } from "../components/Icon.tsx";
+import { TitleRow } from "../components/TitleRow.tsx";
 import { ActionButton, FormGroup, PanelGrip, Separator, ShortcutsButton, TabList } from "../components/ui.tsx";
 import { elementName } from "../model.ts";
 import { t } from "../strings.ts";
@@ -132,6 +133,9 @@ function Details({ snapshot, draft, ir, ctx, settings, all, onChange, api, onIr 
   };
   return (
     <div className="form procform">
+      <FormGroup title={t("group.element")}>
+        <TitleRow typeId="procedure" draft={draft} onChange={onChange} />
+      </FormGroup>
       {settings.some((f) => visible(f.key)) && (
         <FormGroup title={t("proc.settings")}>
           <FieldList fields={settings} scope={scope} ctx={ctx} prefix="" coveragePrefix="" onChange={onChange} />

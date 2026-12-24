@@ -304,7 +304,8 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
   server.registerTool(
     "update_element",
     {
-      description: "Change an element: the given top-level keys replace their values (other keys stay). Returns the element and its validation problems.",
+      description: "Change an element: the given top-level keys replace their values (other keys stay). An element of a type without a name field (procedure, GUI, overlay, ...) is named by `title`, "
+        + "which clone_elements copies as it is (for a GUI and a projectile it is also the name in game). Returns the element and its validation problems.",
       inputSchema: { type: z.string(), id: z.string(), values: z.record(z.string(), z.unknown()) },
     },
     ({ type: typeId, id, values }) => guard(() => {

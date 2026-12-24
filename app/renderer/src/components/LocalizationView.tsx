@@ -210,7 +210,7 @@ export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }:
       <FindBar query={query} onQuery={setQuery} placeholder={t("localization.search")} denseActions
         actions={<>
           <div className="menuwrap">
-            <ActionButton icon="globe" popup label={t("localization.languages")} pressed={languageMenu} onClick={() => setLanguageMenu(!languageMenu)} />
+            <ActionButton icon="translate" popup label={t("localization.languages")} pressed={languageMenu} onClick={() => setLanguageMenu(!languageMenu)} />
             {languageMenu && (
               <MenuList onClose={() => setLanguageMenu(false)} items={[
                 { label: t("localization.addLanguage"), onClick: () => setDialog("language") },
@@ -252,7 +252,7 @@ export function LocalizationView({ snapshot, engineId, onSaved, onOpenElement }:
           { value: "elements", label: t("localization.show.elements") },
         ]} />
         {languages.length > 1 && (
-          <FindSelect icon="globe" label={t("localization.columns")} value={focused} onChange={setFocus} options={[
+          <FindSelect icon="translate" label={t("localization.columns")} value={focused} onChange={setFocus} options={[
             { value: "", label: t("localization.allColumns") },
             ...languages.filter((l) => l !== BASE_LANGUAGE).map((l) => ({ value: l, label: t("localization.focusOn", { lang: l }) })),
           ]} />

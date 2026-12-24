@@ -44,6 +44,8 @@ interface Props {
 }
 
 const CHANGE_DELAY_MS = 300;
+/** How far the user can zoom out; Fit goes further when the program needs it (Q499). */
+const MIN_SCALE = 0.3;
 
 /** What the shared context menu items do in each mounted workspace. */
 const handlers = new WeakMap<Blockly.WorkspaceSvg, { refresh(): void; openProcedure?: (id: string) => void }>();
@@ -142,7 +144,7 @@ export function ProcedureWorkspace({ initial, onChange, check, onReady, hidden, 
       toolbox: toolbox({ hidden, personal: personal(), variables: variableList() }),
       theme: workbenchTheme(theme()),
       renderer: "thrasos",
-      zoom: { controls: false, wheel: true, startScale: 0.85, maxScale: 2, minScale: 0.3, scaleSpeed: 1.15 },
+      zoom: { controls: false, wheel: true, startScale: 0.85, maxScale: 2, minScale: MIN_SCALE, scaleSpeed: 1.15 },
       move: { scrollbars: true, drag: true, wheel: false },
       grid: { spacing: 24, length: 2, colour: getComputedStyle(document.documentElement).getPropertyValue("--line").trim(), snap: false },
       trashcan: false,
@@ -226,7 +228,17 @@ export function ProcedureWorkspace({ initial, onChange, check, onReady, hidden, 
       undo: () => workspace.undo(false),
       redo: () => workspace.undo(true),
       zoom: (steps) => workspace.zoomCenter(steps),
-      fit: () => workspace.zoomToFit(),
+      fit: () => {
+        // zoomToFit stops at minScale, which left the sides of a wide program out of view (Q499): no limit while it
+        // picks the scale, and the zoom limit then reaches as far out as the program needs.
+        const { zoomOptions } = workspace.options;
+        zoomOptions.minScale = 0.001;
+        workspace.zoomToFit();
+        // Blockly rounds the scale to thousandths, which far out can round past the view: one step back keeps every side in.
+        workspace.setScale(workspace.scale - 0.001);
+        workspace.scrollCenter();
+        zoomOptions.minScale = Math.min(MIN_SCALE, workspace.scale);
+      },
       tidy: () => workspace.cleanUp(),
       search: (query) => {
         const flyout = workspace.getToolbox()?.getFlyout();

@@ -8,7 +8,7 @@ import { baseOf, dataEntries, entityClass, legacyOf, names, projectileClass, TYP
 import { modelOutputs } from "../mob/models.ts";
 import { layerTextures, rendererSource } from "../mob/renderer.ts";
 import vehicleTexts from "../../../config/vehicle.json" with { type: "json" };
-import { canBeTowed, fuels, isPlane, isVehicle, movementOf, trackingRange } from "../mob/vehicle.ts";
+import { canBeTowed, fuels, isHover, isPlane, isVehicle, movementOf, trackingRange } from "../mob/vehicle.ts";
 
 /**
  * Living entities: the entity class (src/generator/mob/entity.ts: base class or copied vanilla AI, AI goal blocks,
@@ -310,7 +310,7 @@ export default {
         width: Number(ctx.modelWidth) || 0.6,
         height: Number(ctx.modelHeight) || 1.8,
         trackingRange: Math.max(1, Math.ceil(trackingRange(ctx as unknown as Element) / 16)),
-        updateInterval: isPlane(ctx as unknown as Element) ? 1 : 3,
+        updateInterval: isPlane(ctx as unknown as Element) || isHover(ctx as unknown as Element) ? 1 : 3,
         fireImmune: ctx.immuneToFire === true,
       })),
       ...shooters.map((ctx) => ({

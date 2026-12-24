@@ -16,6 +16,8 @@ export interface ScenarioStep {
 
 export interface Scenario {
   name?: string;
+  /** Q489: delete the dev server's world (out/<engine>/run/world) before the run, so nothing of an earlier run is left. */
+  freshWorld?: boolean;
   steps: ScenarioStep[];
 }
 
@@ -39,7 +41,7 @@ const STEPS: Record<string, string[]> = {
   profile: ["action"],
   wait: ["ticks"],
 };
-const READS = ["var", "block", "blockdata", "count", "inventory", "position", "menu", "slot", "mayPlace", "bubble", "world"];
+const READS = ["var", "block", "blockdata", "count", "inventory", "position", "health", "menu", "slot", "mayPlace", "bubble", "world"];
 const READ_NEEDS: Record<string, string[]> = { var: ["name"], block: ["pos"], blockdata: ["pos", "key"], mayPlace: ["slot", "item"] };
 
 /** What is wrong with a scenario, so a run does not start a build and a server for a typo. */
@@ -47,6 +49,8 @@ export function scenarioProblems(scenario: unknown): string[] {
   const steps = (scenario as Scenario | undefined)?.steps;
   if (!Array.isArray(steps) || !steps.length) return ["the scenario needs a non-empty steps array"];
   const problems: string[] = [];
+  const fresh = (scenario as Scenario).freshWorld;
+  if (fresh !== undefined && typeof fresh !== "boolean") problems.push("freshWorld must be true or false");
   steps.forEach((step, index) => {
     const at = `steps[${index}]`;
     const needs = typeof step?.op === "string" ? STEPS[step.op] : undefined;
@@ -71,6 +75,15 @@ export function profileScenario(options: { players: number; warmupSeconds: numbe
       { op: "profile", action: "report", all: options.all },
     ],
   };
+}
+
+/** Removes the dev server's world (run/<level-name>); only a plain folder name inside run/ is deleted. */
+export function removeDevWorld(engineDir: string): void {
+  const run = join(engineDir, "run");
+  const properties = join(run, "server.properties");
+  const name = (existsSync(properties) && /^level-name=(.*)$/m.exec(readFileSync(properties, "utf8"))?.[1].trim()) || "world";
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9_. -]*$/.test(name)) throw new Error(`freshWorld: the level-name "${name}" is not a folder in run/; delete the world yourself`);
+  rmSync(join(run, name), { recursive: true, force: true });
 }
 
 /** Folder the probe reads and writes, in the engine's run folder. */

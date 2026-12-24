@@ -15,9 +15,9 @@ import type { GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
  *
  * Runtime: <Mod>Seats reads seats.json from the mod jar and listens to right clicks on blocks: on a seat block it sits
  * the player on the free seat nearest the click (free: no rider on it and, with a lying rider on either, none close
- * enough to share its room), turned with the block's facing property; an invisible, never saved
+ * enough to share its room), turned with the block's facing property; an invisible
  * <Mod>Seats.Seat entity at the seat surface carries the player and goes away when they stand up (sneak, procedure) or
- * the block is broken or replaced. A lying seat lays its rider on the back along the seat's yaw (a pose only: no bed,
+ * the block is broken or replaced. It is saved with its rider (Q495): the game saves a riding mob only inside its vehicle. A lying seat lays its rider on the back along the seat's yaw (a pose only: no bed,
  * no sleep). A click on any part of a block spanning several cells (Q226) seats on the whole block. Procedures sit an
  * entity on any block, read whether it sits and stand it up.
  */
@@ -43,8 +43,6 @@ export function seatOutputs(env: GenEnv): { files: ResourceFile[]; sources: Java
   const types = entityTypeClass(env, TYPES, [{
     constant: "SEAT", id: SEAT_ENTITY, entityClass: `${seatsClass(env)}.Seat`, category: "MISC",
     width: 0.001, height: 0.001, trackingRange: 10, updateInterval: 20,
-    // 1.21.5+ refuses riding an entity type that cannot be saved; there the seat says it is not saved instead.
-    noSave: env.mc === "1.16.5",
   }]);
   const type = entityTypeValue(env, TYPES, "SEAT");
   const factory = env.mc === "1.16.5"
@@ -144,7 +142,7 @@ function names(env: GenEnv) {
     };
 }
 
-/** Members of the seat entity that differ per generation: synced data, saving (never saved), damage, rider position. */
+/** Members of the seat entity that differ per generation: synced data, saving, damage, rider position. */
 function entityMembers(env: GenEnv): string {
   if (env.mc === "1.16.5") {
     return `        private static final net.minecraft.network.datasync.DataParameter<Boolean> LYING = net.minecraft.network.datasync.EntityDataManager.defineId(Seat.class, net.minecraft.network.datasync.DataSerializers.BOOLEAN);
@@ -173,10 +171,28 @@ function entityMembers(env: GenEnv): string {
         }
 
         @Override
-        protected void readAdditionalSaveData(net.minecraft.nbt.CompoundNBT tag) {}
+        protected void readAdditionalSaveData(net.minecraft.nbt.CompoundNBT tag) {
+            restored = true;
+            block = tag.contains("SeatBlock") ? net.minecraft.nbt.NBTUtil.readBlockPos(tag.getCompound("SeatBlock")) : this.blockPosition();
+            net.minecraft.util.ResourceLocation type = net.minecraft.util.ResourceLocation.tryParse(tag.getString("SeatBlockType"));
+            blockType = type != null && net.minecraftforge.registries.ForgeRegistries.BLOCKS.containsKey(type) ? net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(type) : null;
+            dismount = tag.contains("SeatDismount") ? tag.getString("SeatDismount") : "top";
+            before = tag.contains("SeatBeforeX") ? new net.minecraft.util.math.vector.Vector3d(tag.getDouble("SeatBeforeX"), tag.getDouble("SeatBeforeY"), tag.getDouble("SeatBeforeZ")) : null;
+            this.entityData.set(LYING, tag.getBoolean("SeatLying"));
+        }
 
         @Override
-        protected void addAdditionalSaveData(net.minecraft.nbt.CompoundNBT tag) {}
+        protected void addAdditionalSaveData(net.minecraft.nbt.CompoundNBT tag) {
+            tag.put("SeatBlock", net.minecraft.nbt.NBTUtil.writeBlockPos(block));
+            if (blockType != null) tag.putString("SeatBlockType", String.valueOf(blockType.getRegistryName()));
+            tag.putString("SeatDismount", dismount);
+            if (before != null) {
+                tag.putDouble("SeatBeforeX", before.x);
+                tag.putDouble("SeatBeforeY", before.y);
+                tag.putDouble("SeatBeforeZ", before.z);
+            }
+            tag.putBoolean("SeatLying", lying());
+        }
 
         @Override
         public net.minecraft.network.IPacket<?> getAddEntityPacket() {
@@ -190,8 +206,8 @@ function entityMembers(env: GenEnv): string {
         }`;
   }
   const save = env.mc === "26.3"
-    ? ["net.minecraft.world.level.storage.ValueInput input", "net.minecraft.world.level.storage.ValueOutput output"]
-    : ["net.minecraft.nbt.CompoundTag tag", "net.minecraft.nbt.CompoundTag tag"];
+    ? ["net.minecraft.world.level.storage.ValueInput", "net.minecraft.world.level.storage.ValueOutput"]
+    : ["net.minecraft.nbt.CompoundTag", "net.minecraft.nbt.CompoundTag"];
   return `        private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> LYING = net.minecraft.network.syncher.SynchedEntityData.defineId(Seat.class, net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
 
         @Override
@@ -217,14 +233,22 @@ ${env.loader === "neoforge" ? `
         }
 ` : ""}
         @Override
-        protected void readAdditionalSaveData(${save[0]}) {}
+        protected void readAdditionalSaveData(${save[0]} tag) {
+            restored = true;
+            block = tag.read("SeatBlock", net.minecraft.core.BlockPos.CODEC).orElse(this.blockPosition());
+            blockType = tag.read("SeatBlockType", net.minecraft.core.registries.BuiltInRegistries.BLOCK.byNameCodec()).orElse(null);
+            dismount = tag.getStringOr("SeatDismount", "top");
+            before = tag.read("SeatBefore", net.minecraft.world.phys.Vec3.CODEC).orElse(null);
+            this.entityData.set(LYING, tag.getBooleanOr("SeatLying", false));
+        }
 
         @Override
-        protected void addAdditionalSaveData(${save[1]}) {}
-
-        @Override
-        public boolean shouldBeSaved() {
-            return false;
+        protected void addAdditionalSaveData(${save[1]} tag) {
+            tag.store("SeatBlock", net.minecraft.core.BlockPos.CODEC, block);
+            tag.storeNullable("SeatBlockType", net.minecraft.core.registries.BuiltInRegistries.BLOCK.byNameCodec(), blockType);
+            tag.putString("SeatDismount", dismount);
+            tag.storeNullable("SeatBefore", net.minecraft.world.phys.Vec3.CODEC, before);
+            tag.putBoolean("SeatLying", lying());
         }
 
         @Override
@@ -459,12 +483,14 @@ public final class ${cls} {
         entity.setYBodyRot(yaw);
     }
 
-    /** The invisible entity a sitting player rides, at the seat surface. Never saved; gone once nobody sits on it. */
+    /** The invisible entity a sitting player or mob rides, at the seat surface. Saved with its rider; gone once nobody sits on it. */
     public static class Seat extends ${N.Entity} {
         private ${N.Pos} block = ${N.Pos}.ZERO;
         private ${N.Block} blockType;
         private String dismount = "top";
         private ${N.Vec} before;
+        /** Whether this seat came from saved data, not from someone sitting down. */
+        private boolean restored;
         /** Whether this client turned its rider to the seat's facing yet. */
         private boolean faced;
 
@@ -525,6 +551,8 @@ ${entityMembers(env)}
                 }
                 return;
             }
+            // A player who left the game seated comes back standing: someone else may have taken the spot meanwhile.
+            if (restored) for (${N.Entity} rider : new java.util.ArrayList<>(this.getPassengers())) if (rider instanceof ${N.Player}) rider.stopRiding();
             // Nobody sits any more, or the block was broken or replaced: everyone stands up and the seat goes.
             if (this.getPassengers().isEmpty() || blockType == null || level.getBlockState(block).getBlock() != blockType) {
                 this.ejectPassengers();

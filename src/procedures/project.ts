@@ -132,6 +132,11 @@ export function globalVars(project: ProjectLike): Map<string, GlobalVar> {
   }]));
 }
 
+/** Whether <Mod>Variables carries any client sync (syncTick, receive, flush): session values live only in static fields. */
+export function syncsVariables(project: ProjectLike): boolean {
+  return [...globalVars(project).values()].some((v) => v.world || v.player);
+}
+
 export function pascal(id: string): string {
   return id.split(/[_/]/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join("");
 }

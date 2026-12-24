@@ -1,6 +1,6 @@
 /**
  * KUYRUK 122: Preferences is a dialog (Window > Preferences and the welcome screen), not a rail section; every section
- * shows its name at the left of its find bar, uncut (Q357: as the crumb before the search); the wide rail fits its names.
+ * shows its name at the left of its find bar, uncut (Q357: as the crumb before the search).
  * Runs on a copy of examples/hello. Args: language (en|tr), theme, suffix ("before" only takes the screenshots).
  * Screenshots go to design/122/.
  */
@@ -25,10 +25,9 @@ await run(async (app) => {
   await app.waitFor(`document.querySelectorAll(".tile").length > 1`);
   const titles = await app.eval<string[]>(`[...document.querySelectorAll(".rail .rtab")].map((b) => b.title)`);
   if (suffix === "before") {
-    await app.click(".rtoggle");
     await app.click(".rtab", strings["section.localization"]);
     await app.sleep(500);
-    await shot(app, "section-rail-wide");
+    await shot(app, "section-rail");
     await app.click(".rtab", strings["section.preferences"]);
     await shot(app, "preferences");
     await menu(app, 0, strings["menu.closeProject"]);
@@ -55,16 +54,7 @@ await run(async (app) => {
     assert(m.x !== null && m.x > m.after, `${title}: the search follows the section crumb: ${JSON.stringify(m)}`);
   }
 
-  // 3. The wide rail fits every name.
-  await app.click(".rtoggle");
-  await app.click(".rtab", strings["section.settings"]);
-  await app.sleep(300);
-  const cut = await app.eval<string[]>(`[...document.querySelectorAll(".rail .rtab")].filter((b) => b.scrollWidth > b.clientWidth || b.querySelector(".rlabel").getBoundingClientRect().right > b.getBoundingClientRect().right).map((b) => b.title)`);
-  assert(cut.length === 0, `wide rail names fit: ${cut.join(", ")}`);
-  await shot(app, "section-rail-wide");
-  await app.click(".rtoggle");
-
-  // 4. Window > Preferences: a dialog that takes focus, applies at once and closes on Escape.
+  // 3. Window > Preferences: a dialog that takes focus, applies at once and closes on Escape.
   await menu(app, 5, strings["menu.preferences"]);
   await app.waitFor(`document.querySelector(".prefsdialog")`);
   assert(await focusInside(app), "the dialog takes focus");

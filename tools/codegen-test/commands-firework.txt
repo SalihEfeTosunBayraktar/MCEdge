@@ -1,0 +1,12 @@
+@wait 5
+forceload add -16 -16 31 31
+@wait 3
+kill @e[type=minecraft:firework_rocket]
+@wait 1
+skyprobe
+data get entity @e[type=minecraft:firework_rocket,limit=1] FireworksItem
+@wait 25
+execute if entity @e[type=minecraft:firework_rocket]
+stop
+@wait 15
+@kill

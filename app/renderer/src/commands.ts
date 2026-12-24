@@ -31,10 +31,6 @@ export interface Commands {
   run: () => void;
   stop: () => void;
   toggleTheme: () => void;
-  /** True while a section rail is on screen (an open project or code project). */
-  hasRail: boolean;
-  /** Ctrl+\: collapse the left menu to icons or expand it to labels (remembered). */
-  toggleRail: () => void;
   /** Window > Simple mode (Q244). */
   toggleSimpleMode: () => void;
   go: (section: Section) => void;

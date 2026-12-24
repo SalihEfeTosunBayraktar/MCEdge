@@ -1,7 +1,7 @@
 /**
  * KUYRUK 130 / Q352 phase 2 / Q357: elements, procedures and textures opened stay open, listed in the left menu's open
  * editors (no tab row, no menu in the context bar); Ctrl+W closes the shown one, an entry's right-click menu closes the
- * others or all, a middle click, Delete or the x closes one entry, Alt+Left / Alt+Right walk the history, and the editors
+ * others or all, a middle click or Delete closes one entry, Alt+Left / Alt+Right walk the history, and the editors
  * come back when the project opens again. Runs on a copy of examples/hello with a procedure added.
  * Args: theme (dark/light), language (en/tr). Screenshots go to design/352/phase2/.
  */
@@ -81,19 +81,13 @@ try {
   await key(app, "w", 2);
   assert((await tabs(app)).length === 3 && await active(app) === "element:procedure/main", `Ctrl+W closed the texture: ${await tabs(app)} / ${await active(app)}`);
 
-  // 5. Menu: Close other editors; the x, Delete and a middle click close one entry.
+  // 5. Menu: Close other editors; Delete and a middle click close one entry.
   await openMenu(app, "element:procedure/main");
   await app.click(".ctx [role=menuitem]", lang === "tr" ? "Diğer düzenleyicileri kapat" : "Close other editors");
   await app.sleep(200);
   assert(JSON.stringify(await tabs(app)) === JSON.stringify(["element:procedure/main"]), `only the shown one is left: ${await tabs(app)}`);
   await openTile(app, "ruby");
   await openTile(app, "ruby_apple");
-  await app.eval(`document.querySelector(".rail").classList.contains("wide") || document.querySelector(".rtoggle").click()`);
-  await app.waitFor(`!!document.querySelector("${MENU} .etclose")`);
-  await app.click(`${MENU} .reshow[data-tab='element:item/ruby'] + .etclose`);
-  await app.sleep(200);
-  assert(JSON.stringify(await tabs(app)) === JSON.stringify(["element:procedure/main", "element:item/ruby_apple"]), `the x closed ruby: ${await tabs(app)}`);
-  await openTile(app, "ruby");
   await app.eval(`document.querySelector("${MENU} [data-tab='element:item/ruby_apple']").focus()`);
   await app.key("Delete");
   await app.sleep(200);

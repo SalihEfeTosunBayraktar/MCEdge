@@ -94,6 +94,8 @@ ${table}
                         });
                         if (outcome[1] != null) throw (Throwable) outcome[1];
                         value = (JsonElement) outcome[0];
+                        // Q489: a new player is safe from damage for 60 ticks (1.16.5 spawn protection).
+                        if ("player".equals(text(step, "op", "")) && flag(step, "damageable")) session.waitTicks(65);
                     }
                     record.add("value", value);
                     if (step.has("expect")) {
@@ -186,8 +188,9 @@ ${table}
             long limit = System.currentTimeMillis() + 30_000L + ticks * 500L;
             for (int now = seen; now < target; now = ${mod}ProbeGame.tick(server)) {
                 if (System.currentTimeMillis() > limit) throw new IllegalStateException("the server stopped ticking");
-                if (now != seen && !ticking.isEmpty()) {
+                if (now != seen && !players.isEmpty()) {
                     onServerThread(server, () -> {
+                        for (Object player : players.values()) ${mod}ProbeGame.resendInput(player);
                         for (Object player : ticking) ${mod}ProbeGame.tickPlayer(player);
                         return null;
                     });
@@ -289,7 +292,7 @@ ${table}
                 case "useItem": return ${mod}ProbeGame.useItem(player(s, "player"), text(s, "hand", "main"));
                 case "useEntity": return ${mod}ProbeGame.useEntity(player(s, "player"), target(s), text(s, "hand", "main"), flag(s, "sneak"), point(s, "at"));
                 case "input": {
-                    ${mod}ProbeGame.input(player(s, "player"), flag(s, "forward"), flag(s, "backward"), flag(s, "left"), flag(s, "right"), s.has("yaw") ? (Double) number(s, "yaw", 0) : null, s.has("pitch") ? (Double) number(s, "pitch", 0) : null);
+                    ${mod}ProbeGame.input(player(s, "player"), flag(s, "forward"), flag(s, "backward"), flag(s, "left"), flag(s, "right"), flag(s, "jump"), flag(s, "sneak"), s.has("yaw") ? (Double) number(s, "yaw", 0) : null, s.has("pitch") ? (Double) number(s, "pitch", 0) : null);
                     return null;
                 }
                 case "setBlockData": return setBlockData(s);
@@ -309,7 +312,7 @@ ${table}
             synchronized (messages) {
                 messages.put(name, log);
             }
-            Object player = ${mod}ProbeGame.fakePlayer(server, level(s), name, at[0], at[1], at[2], flag(s, "ticking"), flag(s, "rider"), log);
+            Object player = ${mod}ProbeGame.fakePlayer(server, level(s), name, at[0], at[1], at[2], flag(s, "ticking"), flag(s, "rider"), flag(s, "damageable"), log);
             players.put(name, player);
             if (flag(s, "ticking")) ticking.add(player);
             return "created " + name;
@@ -417,6 +420,7 @@ ${table}
                 case "count": return ${mod}ProbeGame.count(player(s, "player"), text(s, "item", ""));
                 case "inventory": return ${mod}ProbeGame.inventory(player(s, "player"));
                 case "position": return ${mod}ProbeGame.position(player(s, "player"));
+                case "health": return ${mod}ProbeGame.health(player(s, "player"));
                 case "menu": return ${mod}ProbeGame.menu(player(s, "player"));
                 case "slot": return ${mod}ProbeGame.slot(player(s, "player"), (int) number(s, "slot", 0));
                 case "mayPlace": return ${mod}ProbeGame.mayPlace(player(s, "player"), (int) number(s, "slot", 0), required(s, "item"), (int) number(s, "count", 1));

@@ -196,7 +196,7 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
       if (!element) throw new Error(`no block "${block}"`);
       const renderType = Number(element.renderType);
       const model = String(element.customModelName ?? "");
-      if (renderType === 4) return json({ block, model, kind: "java", texture: element.texture ?? "", note: "a Java model draws with the main texture; change the field texture" });
+      if (renderType === 4) return json({ block, model, kind: "java", texture: element.texture ?? "", note: "a Java model draws with the main texture (field texture); a states row with renderType 4 draws it with the row's texture while the row matches" });
       if (renderType !== 2 && renderType !== 3) throw new Error(`block "${block}" has no custom JSON or OBJ model (renderType ${renderType})`);
       const kind = renderType === 2 ? "json" : "obj";
       const files = projectPngs(root);

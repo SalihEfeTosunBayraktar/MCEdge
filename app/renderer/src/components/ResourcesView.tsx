@@ -18,8 +18,8 @@ import { useColumns, useVirtualRows } from "../hooks/useVirtualRows.ts";
 import { useRevealQuery } from "../hooks/reveal.ts";
 import { OWN, useFolderDrop, useResourceFolders, useSelection } from "./ResourceFolders.tsx";
 
-/** Always offered in the texture import menu: entity textures (Q408) are imported before any entity model exists. */
-const DEFAULT_FOLDERS = ["block", "item", "entity"];
+/** Always offered in the texture import menu: entity (Q408) and particle (Q501) textures come before anything uses them. */
+const DEFAULT_FOLDERS = ["block", "item", "entity", "particle"];
 /** textures/bubbles/<id>.png are the icons of the status bubbles above a player's head (procedure blocks, Bubbles category). */
 const BUBBLES = "bubbles";
 
@@ -294,12 +294,18 @@ const mineOf = (folder: string) => (folder.startsWith(OWN) ? folder.slice(OWN.le
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-/** "block" -> "Textures for blocks"; root files -> "Other textures". */
+/** Folders with a title of their own, by each name they go by; a folder name is never made plural in code (Q501: "entitys"). */
+const GROUP_TITLES = {
+  block: "block", blocks: "block", item: "item", items: "item", entity: "entity", entities: "entity", particle: "particle", particles: "particle",
+  screens: "screens", armor: "armor", painting: "painting", paintings: "painting", effect: "effect", mob_effect: "effect",
+} as const;
+
+/** "block" -> "Textures for blocks"; root files -> "Other textures"; a folder of the project's own keeps its name. */
 function groupTitle(folder: string): string {
   if (folder === BUBBLES) return t("resources.bubbleIcons");
   if (!folder) return t("resources.otherTextures");
-  const plural = folder.endsWith("s") ? folder : `${folder}s`;
-  return t("resources.texturesFor", { folder: plural });
+  const known = Object.hasOwn(GROUP_TITLES, folder) ? GROUP_TITLES[folder as keyof typeof GROUP_TITLES] : undefined;
+  return known ? t(`resources.group.${known}`) : t("resources.texturesFor", { folder });
 }
 
 /** "textures/item/ruby.png" -> group "item"; files directly under textures/ go to "". */

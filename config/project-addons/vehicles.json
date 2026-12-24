@@ -184,7 +184,7 @@
           "type": "select",
           "label": "Moves",
           "default": "land",
-          "help": "On land: drives on the ground. Boat: floats at the water surface and moves only in water. Plane: the forward key is the throttle, the wings carry above the stall speed; below it the plane sinks, or rolls on the ground.",
+          "help": "On land: drives on the ground. Boat: floats at the water surface and moves only in water. Plane: the forward key is the throttle, the wings carry above the stall speed; below it the plane sinks, or rolls on the ground. Hover: flies in place like a drone; jump rises, sneak sinks (in the air it does not get the driver out).",
           "options": [
             {
               "value": "land",
@@ -197,6 +197,10 @@
             {
               "value": "plane",
               "label": "Plane"
+            },
+            {
+              "value": "hover",
+              "label": "Hover"
             }
           ],
           "showIf": {
@@ -405,7 +409,37 @@
               },
               {
                 "key": "vehicleMovement",
-                "equals": "plane"
+                "in": [
+                  "plane",
+                  "hover"
+                ]
+              }
+            ]
+          },
+          "kmh": "blocksPerSecond"
+        },
+        {
+          "key": "climbSpeed",
+          "type": "number",
+          "label": "Climb and sink speed (blocks per second)",
+          "default": 6,
+          "min": 0.5,
+          "max": 40,
+          "step": 0.5,
+          "help": "How fast the jump key rises and the sneak key sinks.",
+          "showIf": {
+            "all": [
+              {
+                "key": "ridable",
+                "equals": true
+              },
+              {
+                "key": "vehicle",
+                "equals": true
+              },
+              {
+                "key": "vehicleMovement",
+                "equals": "hover"
               }
             ]
           },

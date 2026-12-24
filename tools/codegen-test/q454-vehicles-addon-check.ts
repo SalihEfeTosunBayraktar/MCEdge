@@ -25,7 +25,7 @@ const check = (ok: boolean, what: string) => {
 
 const type = typeRegistry().byId.get("living_entity")!;
 const keys = (t: typeof type) => typeFields(t).map((f) => f.key);
-check(typeFields(type).filter((f) => f.addon === "vehicles").length === 32, "registry: 32 vehicle fields marked with the add-on");
+check(typeFields(type).filter((f) => f.addon === "vehicles").length === 33, "registry: 33 vehicle fields marked with the add-on");
 check(!keys(typeForProject(type, {})).includes("vehicle") && keys(typeForProject(type, {})).includes("seats"), "without the add-on: vehicle fields hidden, seats (core) shown");
 check(keys(typeForProject(type, { addons: ["vehicles"] })).join() === keys(type).join(), "with the add-on: every field, in the original order");
 

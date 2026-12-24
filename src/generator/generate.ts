@@ -27,6 +27,7 @@ import { usesHologramSigns } from "./hologramSigns.ts";
 import { usesMachineRecipes } from "./types/machine_recipe.ts";
 import { displayOutputs } from "./blockDisplay.ts";
 import { seatOutputs } from "./seats.ts";
+import { multiBlockBase, procedureUsesMultiBlocks } from "./multiBlock.ts";
 import { vehicleOutputs } from "./vehicles.ts";
 import { energyTexts, itemEnergyOutputs } from "./itemEnergy.ts";
 import { openPngCache, readPngFile, remapTexture, writePng, type Rgba } from "./png.ts";
@@ -259,6 +260,11 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   runtimeInit.push(...seats.init);
   clientInit.push(...seats.clientInit);
   // Vehicles (Q406): seat slots, hulls and the seat procedure blocks, one shared helper.
+  // Q488: the multiblock_origin block in a project without multi-blocks.
+  if (procedureUsesMultiBlocks(env)) {
+    const base = multiBlockBase(env);
+    if (!javaSources.some((s) => s.path === base.path)) javaSources.push(base);
+  }
   const vehicles = vehicleOutputs(env);
   javaSources.push(...vehicles.sources);
   runtimeInit.push(...vehicles.init);

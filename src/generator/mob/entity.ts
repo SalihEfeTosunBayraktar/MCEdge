@@ -8,7 +8,7 @@ import { guiSlots, menusClass, openGuiCall } from "../types/gui.ts";
 import { compileGoals, goalBlocks, type MobTraits } from "./ai.ts";
 import { modelBounds } from "./models.ts";
 import { animationRows } from "./renderer.ts";
-import { breakMembers, cameraDistance, canBeTowed, driveMembers, driver, fuelClick, fuelMembers, fuels, hullBoxes, hullTurnCheck, isHitched, isSeated, isVehicle, itemTest, seatMembers, seats, towMembers, vehicleMembers, vehiclesClass } from "./vehicle.ts";
+import { breakMembers, cameraDistance, canBeTowed, driveMembers, driver, fuelClick, fuelMembers, fuels, hullBoxes, hullTurnCheck, isHitched, isHover, isSeated, isVehicle, itemTest, seatMembers, seats, towMembers, vehicleMembers, vehiclesClass } from "./vehicle.ts";
 
 /**
  * The entity class of a living entity: base class (monster, creature, animal, tameable, raider or a vanilla mob's
@@ -82,7 +82,9 @@ export interface Base {
 
 export function baseOf(env: GenEnv, e: Element): Base {
   const n = names(env);
-  if (e.breedable === true) return e.tameable === true ? { cls: n.tamable, kind: "tamable", monster: false, pathfinder: true } : { cls: n.animal, kind: "animal", monster: false, pathfinder: true };
+  // Q486: tameable and breedable are independent (a tameable mob that cannot breed is still a TamableAnimal).
+  if (e.tameable === true) return { cls: n.tamable, kind: "tamable", monster: false, pathfinder: true };
+  if (e.breedable === true) return { cls: n.animal, kind: "animal", monster: false, pathfinder: true };
   const ai = AI_BASES[str(e.aiBase)];
   if (ai) {
     const cls = legacyOf(env) ? `net.minecraft.entity.${ai.legacy}` : `net.minecraft.world.entity.${env.mc === "26.3" ? ai.m263 : ai.m215}`;
@@ -214,7 +216,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   const flying = e.flyingMob === true;
   const water = e.waterMob === true && !flying;
   const tamable = base.kind === "tamable";
-  const traits: MobTraits = { cls, fqn, pathfinder: base.pathfinder, tamable, animal: base.kind === "animal" || tamable, flying, water, mobClass };
+  const traits: MobTraits = { cls, fqn, pathfinder: base.pathfinder, tamable, animal: base.kind === "animal" || (tamable && e.breedable === true), flying, water, mobClass };
   // Q406: seat slots, hull and the other vehicle behaviour (src/generator/mob/vehicle.ts).
   const seated = seatMembers(env, e, cls);
   const model = modelBounds(env, str(e.mobModelName));
@@ -228,6 +230,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   veh.tickAfter.push(...tow.tickAfter);
   if (isSeated(e)) interfaces.push(`${vehiclesClass(env)}.Seated`);
   if (isVehicle(e)) interfaces.push(`${vehiclesClass(env)}.Driven`);
+  if (isHover(e)) interfaces.push(`${vehiclesClass(env)}.Hovering`);
   if (env.loader === "fabric" && hullBoxes(e).length) interfaces.push(`${vehiclesClass(env)}.Hulled`);
   fields.push(...seated.fields, ...veh.fields, ...drive.fields, ...tow.fields);
   ctor.push(...veh.ctor, ...drive.ctor);
@@ -290,6 +293,12 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   }
   if (e.hasAI !== false) {
     members.push(`    @Override\n    protected void registerGoals() {\n        super.registerGoals();\n${goalLines.map((l) => `        ${l}`).join("\n")}\n    }`);
+  }
+  // Q496: home is where the mob first ticked. A lead sets the vanilla restriction to its holder, so it is set again each tick.
+  const homeRadius = e.hasAI !== false && !unmodifiable ? goals.homeRadius : undefined;
+  if (homeRadius) {
+    fields.push(`    /** Where this mob first spawned; it stays within ${homeRadius} blocks. */\n    private ${n.pos} mcedgeHome;`);
+    veh.tickBefore.push(`if (!${level}.isClientSide()) {`, "    if (this.mcedgeHome == null) this.mcedgeHome = this.blockPosition();", `    if (!this.isLeashed()) this.${v26 ? "setHomeTo" : "restrictTo"}(this.mcedgeHome, ${homeRadius});`, "}");
   }
   if (stays) members.push("    @Override\n    public boolean removeWhenFarAway(double distance) {\n        return false;\n    }");
 
@@ -439,6 +448,10 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       load.push(`this.vibrationData = tag.read("listener", net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC, ${ops}).orElseGet(net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data::new);`);
     }
   }
+  if (homeRadius) {
+    save.push(legacy ? 'if (this.mcedgeHome != null) tag.put("McedgeHome", net.minecraft.nbt.NBTUtil.writeBlockPos(this.mcedgeHome));' : 'tag.storeNullable("McedgeHome", net.minecraft.core.BlockPos.CODEC, this.mcedgeHome);');
+    load.push(legacy ? 'if (tag.contains("McedgeHome")) this.mcedgeHome = net.minecraft.nbt.NBTUtil.readBlockPos(tag.getCompound("McedgeHome"));' : 'this.mcedgeHome = tag.read("McedgeHome", net.minecraft.core.BlockPos.CODEC).orElse(null);');
+  }
   const fueled = fuels(e).length > 0;
   if (fueled) {
     const fuel = fuelMembers(env, e, guiOk);
@@ -507,13 +520,23 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   // ---- Breeding
   const typeExpr = entityTypeValue(env, TYPES, constant);
   const create = legacy ? `${typeExpr}.create(world)` : `${typeExpr}.create(world, net.minecraft.world.entity.EntitySpawnReason.BREEDING)`;
+  const food = list<Record<string, unknown>>(e.breedTriggerItems).map((r) => str(r.item)).filter(Boolean);
+  const isFood = () => {
+    const test = food.map((f) => itemTest(env, f));
+    return `    @Override\n    public boolean isFood(${n.item}.ItemStack stack) {\n        return ${test.length ? test.join(" || ") : "false"};\n    }`;
+  };
+  if (tamable && !food.length) warn("it can be tamed but has no breeding or taming items, so nothing tames it");
   if (e.breedable === true) {
-    const food = list<Record<string, unknown>>(e.breedTriggerItems).map((r) => str(r.item)).filter(Boolean);
     members.push(legacy
       ? `    @Override\n    public net.minecraft.entity.AgeableEntity getBreedOffspring(${n.server} world, net.minecraft.entity.AgeableEntity mate) {\n        return ${create};\n    }`
       : `    @Override\n    public net.minecraft.world.entity.AgeableMob getBreedOffspring(${n.server} world, net.minecraft.world.entity.AgeableMob mate) {\n        return ${create};\n    }`);
-    const test = food.map((f) => itemTest(env, f));
-    members.push(`    @Override\n    public boolean isFood(${n.item}.ItemStack stack) {\n        return ${test.length ? test.join(" || ") : "false"};\n    }`);
+    members.push(isFood());
+  } else if (tamable) {
+    // Q486: tamed with these items, but never bred: no love mode, no young.
+    const Ageable = legacy ? "net.minecraft.entity.AgeableEntity" : "net.minecraft.world.entity.AgeableMob";
+    members.push(`    @Override\n    public ${Ageable} getBreedOffspring(${n.server} world, ${Ageable} mate) {\n        return null;\n    }`);
+    members.push(isFood());
+    members.push("    @Override\n    public boolean canFallInLove() {\n        return false;\n    }");
   } else if (base.vanilla && AI_BASES[base.vanilla].offspring) {
     // A copied vanilla animal would breed vanilla young; breed this type instead.
     members.push(`    @Override\n    public ${base.cls} getBreedOffspring(${n.server} world, ${legacy ? "net.minecraft.entity.AgeableEntity" : "net.minecraft.world.entity.AgeableMob"} mate) {\n        ${cls} young = ${create};${base.vanilla === "Wolf" ? `\n        if (young != null && this.isTame()) {\n            ${legacy ? "young.setOwnerUUID(this.getOwnerUUID());\n            young.setTame(true);" : "young.setOwnerReference(this.getOwnerReference());\n            young.setTame(true, true);"}\n        }` : ""}\n        return young;\n    }`);

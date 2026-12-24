@@ -2,7 +2,7 @@
  * Q429: selectable looks and layout presets, both in Preferences > Appearance and kept across restarts.
  * - The Workbench (retro) look is the default; the modern look is a token set (colours, borders, shadows, radius, font) that
  *   works with the dark and the light colour mode: no wood texture, 1 px borders, rounded controls, a system sans font.
- * - Layouts: Default, Compact (smaller rows and controls) and Focus (left menu collapsed, panels closed when chosen).
+ * - Layouts: Default, Compact (smaller rows and controls) and Focus (panels closed when chosen).
  * - Choices are saved in app-state.json and still set after the app restarts; choosing the defaults removes them again.
  * - Modern text, accent and state colours keep 4.5:1 or better on its surfaces in both colour modes.
  * Screenshots (Workbench and modern x dark and light x en and tr, plus the layouts) go to design/429/.
@@ -69,12 +69,10 @@ const en = read("en");
     assert(wbBorder > 1, `Workbench: thick borders, got ${wbBorder}px`);
     const wbAccent = await token(app, "--accent");
 
-    // 2. An open Agents panel and a wide left menu, so Focus has something to collapse and close.
+    // 2. An open Agents panel, so Focus has something to close.
     await app.click(".menubar .menu", en["menu.window"]);
     await app.click(".menulist button", en["panel.agents"]);
     await app.waitFor(`document.querySelector(".agentsdock")`);
-    await app.click(".rtoggle");
-    await app.waitFor(`document.querySelector(".rail.wide")`);
 
     // 3. Modern look in Preferences: the Theme row, with the colour mode next to it.
     await openPreferences(app, en);
@@ -99,18 +97,14 @@ const en = read("en");
     await app.waitFor(`document.documentElement.dataset.layout === "compact"`);
     const rowAfter = await app.eval<number>(`document.querySelector(".prefsdialog select").getBoundingClientRect().height`);
     assert(rowBefore === 28 && rowAfter === 24, `compact rows: ${rowBefore}px -> ${rowAfter}px`);
-    assert(!!(await app.eval<boolean>(`!!document.querySelector(".agentsdock")`)) && !!(await app.eval<boolean>(`!!document.querySelector(".rail.wide")`)), "compact keeps the panel and the wide menu");
+    assert(!!(await app.eval<boolean>(`!!document.querySelector(".agentsdock")`)), "compact keeps the panel");
 
-    // 5. Focus layout: the left menu collapses and the panel closes when it is chosen; both open again on demand.
+    // 5. Focus layout: the panel closes when it is chosen; it opens again on demand.
     await choose(app, "pref-layout", "focus");
     await app.waitFor(`document.documentElement.dataset.layout === "focus"`);
-    await app.waitFor(`!document.querySelector(".agentsdock") && !document.querySelector(".rail.wide")`);
+    await app.waitFor(`!document.querySelector(".agentsdock")`);
     assert((await css(app, ".prefsdialog select", "height")) === "28px", "focus has the default row size again");
     await closePreferences(app);
-    await app.click(".rtoggle");
-    await app.waitFor(`document.querySelector(".rail.wide")`);
-    await app.click(".rtoggle");
-    await app.waitFor(`!document.querySelector(".rail.wide")`);
 
     // 6. Light colour mode: modern text, accent and state colours are readable on its surfaces.
     await openPreferences(app, en);

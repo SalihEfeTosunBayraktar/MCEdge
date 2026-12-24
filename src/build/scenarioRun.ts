@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { connect } from "node:net";
-import { clearScenario, readResult, scenarioProblems, writeScenario, type ProbeResult, type Scenario } from "./scenario.ts";
+import { clearScenario, readResult, removeDevWorld, scenarioProblems, writeScenario, type ProbeResult, type Scenario } from "./scenario.ts";
 import { RconClient, type RconConfig } from "./rcon.ts";
 import { testServerPort, useFreeServerPort } from "./runs.ts";
 
@@ -45,6 +45,7 @@ export function probeFailures(result: ProbeResult): string[] {
  */
 export async function runProbe(host: ProbeHost, engineDir: string, scenario: Scenario, timeoutSeconds: number): Promise<ProbeResult & { log?: string }> {
   if (host.running()) throw new Error("a server is running; stop it first");
+  if (scenario.freshWorld) removeDevWorld(engineDir);
   writeScenario(engineDir, scenario);
   // Its own free port (Q427): probe runs of other agents or worktrees, or the user's server, may hold 25565 at the same time.
   const restorePort = await useFreeServerPort(engineDir);

@@ -150,7 +150,7 @@ final class ${mod}ProbeGame {
 
     /** A player the server does not know as a client: it can click, hold items, open menus and receive messages. */
     @SuppressWarnings("unchecked")
-    static Object fakePlayer(net.minecraft.server.MinecraftServer server, Object levelObject, String name, double x, double y, double z, boolean ticking, boolean rider, java.util.List<String> messages) throws Exception {
+    static Object fakePlayer(net.minecraft.server.MinecraftServer server, Object levelObject, String name, double x, double y, double z, boolean ticking, boolean rider, boolean damageable, java.util.List<String> messages) throws Exception {
         ${N.Level} level = (${N.Level}) levelObject;
         com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)), name);
 ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fabricPlayer(N, env.mc === "26.3" ? "FakePlayerPacketListener" : "FakePlayerNetworkHandler")}
@@ -159,7 +159,15 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
         byUuid.setAccessible(true);
         ((java.util.Map<java.util.UUID, ${N.Player}>) byUuid.get(server.getPlayerList())).put(player.getUUID(), player);
         playerList(server).add(player);
-        playersOf(level).add(player);
+        if (damageable) {
+            // Q489: in the level itself, so projectiles, areas and mobs find it, and it can be hurt like a survival player.
+            player.setGameMode(net.minecraft.world.${legacy ? "" : "level."}GameType.SURVIVAL);
+            level.addNewPlayer(player);${legacy ? "" : `
+            // Until its client has loaded, the server keeps a new player invulnerable.
+            player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());`}
+        } else {
+            playersOf(level).add(player);
+        }
         return player;
     }
 
@@ -182,11 +190,13 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
     static void remove(Object object) throws Exception {
         if (object == null) return;
         ${N.Player} player = (${N.Player}) object;
-        ${N.Level} level = levelOf(player);
+        ${N.Level} level = levelOf(player);${legacy ? `
+        HELD.remove(object);` : ""}
         java.lang.reflect.Field byUuid = ${playerList}.class.getDeclaredField("playersByUUID");
         byUuid.setAccessible(true);
         ((java.util.Map<?, ?>) byUuid.get(level.getServer().getPlayerList())).remove(player.getUUID());
         playerList(level.getServer()).remove(player);
+        if (level.getEntity(player.getUUID()) == player) level.removePlayerImmediately(player${legacy ? "" : ", net.minecraft.world.entity.Entity.RemovalReason.DISCARDED"});
         playersOf(level).remove(player);
     }
 
@@ -284,6 +294,10 @@ ${legacy ? `        out.put("blockEntities", blockEntities);
         return out;
     }
 
+    static double health(Object entity) {
+        return ((net.minecraft.${legacy ? "entity.LivingEntity" : "world.entity.LivingEntity"}) entity).getHealth();
+    }
+
     static double[] position(Object entity) {
         ${N.Entity} e = (${N.Entity}) entity;
         return new double[] {e.getX(), e.getY(), e.getZ()};
@@ -308,12 +322,27 @@ ${legacy ? `        out.put("blockEntities", blockEntities);
         return ${N.result(`player.gameMode.useItem(player, levelOf(player), player.getItemInHand(hand(hand)), hand(hand))`)};
     }
 
+${legacy ? `    private static final java.util.Map<Object, Runnable> HELD = new java.util.HashMap<>();
+` : ""}
+    /** What a client does every tick while it rides: 1.16.5 sends the held keys again (the server forgets sneak after a dismount it refused). */
+    static void resendInput(Object player) {${legacy ? `
+        Runnable keys = HELD.get(player);
+        if (keys != null) keys.run();
+    ` : ""}}
+
     /** The movement keys a player holds and where it looks, as its client would send them. */
-    static void input(Object object, boolean forward, boolean backward, boolean left, boolean right, Double yaw, Double pitch) {
+    static void input(Object object, boolean forward, boolean backward, boolean left, boolean right, boolean jump, boolean sneak, Double yaw, Double pitch) {
         ${N.Player} player = (${N.Player}) object;
-${legacy ? `        player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F : 0.0F), (forward ? 1.0F : 0.0F) - (backward ? 1.0F : 0.0F), false, false);
+${legacy ? `        Runnable keys = () -> {
+            player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F : 0.0F), (forward ? 1.0F : 0.0F) - (backward ? 1.0F : 0.0F), jump, sneak);
+            player.setJumping(jump);
+            player.setShiftKeyDown(sneak);
+        };
+        keys.run();
+        HELD.put(player, keys);
         if (yaw != null) player.yRot = yaw.floatValue();
-        if (pitch != null) player.xRot = pitch.floatValue();` : `        player.setLastClientInput(new net.minecraft.world.entity.player.Input(forward, backward, left, right, false, false, false));
+        if (pitch != null) player.xRot = pitch.floatValue();` : `        player.setLastClientInput(new net.minecraft.world.entity.player.Input(forward, backward, left, right, jump, sneak, false));
+        player.setShiftKeyDown(sneak);
         if (yaw != null) player.setYRot(yaw.floatValue());
         if (pitch != null) player.setXRot(pitch.floatValue());`}
     }
@@ -409,7 +438,7 @@ function legacyPlayer(N: Names): string {
             public void sendMessage(${N.Component} component, net.minecraft.util.text.ChatType type, java.util.UUID sender) {
                 messages.add(${N.describeMessage("component")});
             }`;
-  return `        ${N.Player} player = ticking
+  return `        ${N.Player} player = ticking || damageable
             ? new ${N.Player}(server, level, profile, new net.minecraft.server.management.PlayerInteractionManager(level)) {
             @Override
             ${override}
@@ -447,7 +476,7 @@ function neoforgePlayer(N: Names): string {
  */
 function fabricPlayer(N: Names, connection: string): string {
   return `        net.minecraft.server.level.ServerPlayer player;
-        if (rider) {
+        if (rider || damageable) {
             player = new net.minecraft.server.level.ServerPlayer(level.getServer(), level, profile, net.minecraft.server.level.ClientInformation.createDefault()) {
             ${captureMessages(N)}
         };

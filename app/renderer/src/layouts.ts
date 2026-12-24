@@ -5,12 +5,12 @@ import type { Preferences } from "../../shared/api.ts";
  * what CSS cannot do is listed here and read by App.
  *  - default: the Workbench proportions.
  *  - compact: denser rows, controls and tiles (smaller --row-h, --tile-h, ...).
- *  - focus: choosing it collapses the left menu to icons and closes the bottom and Agents panels; both still open on demand.
+ *  - focus: choosing it closes the bottom and Agents panels; both still open on demand.
  */
 export const LAYOUTS = {
-  default: { collapseRail: false, closePanels: false },
-  compact: { collapseRail: false, closePanels: false },
-  focus: { collapseRail: true, closePanels: true },
+  default: { closePanels: false },
+  compact: { closePanels: false },
+  focus: { closePanels: true },
 } as const;
 
 export type LayoutId = keyof typeof LAYOUTS;

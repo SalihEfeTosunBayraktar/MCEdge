@@ -47,23 +47,25 @@ export function registerScenarioTools(server: McpServer, root: string, runs: Run
     {
       description: "Run a JSON scenario on a dedicated server of the project and return each step's value (pass/fail where a step has `expect`). "
         + "The engine's project is generated with a test probe (dev builds only, never in export_jar), built, started, and stopped at the end. "
-        + "Steps: player (fake player, `ticking` for its tick events), removePlayer, setblock, command, give (`hold`), setSlot, closeMenu, useBlock / useItem / useEntity "
+        + "The world stays from the last run unless freshWorld. Steps: player (fake player, `ticking` for its tick events, `damageable` for a survival player that can be hurt and hit), removePlayer, setblock, command, give (`hold`), setSlot, closeMenu, useBlock / useItem / useEntity "
         + "(right-click as a fake player; useEntity `at` is the clicked world point), input (held movement keys and look), call (a procedure by id, `args` by dependency name), set and read of project variables, read of block, blockdata, count, inventory, "
-        + "position, menu, slot and bubble, wait (ticks). Give the scenario inline or as a JSON `file` (absolute or project-relative). Fully described in docs/MCP.md.",
+        + "position, health, menu, slot and bubble, wait (ticks). Give the scenario inline or as a JSON `file` (absolute or project-relative). Fully described in docs/MCP.md.",
       inputSchema: {
         engine: engineArg,
         scenario: z.object({ name: z.string().optional(), steps: z.array(z.record(z.string(), z.unknown())) }).optional().describe("The scenario: {name?, steps: [{op, ...}]}"),
         file: z.string().optional().describe("A scenario JSON file instead of `scenario`"),
+        freshWorld: z.boolean().optional().describe("Delete the dev server's world (out/<engine>/run/world) first; the default keeps it from the last run"),
         timeoutSeconds: timeoutArg,
       },
     },
-    ({ engine, scenario, file, timeoutSeconds }) => guard(async () => {
+    ({ engine, scenario, file, freshWorld, timeoutSeconds }) => guard(async () => {
       if (!listEngines().some((e) => e.id === engine)) throw new Error(`unknown engine ${engine}`);
       const body = scenario ?? (file ? JSON.parse(readFileSync(isAbsolute(file) ? file : resolve(root, file), "utf8")) : undefined);
       if (!body) throw new Error("give a scenario or a file");
       const problems = scenarioProblems(body);
       if (problems.length) throw new Error(`the scenario is not valid:\n${problems.join("\n")}`);
-      const result = await runProbeOf(runs, root, engine, body, {}, timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS);
+      const run = freshWorld === undefined ? body : { ...body, freshWorld };
+      const result = await runProbeOf(runs, root, engine, run, {}, timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS);
       return json({ engine, ...result });
     }),
   );
