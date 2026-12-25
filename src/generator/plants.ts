@@ -2,6 +2,7 @@ import type { Element } from "../elements/model.ts";
 import { blockExpr, idExpr, jfloat, jstr, list, qualify, str } from "./java.ts";
 import { procedureCall } from "./procedures.ts";
 import type { GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
+import { registryHolder } from "../procedures/nbt.ts";
 
 /**
  * Plant parts of a block (plant elements are generated as blocks, see types/plant.ts): the vanilla plant class
@@ -108,7 +109,7 @@ export function plantParts(env: GenEnv, block: Element): PlantParts {
 `);
       }
     } else {
-      const holder = `net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.get(${idExpr(env, qualify(env, effect))}).orElseThrow()`;
+      const holder = `net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.${registryHolder(env.mc)}(${idExpr(env, qualify(env, effect))}).orElseThrow()`;
       parts.superArgs = (chain) => effect ? `${holder}, ${jfloat(ticks / 20)}, ${chain}` : `net.minecraft.world.item.component.SuspiciousStewEffects.EMPTY, ${chain}`;
     }
   } else if (base === "DoublePlant") {
@@ -261,7 +262,7 @@ function treeGrower(env: GenEnv, block: Element): string {
                 }${mega}
             }`;
   }
-  if (env.mc === "1.21.5") {
+  if (env.mc.startsWith("1.21")) {
     const key = (id: string) => id
       ? `java.util.Optional.of(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.CONFIGURED_FEATURE, ${idExpr(env, id)}))`
       : "java.util.Optional.empty()";
@@ -395,10 +396,10 @@ export function growablePlantBase(env: GenEnv): JavaSourceFile {
   const props = legacy ? "net.minecraft.state.properties.BlockStateProperties" : "net.minecraft.world.level.block.state.properties.BlockStateProperties";
   const propsType = legacy ? "net.minecraft.block.AbstractBlock.Properties" : "net.minecraft.world.level.block.state.BlockBehaviour.Properties";
   const prot = legacy ? "public" : "protected";
-  const updateShape = legacy
+  const updateShape = legacy || env.mc === "1.21.1"
     ? `    @Override
-    public ${S} updateShape(${S} state, net.minecraft.util.Direction facing, ${S} facingState, ${n.accessor} world, ${n.pos} pos, ${n.pos} facingPos) {
-        if (!state.canSurvive(world, pos)) world.getBlockTicks().scheduleTick(pos, this, 1);
+    public ${S} updateShape(${S} state, ${legacy ? "net.minecraft.util.Direction" : "net.minecraft.core.Direction"} facing, ${S} facingState, ${n.accessor} world, ${n.pos} pos, ${n.pos} facingPos) {
+        if (!state.canSurvive(world, pos)) world.${legacy ? "getBlockTicks()." : ""}scheduleTick(pos, this, 1);
         return super.updateShape(state, facing, facingState, world, pos, facingPos);
     }`
     : `    @Override

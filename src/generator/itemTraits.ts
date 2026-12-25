@@ -5,6 +5,7 @@ import {
 } from "./java.ts";
 import { customModel } from "./models.ts";
 import type { GenEnv, TagEntry } from "./typeModule.ts";
+import { overrideModels } from "./java.ts";
 
 /**
  * Behaviour item-like elements (items, tools, armor pieces) share: Item.Properties calls, overridden methods and
@@ -55,7 +56,7 @@ export function itemTraits(env: GenEnv, input: TraitInput): ItemTraits {
     if (durability > 0) props.push(`.durability(${durability})`);
     const repairs = (input.repairItems ?? []).filter(Boolean);
     if (durability > 0 && repairs.length) {
-      if (env.mc === "1.16.5") {
+      if (overrideModels(env)) {
         members.push(override(`public boolean isValidRepairItem(${stack} stack, ${stack} repair)`,
           `return ${repairs.map((ref) => `${ingredientExpr(env, ref)}.test(repair)`).join(" || ")};`));
       } else {
@@ -65,7 +66,7 @@ export function itemTraits(env: GenEnv, input: TraitInput): ItemTraits {
       }
     }
     if (input.enchantability) {
-      if (env.mc === "1.16.5") members.push(override("public int getEnchantmentValue()", `return ${input.enchantability};`));
+      if (overrideModels(env)) members.push(override("public int getEnchantmentValue()", `return ${input.enchantability};`));
       else props.push(`.enchantable(${input.enchantability})`);
     }
   }
@@ -104,7 +105,13 @@ function craftingRemainder(env: GenEnv, input: TraitInput): string[] {
       override(`public ${stack} getContainerItem(${stack} stack)`, result("") ? `return ${result("")};` : `${damage("stack.getDamageValue()")}\n        return retval;`),
     ];
   }
-  if (env.mc === "1.21.5") {
+  if (env.mc === "1.21.1") {
+    return [
+      override(`public boolean hasCraftingRemainingItem(${stack} stack)`, "return true;"),
+      override(`public ${stack} getCraftingRemainingItem(${stack} stack)`, result("") ? `return ${result("")};` : `${damage("stack.getDamageValue()")}\n        return retval;`),
+    ];
+  }
+  if (env.mc.startsWith("1.21")) {
     const name = env.loader === "fabric" ? "getRecipeRemainder" : "getCraftingRemainder";
     return [override(`public ${stack} ${name}(${stack} stack)`, result("") ? `return ${result("")};` : `${damage("stack.getDamageValue()")}\n        return retval;`)];
   }
@@ -164,15 +171,15 @@ export interface GuiIcon {
 
 /**
  * The inventory icon of an item with a custom model: `guiTexture` drawn flat in GUIs, the model everywhere else.
- * 1.21.5+ selects on the display context in the item definition; Forge 1.16.5 uses its separate-perspective
- * model loader around the item model.
+ * 1.21.4+ selects on the display context in the item definition; 1.16.5 and 1.21.1 use Forge's and NeoForge's
+ * separate-perspective model loader around the item model.
  */
 export function guiIcon(env: GenEnv, id: string, guiTexture: string, definition: Record<string, unknown>, modelJson: Record<string, unknown>): GuiIcon {
   if (!guiTexture) return { definition, modelJson, files: [] };
   const icon = { parent: "minecraft:item/generated", textures: { layer0: `${env.modId}:item/${id}_gui` } };
   const texture = { from: guiTexture, to: `item/${id}_gui` };
-  if (env.mc === "1.16.5") {
-    return { definition, modelJson: { loader: "forge:separate-perspective", base: modelJson, perspectives: { gui: icon } }, files: [], texture };
+  if (overrideModels(env)) {
+    return { definition, modelJson: { loader: env.mc === "1.16.5" ? "forge:separate-perspective" : "neoforge:separate_transforms", base: modelJson, perspectives: { gui: icon } }, files: [], texture };
   }
   return {
     definition: { type: "minecraft:select", property: "minecraft:display_context", cases: [{ when: ["gui"], model: { type: "minecraft:model", model: `${env.modId}:item/${id}_gui` } }], fallback: definition },

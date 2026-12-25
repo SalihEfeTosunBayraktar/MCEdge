@@ -123,6 +123,16 @@ const api: McedgeApi = {
   dropDraft: (dir, path) => ipcRenderer.invoke("drafts:drop", dir, path),
   exportTexture: (dir, path) => ipcRenderer.invoke("texture:export", dir, path),
   listEngines: () => ipcRenderer.invoke("engines:list"),
+  engineStatuses: (language) => ipcRenderer.invoke("engines:status", language),
+  downloadEngine: (engineId) => ipcRenderer.invoke("engines:download", engineId),
+  cancelEngineDownload: (engineId) => ipcRenderer.invoke("engines:cancelDownload", engineId),
+  deactivateEngine: (engineId) => ipcRenderer.invoke("engines:deactivate", engineId),
+  removeEngine: (engineId) => ipcRenderer.invoke("engines:remove", engineId),
+  onEngineProgress: (listener) => {
+    const handler = (_e: unknown, progress: Parameters<typeof listener>[0]) => listener(progress);
+    ipcRenderer.on("engines:progress", handler);
+    return () => void ipcRenderer.removeListener("engines:progress", handler);
+  },
   build: (dir, engineIds) => ipcRenderer.invoke("build:run", dir, engineIds),
   explainBuild: (dir, engineId, lines) => ipcRenderer.invoke("build:explain", dir, engineId, lines),
   lockCode: (dir, typeId, id) => ipcRenderer.invoke("code:lock", dir, typeId, id),
@@ -222,6 +232,7 @@ const api: McedgeApi = {
     return () => ipcRenderer.removeListener("addons:event", handler);
   },
   addonCatalog: (language, refresh) => ipcRenderer.invoke("addonCatalog:state", language, refresh),
+  logo: (kind, id) => ipcRenderer.invoke("logo:get", kind, id),
   installCatalogAddon: (id) => ipcRenderer.invoke("addonCatalog:install", id),
   updateCatalogAddon: (id) => ipcRenderer.invoke("addonCatalog:update", id),
   removeCatalogAddon: (id) => ipcRenderer.invoke("addonCatalog:remove", id),

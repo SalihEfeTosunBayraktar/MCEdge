@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { cachedModDependencies, resolveModDependencies, type DependencyResolution } from "../build/modDependencies.ts";
+import { activeEngines } from "../engines/manager.ts";
 import { listEngines, type Engine } from "../engines/registry.ts";
 import { loadProject } from "../ir/storage.ts";
 
@@ -14,7 +15,7 @@ const enginesOf = (ids?: string[]): Engine[] => {
   const all = listEngines();
   const unknown = (ids ?? []).filter((id) => !all.some((e) => e.id === id));
   if (unknown.length) throw new Error(`unknown engine ${unknown.join(", ")}; one of ${all.map((e) => e.id).join(", ")}`);
-  return ids?.length ? all.filter((e) => ids.includes(e.id)) : all;
+  return ids?.length ? all.filter((e) => ids.includes(e.id)) : activeEngines();
 };
 const shown = (r: DependencyResolution) => ({ ...r, jars: r.jars.map((j) => ({ ...j, size: `${Math.round(j.size / 1024)} KB` })) });
 

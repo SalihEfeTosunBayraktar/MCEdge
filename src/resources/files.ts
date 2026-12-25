@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+import { renameInto } from "../engines/toolchains.ts";
 import { MOD_ID_PATTERN } from "../ir/modId.ts";
 import { loadProject } from "../ir/storage.ts";
 import { convertBbmodel } from "./blockbench.ts";
@@ -135,7 +136,7 @@ export function exportWorkspace(dir: string, file: string): number {
  * a project's mcedge.json at the top or one folder down) into a new folder under `parent`, named like the zip's
  * project folder; returns that folder. An existing folder of that name is never replaced.
  */
-export function importWorkspace(zip: string, parent: string): string {
+export async function importWorkspace(zip: string, parent: string): Promise<string> {
   mkdirSync(parent, { recursive: true });
   const temp = mkdtempSync(join(parent, ".mcedge-import-"));
   try {
@@ -148,7 +149,7 @@ export function importWorkspace(zip: string, parent: string): string {
     if (inner === temp && !MOD_ID_PATTERN.test(name)) throw new UserError("error.zip.badModId", { zip: basename(zip), id: JSON.stringify(name) });
     const target = insidePath(parent, name, `${basename(zip)}: project folder ${JSON.stringify(name)} outside ${parent}`, false);
     if (existsSync(target)) throw new UserError("error.zip.folderExists", { target });
-    renameSync(inner, target);
+    await renameInto(inner, target);
     return target;
   } finally {
     rmSync(temp, { recursive: true, force: true });

@@ -301,7 +301,7 @@ function element(biome: Element, env: GenEnv): ElementContext {
       water_color: color(biome.waterColor, 4159204), water_fog_color: color(biome.waterFogColor, 329011),
       ...(str(biome.grassColor) ? { grass_color: color(biome.grassColor) } : {}),
       ...(str(biome.foliageColor) ? { foliage_color: color(biome.foliageColor) } : {}),
-      ...(!legacy && str(biome.dryFoliageColor) ? { dry_foliage_color: color(biome.dryFoliageColor) } : {}),
+      ...(!legacy && env.mc !== "1.21.1" && str(biome.dryFoliageColor) ? { dry_foliage_color: color(biome.dryFoliageColor) } : {}),
       ...(ambient ? { ambient_sound: ambient } : {}),
       ...(mood ? { mood_sound: { sound: mood, tick_delay: Number(biome.moodSoundDelay), block_search_extent: 8, offset: 2 } } : {}),
       ...(additions ? { additions_sound: { sound: additions, tick_chance: 0.0111 } } : {}),
@@ -309,7 +309,7 @@ function element(biome: Element, env: GenEnv): ElementContext {
     };
     if (music) {
       const track = { sound: music, min_delay: 12000, max_delay: 24000, replace_current_music: true };
-      effects.music = legacy ? track : [{ weight: 1, data: track }];
+      effects.music = legacy || env.mc === "1.21.1" ? track : [{ weight: 1, data: track }];
     }
     if (legacy) {
       // 1.16.5 JSON block states need every property: the surface builder with the biome's blocks is built in code
@@ -320,7 +320,7 @@ function element(biome: Element, env: GenEnv): ElementContext {
         surface_builder: nether ? "minecraft:nether" : "minecraft:grass", carvers: { air: carvers }, features, starts, spawners: spawners(env, biome), spawn_costs: {}, player_spawn_friendly: false,
       };
     } else {
-      out = { has_precipitation: rain > 0, ...base, effects, spawners: spawners(env, biome), spawn_costs: {}, carvers, features };
+      out = { has_precipitation: rain > 0, ...base, effects, spawners: spawners(env, biome), spawn_costs: {}, carvers: env.mc === "1.21.1" ? { air: carvers } : carvers, features };
     }
   }
   files.push({ path: `${dir}/biome/${biome.id}.json`, json: json(out) });

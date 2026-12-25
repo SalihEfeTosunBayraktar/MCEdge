@@ -82,6 +82,18 @@ text("trailer_tower_type", typeOf(towerOf(trailerOf(vehicleOf(dep)))));
 proc("unhitch_wagon", "none", [{ block: "entity_unhitch", inputs: { entity: trailerOf(trailerOf(vehicleOf(dep))) } }]);
 proc("get_out", "none", [{ block: "entity_dismount", inputs: { entity: dep } }]);
 proc("rehitch", "none", [hitch(at(PARK_TRAILER, 0.6), vehicleOf(dep))]);
+// Where the train stands, "truck x y z yaw;trailer ...;": in one call, because a vehicle that drives is elsewhere a tick later.
+const each = { block: "local_entity_get", fields: { var: "e" } };
+const joined = (...parts: unknown[]): unknown => parts.reduce((a, b) => ({ block: "text_join", inputs: { a, b } }));
+const number = (block: string) => ({ block: "text_from_number", inputs: { value: { block, inputs: { entity: each } } } });
+write("procedure", "poses", { title: "poses", returnType: "string", globalTrigger: "no_ext_trigger", program: { format: 1, variables: [{ name: "e", type: "entity" }, { name: "out", type: "text" }], stacks: [{ x: 40, y: 40, blocks: [
+  { block: "start" },
+  { block: "local_text_set", fields: { var: "out" }, inputs: { value: "" } },
+  { block: "for_each_entity", fields: { var: "e" }, inputs: { x: 0, y: 100, z: 0, range: 300, do: [
+    { block: "local_text_set", fields: { var: "out" }, inputs: { value: joined({ block: "local_text_get", fields: { var: "out" } }, typeOf(each), " ", number("entity_x"), " ", number("entity_y"), " ", number("entity_z"), " ", number("entity_yaw"), ";") } },
+  ] } },
+  { block: "return_text", inputs: { value: { block: "local_text_get", fields: { var: "out" } } } },
+] }] } });
 text("tower_parked", typeOf(towerOf(at(PARK_TRAILER, 0.6))));
 
 // ---- Generated code
@@ -152,12 +164,7 @@ if (runEngines.length) {
     const command = (label: string, text: string, expect?: unknown) => ({ label, op: "command", command: text, ...(expect === undefined ? {} : { expect }) });
     const wait = (ticks: number) => ({ op: "wait", ticks });
     const one = (tag: string) => `@e[tag=${tag},limit=1]`;
-    // A command's result is a whole number: positions in thousandths of a block, angles in hundredths of a degree.
-    const read = (label: string, tag: string) => [
-      ...[0, 1, 2].map((i) => command(`${label} ${tag} [${i}]`, `data get entity ${one(tag)} Pos[${i}] 1000`)),
-      command(`${label} ${tag} yaw`, `data get entity ${one(tag)} Rotation[0] 100`),
-    ];
-    const readAll = (label: string) => ["truck", "trailer", "wagon"].flatMap((t) => read(label, t));
+    const read = (label: string) => ({ label, op: "call", procedure: "poses" });
     const call = (label: string, procedure: string, expect?: unknown, player = "Dev") => ({ label, op: "call", procedure, player, args: { entity: player }, ...(expect === undefined ? {} : { expect }) });
     const input = (label: string, keys: Record<string, boolean>, yaw: number) => ({ label, op: "input", player: "Dev", ...keys, yaw, pitch: 0 });
     // Brakes (half a second from full speed) and lets go, so the train stands still.
@@ -167,11 +174,13 @@ if (runEngines.length) {
     const first = [
       { op: "command", command: "difficulty peaceful" },
       { op: "command", command: "forceload add -160 -48 95 95" },
-      wait(100),
+      // Every chunk of the road ticks: in one that does not, a trailer stands still and comes loose.
+      ...Array.from({ length: 15 * 8 }, (_, i) => ({ op: "setblock", pos: [Math.min(80, -150 + 16 * (i % 15)), 98, Math.min(80, -40 + 16 * Math.floor(i / 15))], block: "minecraft:stone" })),
       // The world is random: sand and gravel over the cleared air would fall in for many ticks and land on the road (a block
       // there stops the trailer, which then comes loose, Q430). A barrier ceiling over the air holds them up.
       command("ceiling", "fill -150 108 -40 80 108 80 minecraft:barrier"),
-      ...Array.from({ length: 8 }, (_, i) => command("clear the air", `fill -150 ${100 + i} -40 80 ${100 + i} 80 minecraft:air`)),
+      // From the top down: sand and gravel over a cleared layer would fall onto the road.
+      ...Array.from({ length: 8 }, (_, i) => command("clear the air", `fill -150 ${107 - i} -40 80 ${107 - i} 80 minecraft:air`)),
       command("floor", "fill -150 99 -40 80 99 80 minecraft:stone"),
       summon("truck", TRUCK_AT), summon("trailer", TRAILER_AT), summon("wagon", WAGON_AT), summon("car", CAR_AT),
       { op: "player", name: "Dev", pos: [3.5, 100, 6.0], rider: true },
@@ -180,7 +189,7 @@ if (runEngines.length) {
       call("the trailer is not towed", "tower_of_trailer", ""),
       call("the car takes the wagon", "car_takes_wagon"),
       call("the car tows the wagon", "tower_of_wagon", `${MOD}:car`),
-      ...read("wagon behind the car", "wagon"),
+      read("wagon behind the car"),
       // ---- Clicks with the hitch item (the tripwire hook): hitch, let go, hitch again.
       { op: "give", player: "Dev", item: "minecraft:tripwire_hook", count: 1, hold: true },
       click("Dev hitches the trailer", "trailer", TRAILER_AT, [0.5, 100.6, 6.0]),
@@ -192,7 +201,7 @@ if (runEngines.length) {
       // ---- The wagon changes over to the trailer (a road train).
       call("the wagon goes to the trailer", "wagon_to_trailer"),
       call("the car tows nothing now", "trailer_of_car", ""),
-      ...readAll("hitched"),
+      read("hitched"),
       // ---- Drive: straight, a turn, straight on.
       { op: "give", player: "Dev", item: "minecraft:stick", count: 1, hold: true },
       click("Dev gets in", "truck", TRUCK_AT, [0.5, 100.8, 11.5]),
@@ -202,27 +211,27 @@ if (runEngines.length) {
       call("the trailer's tower", "trailer_tower_type", `${MOD}:truck`),
       input("Dev drives south", { forward: true }, 0),
       wait(60),
-      ...readAll("straight"),
+      read("straight"),
       input("Dev turns west", { forward: true }, 90),
       wait(5),
-      ...readAll("turning"),
+      read("turning"),
       wait(80),
-      ...readAll("after the turn"),
+      read("after the turn"),
       ...stop("Dev stops", 90),
-      ...readAll("stopped"),
+      read("stopped"),
       // ---- The wagon is let go: it stays, the trailer still follows.
       call("unhitch the wagon", "unhitch_wagon"),
       call("the trailer tows nothing", "second_type", ""),
       input("Dev drives on", { forward: true }, 90),
       wait(30),
       ...stop("Dev stops again", 90),
-      ...readAll("wagon left"),
+      read("wagon left"),
       // ---- Too far: the truck is teleported away, the trailer comes loose.
       call("Dev gets out", "get_out"),
       wait(5),
       command("the truck is teleported", `tp ${one("truck")} ${PARK_TRUCK.join(" ")} 0 0`),
       wait(10),
-      ...read("teleported", "truck"),
+      read("teleported"),
       command("Dev walks over", "tp Dev 43.5 100 40.5"),
       wait(5),
       click("Dev gets in at the parking place", "truck", PARK_TRUCK, [40.5, 100.8, 41.5]),
@@ -241,11 +250,13 @@ if (runEngines.length) {
       wait(20),
     ];
     const second = [
+      // The first server is killed, which loses its forced chunk marks before 1.21.5: the parking place and the road south load again.
+      ...[24, 40, 56, 72].flatMap((z) => [24, 40, 56].map((x) => ({ op: "setblock", pos: [x, 98, z], block: "minecraft:stone" }))),
       wait(40),
       { op: "player", name: "Dev", pos: [43.5, 100, 40.5], rider: true },
       wait(10),
       call("the link survived the restart", "tower_parked", `${MOD}:truck`),
-      ...read("reloaded", "truck"), ...read("reloaded", "trailer"),
+      read("reloaded"),
       { op: "give", player: "Dev", item: "minecraft:stick", count: 1, hold: true },
       click("Dev gets in after the restart", "truck", PARK_TRUCK, [40.5, 100.8, 41.5]),
       wait(5),
@@ -253,7 +264,7 @@ if (runEngines.length) {
       input("Dev drives after the restart", { forward: true }, 0),
       wait(40),
       ...stop("Dev stops after the restart", 0),
-      ...read("driven after the restart", "truck"), ...read("driven after the restart", "trailer"),
+      read("driven after the restart"),
       call("Dev gets out before the break", "get_out"),
       wait(5),
       // ---- The tower dies: the trailer lets go.
@@ -278,8 +289,8 @@ if (runEngines.length) {
     const b = await run("Q412 towing after a restart", second);
     const value = (result: any, label: string) => result.steps.find((s: any) => s.label === label)?.value;
     const pose = (result: any, label: string, tag: string) => {
-      const p = [0, 1, 2].map((i) => Number(value(result, `${label} ${tag} [${i}]`)) / 1000);
-      const yaw = Number(value(result, `${label} ${tag} yaw`)) / 100;
+      const [x, y, z, yaw] = (String(value(result, label)).split(";").find((e) => e.startsWith(`${MOD}:${tag} `)) ?? "").split(" ").slice(1).map(Number);
+      const p = [x, y, z];
       assert.ok(p.every(Number.isFinite) && Number.isFinite(yaw), `${engine}: ${label} ${tag}: no position`);
       return { p, yaw };
     };

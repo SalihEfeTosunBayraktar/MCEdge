@@ -45,7 +45,7 @@ export function guiSessionsSource(env: GenEnv): JavaSourceFile {
   // 26.x takes who predicts the change (the server alone here).
   const predict = env.mc === "26.3" ? ", net.minecraft.util.Prediction.SERVER_ONLY" : "";
   const give = legacy ? `player.inventory.placeItemBackInInventory(player.level, stack)` : `player.getInventory().placeItemBackInInventory(stack${predict})`;
-  const get = (type: string, fallback: string) => (legacy ? `tag.get${type}(key)` : `tag.get${type}Or(key, ${fallback})`);
+  const get = (type: string, fallback: string) => (legacy || env.mc === "1.21.1" ? `tag.get${type}(key)` : `tag.get${type}Or(key, ${fallback})`);
   const data = [
     { name: "Number", java: "double", api: "Double", missing: "-1.0", empty: "0.0" },
     { name: "Logic", java: "boolean", api: "Boolean", missing: "false", empty: "false" },

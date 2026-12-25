@@ -115,7 +115,8 @@ function SeatPreviewLive({ snapshot, draft, onChange, cellsOnly = false }: Props
     if (change.dir === snapshot.dir && change.paths.some((p) => p.startsWith("models/") || p.startsWith("textures/"))) setRev((n) => n + 1);
   }), [snapshot.dir]);
 
-  // The block: its custom JSON model with its slot textures, else its boxes with its textures.
+  // The block: its custom JSON model with its slot textures, else its boxes with its textures. This and the two effects below
+  // run again with `cellsOnly`: turning Seatable on or off creates a new, empty stage.
   const modelName = Number(draft.renderType) === 2 && typeof draft.customModelName === "string" && snapshot.models.includes(`models/${draft.customModelName}.json`) ? draft.customModelName : "";
   const overridesKey = JSON.stringify(Object.fromEntries(mappedSlots(draft.customModelTextures)));
   const boxesKey = JSON.stringify(seatBoxes(draft));
@@ -135,13 +136,13 @@ function SeatPreviewLive({ snapshot, draft, onChange, cellsOnly = false }: Props
       }
     })();
     return () => void (alive = false);
-  }, [snapshot.dir, snapshot.project.mod.id, snapshot.textures, modelName, overridesKey, boxesKey, main, top, rev]);
+  }, [snapshot.dir, snapshot.project.mod.id, snapshot.textures, modelName, overridesKey, boxesKey, main, top, rev, cellsOnly]);
 
   const scaleKey = blockScaleOf(draft).join(",");
-  useEffect(() => stage.current?.setScale(scaleKey.split(",").map(Number) as Scale3, reference), [scaleKey, reference]);
+  useEffect(() => stage.current?.setScale(scaleKey.split(",").map(Number) as Scale3, reference), [scaleKey, reference, cellsOnly]);
   const seatsKey = JSON.stringify(seats);
   const cellsKey = JSON.stringify(blockCells(draft));
-  useEffect(() => stage.current?.showBoxes(JSON.parse(boxesKey) as ReturnType<typeof seatBoxes>, JSON.parse(cellsKey) as Cell[]), [boxesKey, cellsKey]);
+  useEffect(() => stage.current?.showBoxes(JSON.parse(boxesKey) as ReturnType<typeof seatBoxes>, JSON.parse(cellsKey) as Cell[]), [boxesKey, cellsKey, cellsOnly]);
   useEffect(() => stage.current?.showSeats(JSON.parse(seatsKey) as Seat[], selected), [seatsKey, selected, scaleKey]);
 
   const onKeyDown = (e: KeyboardEvent) => {

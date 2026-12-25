@@ -59,7 +59,7 @@ const stored = (p: number[]): Node => ({ block: "text_from_number", inputs: { va
 const joined = (...parts: (string | Node)[]): Node => parts.reduce((a, b) => ({ block: "text_join", inputs: { a, b } }) as Node) as Node;
 const energies = (id: string, ps: number[][]) => proc(id, "string", [{ block: "return_text", inputs: { value: joined(...ps.flatMap((p, i) => [i ? " " : "", stored(p)])) } }]);
 // Mining: the held tool breaks n stones from (x, y, z) on, as the player does (damaging the tool).
-const mine = (id: string, n: number) => proc(id, "string", [["forge-1.16.5", "1.16.5", "forge"], ["neoforge-1.21.5", "1.21.5", "neoforge"], ["neoforge-26.3", "26.3", "neoforge"], ["fabric-1.21.5", "1.21.5", "fabric"], ["fabric-26.3", "26.3", "fabric"]].map(([, gen, loader]) => {
+const mine = (id: string, n: number) => proc(id, "string", [["forge-1.16.5", "1.16.5", "forge"], ["neoforge-1.21.1", "1.21.1", "neoforge"], ["neoforge-1.21.5", "1.21.5", "neoforge"], ["neoforge-26.3", "26.3", "neoforge"], ["fabric-1.21.5", "1.21.5", "fabric"], ["fabric-26.3", "26.3", "fabric"]].map(([, gen, loader]) => {
   const legacy = gen === "1.16.5";
   const Player = legacy ? "net.minecraft.entity.player.ServerPlayerEntity" : "net.minecraft.server.level.ServerPlayer";
   const Pos = legacy ? "net.minecraft.util.math.BlockPos" : "net.minecraft.core.BlockPos";
@@ -89,7 +89,7 @@ for (const e of listEngines()) {
   const read = (path: string) => readFileSync(join(root, base, path), "utf8");
   const asset = (path: string) => JSON.parse(readFileSync(join(root, "src/main/resources/assets", MOD, path), "utf8"));
   // Q448
-  const UNBREAKABLE = "DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE";
+  const UNBREAKABLE = `DataComponents.UNBREAKABLE, ${e.minecraft === "1.21.1" ? "new net.minecraft.world.item.component.Unbreakable(true)" : "net.minecraft.util.Unit.INSTANCE"}`;
   if (legacy) assert.ok(!read("item/Drill0Tool.java").includes("UNBREAKABLE") && read("item/Drill0Tool.java").includes("getUses() { return 0; }"), `${e.id}: 1.16.5 reads 0 uses as not damageable`);
   else {
     assert.ok(read("item/Drill0Tool.java").includes(UNBREAKABLE), `${e.id}: a durability 0 tool is unbreakable`);
@@ -103,6 +103,7 @@ for (const e of listEngines()) {
   assert.ok(cable.includes("return connect(super.updateShape("), `${e.id}: a neighbour change updates the states`);
   const ENERGY: Record<string, string> = {
     "forge-1.16.5": "entity.getCapability(net.minecraftforge.energy.CapabilityEnergy.ENERGY, face).isPresent()",
+    "neoforge-1.21.1": "level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, other, face) != null",
     "neoforge-1.21.5": "level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK, other, face) != null",
     "neoforge-26.3": "level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.Energy.BLOCK, other, face) != null",
     "fabric-1.21.5": "team.reborn.energy.api.EnergyStorage.SIDED.find(level, other, face) != null",
@@ -110,6 +111,7 @@ for (const e of listEngines()) {
   };
   const ITEMS: Record<string, string> = {
     "forge-1.16.5": "net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, face).isPresent()",
+    "neoforge-1.21.1": "Capabilities.ItemHandler.BLOCK, other, face) != null",
     "neoforge-1.21.5": "Capabilities.ItemHandler.BLOCK, other, face) != null",
     "neoforge-26.3": "Capabilities.Item.BLOCK, other, face) != null",
     "fabric-1.21.5": "net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, other, face) != null",

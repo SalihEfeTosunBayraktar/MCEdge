@@ -6,7 +6,7 @@
 # last three are a key never written: the defaults) and never "[data] wrote minecraft:pig" (a stray item entity of the reused world may get its own first write; the probe takes the nearest entity).
 # Needs the test project built on the engines (build.sh). usage: bash tools/codegen-test/entity-data-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 status=0
 for e in $E; do
   [ -e C:/BrainOS/.ingame ] && { echo "game mode on (C:/BrainOS/.ingame), not starting a server"; exit 9; }

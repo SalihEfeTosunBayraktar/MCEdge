@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { displayNameField, elementIdLookup, newElement, typeFields, typeForProject, validateElement, visibility, type FieldDef, type GroupDef } from "../../../../src/elements/model.ts";
+import { displayNameField, elementIdLookup, hasTitleField, newElement, typeFields, typeForProject, validateElement, visibility, type FieldDef, type GroupDef } from "../../../../src/elements/model.ts";
 import { hidden } from "../experience.ts";
 import { DELETED_ON_DISK, type Coverage, type Element, type EngineInfo, type ProjectSnapshot, type TaskSource } from "../../../shared/api.ts";
 import { GuiLayoutPage } from "../gui/GuiLayoutPage.tsx";
@@ -246,7 +246,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
     issues.filter((i) => fieldsOfPage.some((f) => i.path === f.key || i.path.startsWith(`${f.key}[`) || i.path.startsWith(`${f.key}.`))).length;
   // Simple mode hides advanced pages (Q244); one with a problem stays, so the problem can be fixed.
   const pages = type.pages.filter((p, i) => i === 0 || !hidden("pages", p.id) || issuesOnPage(p.groups.flatMap((g) => g.fields)) > 0);
-  const hasNameField = !!displayNameField(type);
+  const hasNameField = !!displayNameField(type) || hasTitleField(type);
 
   const duplicate = async () => {
     const [next, copy] = await duplicateElement(snapshot, target);

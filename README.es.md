@@ -12,7 +12,7 @@
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/versi%C3%B3n-v0.1.5-4CC2FF?style=flat-square" alt="Versión v0.1.5" /></a>
   <img src="https://img.shields.io/badge/plataforma-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
-  <a href="#motores-compatibles"><img src="https://img.shields.io/badge/motores-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 Motores: Forge, NeoForge, Fabric" /></a>
+  <a href="#motores-compatibles"><img src="https://img.shields.io/badge/motores-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Motores: Forge, NeoForge, Fabric" /></a>
   <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20herramientas-E5942C?style=flat-square" alt="MCP 183 herramientas" /></a>
   <img src="https://img.shields.io/badge/hecho%20con-TypeScript-3178C6?style=flat-square" alt="Hecho con TypeScript" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-GPL--3.0-8b949e?style=flat-square" alt="Licencia GPL-3.0" /></a>
@@ -103,7 +103,7 @@
 
 **Compilar y ejecutar**
 
-- Un proyecto, cinco motores (ver abajo). El JDK y Gradle de cada motor se descargan la primera vez que se usan.
+- Un proyecto, seis motores (ver abajo). El JDK y Gradle de cada motor se descargan la primera vez que se usan.
 - Compila un motor o todos, ejecuta el cliente y un servidor dedicado, abre varios clientes con distintos nombres de
   jugador para probar el multijugador, cliente de depuración.
 - Los errores de compilación del código generado señalan el elemento que los causó.
@@ -136,6 +136,7 @@
 | Motor | Cargador | Minecraft | Java del mod | Gradle (corre sobre JDK) |
 | --- | --- | --- | --- | --- |
 | `forge-1.16.5` | Forge 36.2.39 | 1.16.5 | 8 | 7.6.4 (JDK 8) |
+| `neoforge-1.21.1` | NeoForge 21.1.268 | 1.21.1 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-1.21.5` | NeoForge 21.5.101 | 1.21.5 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-26.3` | NeoForge 26.3.0.99 | 26.3 | 25 | 9.8.2 (JDK 25) |
 | `fabric-1.21.5` | Fabric Loader 0.20.1, Fabric API 0.128.2 | 1.21.5 | 21 | 9.8.2 (JDK 25) |

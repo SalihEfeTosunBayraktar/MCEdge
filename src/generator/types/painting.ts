@@ -5,7 +5,7 @@ import type { ElementContext, GenEnv, TypeModule } from "../typeModule.ts";
 
 /**
  * Paintings: a painting variant file (sizes in blocks, translated title and author) placeable from the painting
- * item on 1.21.5+; a PaintingType registered with Forge on 1.16.5, which has no title or author. The texture
+ * item on 1.21.1+ (1.21.1 finds title and author by their translation keys); a PaintingType registered with Forge on 1.16.5, which has no title or author. The texture
  * goes to textures/painting/<id>.png on every version.
  */
 function element(painting: Element, env: GenEnv): ElementContext {
@@ -16,8 +16,8 @@ function element(painting: Element, env: GenEnv): ElementContext {
     asset_id: qualify(env, painting.id),
     width: Math.max(1, Math.round(Number(painting.width) / 16)),
     height: Math.max(1, Math.round(Number(painting.height) / 16)),
-    ...(title ? { title: { translate: `${key}.title`, color: "yellow" } } : {}),
-    ...(author ? { author: { translate: `${key}.author`, color: "gray" } } : {}),
+    ...(title && env.mc !== "1.21.1" ? { title: { translate: `${key}.title`, color: "yellow" } } : {}),
+    ...(author && env.mc !== "1.21.1" ? { author: { translate: `${key}.author`, color: "gray" } } : {}),
   };
   return {
     files: [{ path: `data/${env.modId}/painting_variant/${painting.id}.json`, json: JSON.stringify(json, null, 2) }],

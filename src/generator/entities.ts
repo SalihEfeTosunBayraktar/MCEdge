@@ -42,7 +42,8 @@ export function entityTypeClass(env: GenEnv, name: string, entries: EntityTypeEn
   const legacy = env.mc === "1.16.5";
   const EntityType = legacy ? "net.minecraft.entity.EntityType" : "net.minecraft.world.entity.EntityType";
   const category = legacy ? "net.minecraft.entity.EntityClassification" : "net.minecraft.world.entity.MobCategory";
-  const key = (e: EntityTypeEntry) => `net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE, ${idExpr(env, `${env.modId}:${e.id}`)})`;
+  // 1.21.1 names the type by its id, later versions by its key.
+  const key = (e: EntityTypeEntry) => env.mc === "1.21.1" ? jstr(`${env.modId}:${e.id}`) : `net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE, ${idExpr(env, `${env.modId}:${e.id}`)})`;
   const builder = (e: EntityTypeEntry, built: string) =>
     `${EntityType}.Builder.<${e.entityClass}>of(${e.entityClass}::new, ${category}.${e.category}).sized(${jfloat(e.width)}, ${jfloat(e.height)})${e.fireImmune ? ".fireImmune()" : ""}.clientTrackingRange(${e.trackingRange}).updateInterval(${e.updateInterval}).build(${built})`;
   let fields: string;

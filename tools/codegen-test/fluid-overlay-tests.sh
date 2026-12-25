@@ -5,7 +5,7 @@
 T=$(cd "$(dirname "$0")" && pwd)
 cd "$T"
 export RUN_ID=${RUN_ID:-sh$$}  # own run id: logs/run-<task>-<engine>-$RUN_ID.log, own ports (see run.ts)
-E=${@:-neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 for e in $E; do
   rm -rf project/out/$e/run/world
   node run.ts $e runServer commands-fluid-world.txt >/dev/null 2>&1
@@ -13,6 +13,7 @@ for e in $E; do
   P=project/out/$e/run/world/datapacks/fluidtest
   mkdir -p $P/data/fluidtest/function $P/data/minecraft/tags/function
   case $e in *26.3) echo '{"pack":{"description":"fluid test","min_format":121,"max_format":121}}' > $P/pack.mcmeta;;
+    *1.21.1) echo '{"pack":{"description":"fluid test","pack_format":48}}' > $P/pack.mcmeta;;
     *) echo '{"pack":{"description":"fluid test","pack_format":71}}' > $P/pack.mcmeta;; esac
   echo 'tp @a 8 101 8' > $P/data/fluidtest/function/hold.mcfunction
   echo '{"values":["fluidtest:hold"]}' > $P/data/minecraft/tags/function/tick.json

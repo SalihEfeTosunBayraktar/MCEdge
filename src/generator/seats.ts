@@ -6,6 +6,7 @@ import { jstr } from "./java.ts";
 import { procedureBuild } from "./procedures.ts";
 import { modClassName } from "./registries.ts";
 import type { GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
+import { nbt } from "../procedures/nbt.ts";
 
 /**
  * Seatable blocks (Q225), one data-driven runtime for every engine.
@@ -235,24 +236,24 @@ ${env.loader === "neoforge" ? `
         @Override
         protected void readAdditionalSaveData(${save[0]} tag) {
             restored = true;
-            block = tag.read("SeatBlock", net.minecraft.core.BlockPos.CODEC).orElse(this.blockPosition());
-            blockType = tag.read("SeatBlockType", net.minecraft.core.registries.BuiltInRegistries.BLOCK.byNameCodec()).orElse(null);
-            dismount = tag.getStringOr("SeatDismount", "top");
-            before = tag.read("SeatBefore", net.minecraft.world.phys.Vec3.CODEC).orElse(null);
-            this.entityData.set(LYING, tag.getBooleanOr("SeatLying", false));
+            block = ${nbt(env.mc).read('"SeatBlock"', 'net.minecraft.core.BlockPos.CODEC')}.orElse(this.blockPosition());
+            blockType = ${nbt(env.mc).read('"SeatBlockType"', 'net.minecraft.core.registries.BuiltInRegistries.BLOCK.byNameCodec()')}.orElse(null);
+            dismount = ${nbt(env.mc).string('"SeatDismount"', '"top"')};
+            before = ${nbt(env.mc).read('"SeatBefore"', 'net.minecraft.world.phys.Vec3.CODEC')}.orElse(null);
+            this.entityData.set(LYING, ${nbt(env.mc).boolean('"SeatLying"')});
         }
 
         @Override
         protected void addAdditionalSaveData(${save[1]} tag) {
-            tag.store("SeatBlock", net.minecraft.core.BlockPos.CODEC, block);
-            tag.storeNullable("SeatBlockType", net.minecraft.core.registries.BuiltInRegistries.BLOCK.byNameCodec(), blockType);
+            ${nbt(env.mc).store('"SeatBlock"', 'net.minecraft.core.BlockPos.CODEC', 'block')}
+            ${nbt(env.mc).storeNullable('"SeatBlockType"', 'net.minecraft.core.registries.BuiltInRegistries.BLOCK.byNameCodec()', 'blockType')}
             tag.putString("SeatDismount", dismount);
-            tag.storeNullable("SeatBefore", net.minecraft.world.phys.Vec3.CODEC, before);
+            ${nbt(env.mc).storeNullable('"SeatBefore"', 'net.minecraft.world.phys.Vec3.CODEC', 'before')}
             tag.putBoolean("SeatLying", lying());
         }
 
         @Override
-        public boolean hurtServer(net.minecraft.server.level.ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) {
+        public boolean ${env.mc === "1.21.1" ? "hurt(" : "hurtServer(net.minecraft.server.level.ServerLevel level, "}net.minecraft.world.damagesource.DamageSource source, float amount) {
             return false;
         }
 

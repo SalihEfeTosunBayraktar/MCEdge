@@ -77,7 +77,7 @@ function registrations(env: GenEnv, contexts: ElementContext[]): string[] {
     ? `${bus}.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, ${events}.${event}.class, event -> {\n            ${body.join("\n            ")}\n        });`
     : `${bus}.addListener(${events}.${event}.class, event -> {\n            ${body.join("\n            ")}\n        });`;
   const villagerBody = villager.flatMap((c) => {
-    const test = legacy ? `String.valueOf(event.getType().getRegistryName()).equals(${JSON.stringify(c.profession)})` : `event.getType().location().toString().equals(${JSON.stringify(c.profession)})`;
+    const test = legacy ? `String.valueOf(event.getType().getRegistryName()).equals(${JSON.stringify(c.profession)})` : env.mc === "1.21.1" ? `net.minecraft.core.registries.BuiltInRegistries.VILLAGER_PROFESSION.getKey(event.getType()).toString().equals(${JSON.stringify(c.profession)})` : `event.getType().location().toString().equals(${JSON.stringify(c.profession)})`;
     const adds = lines(c, (t, l) => `event.getTrades().get(${Number(t.level)}).add(${l});`);
     return adds.length ? [`if (${test}) {\n                ${adds.join("\n                ")}\n            }`] : [];
   });

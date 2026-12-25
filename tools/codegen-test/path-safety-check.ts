@@ -4,7 +4,8 @@
 // same paths over the real server. Temp folders only, no Gradle.
 // usage: node tools/codegen-test/path-safety-check.ts
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, parse } from "node:path";
 import { crc32 } from "node:zlib";
 import { insidePath, isInside } from "../../src/fsSafe.ts";
@@ -113,12 +114,27 @@ assert.deepEqual(unzipToFolder(zipFile("good.zip", [["a/b.txt", "x"], ["..c.txt"
 const mcedge = (id: string) => JSON.stringify({ schemaVersion: 2, mod: { id, name: "X", version: "0.1.0", package: "dev.x", authors: [], description: "", license: "MIT", website: "", credits: "", logo: "", dependencies: [] } });
 const parent = join(temp, "imports");
 for (const id of ["../../escaped", "a/b", "a\\b", "C:/x", "//server/share", ".."]) {
-  assert.throws(() => importWorkspace(zipFile(`id${Buffer.from(id).toString("hex")}.zip`, [["mcedge.json", mcedge(id)]]), parent),
+  await assert.rejects(async () => importWorkspace(zipFile(`id${Buffer.from(id).toString("hex")}.zip`, [["mcedge.json", mcedge(id)]]), parent),
     /not a valid mod id/, `mod id ${id} refused as folder name`);
 }
 assert.equal(readdirSync(parent).length, 0, "a refused import leaves nothing in the parent folder");
 assert.equal(existsSync(join(temp, "escaped")), false, "nothing moved outside the import parent");
-assert.equal(importWorkspace(zipFile("okid.zip", [["mcedge.json", mcedge("fine_mod")]]), parent), join(parent, "fine_mod"));
+assert.equal(await importWorkspace(zipFile("okid.zip", [["mcedge.json", mcedge("fine_mod")]]), parent), join(parent, "fine_mod"));
+// A scanner that holds the new folder for a moment (Windows: EPERM on the rename) does not fail the import.
+const rename = fs.renameSync;
+let refused = 0;
+fs.renameSync = (from, to) => {
+  if (refused++ < 2) throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+  rename(from, to);
+};
+syncBuiltinESMExports();
+try {
+  assert.equal(await importWorkspace(zipFile("held.zip", [["held/mcedge.json", mcedge("held")]]), parent), join(parent, "held"), "a folder held for a moment is imported");
+} finally {
+  fs.renameSync = rename;
+  syncBuiltinESMExports();
+}
+assert.equal(readdirSync(parent).some((n) => n.startsWith(".mcedge-import-")), false, "no temporary folder left");
 
 // MCP read_file / write_file over the real server refuse the same paths.
 const project = exampleProject();

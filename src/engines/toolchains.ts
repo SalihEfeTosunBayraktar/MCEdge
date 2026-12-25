@@ -14,6 +14,9 @@ import { ROOT } from "../paths.ts";
  */
 export type ToolchainKind = "jdk" | "gradle" | "jdtls";
 
+/** jdtls 1.6x is built on an Eclipse platform that needs Java 25 to run. */
+export const JDTLS_JDK = 25;
+
 interface ToolchainEntry {
   /** Extracted folder name; a trailing "*" matches the single folder with that prefix. */
   folder: string;
@@ -23,6 +26,8 @@ interface ToolchainEntry {
   release?: string;
   /** Expected SHA-256 of the archive (per "<os>-<arch>" for the JDKs); another archive fails the download. */
   sha256: string | Record<string, string>;
+  /** Megabytes on disk, about; shown before the download. */
+  mb?: number;
   /** The archive has no top folder: it is extracted into `folder`. */
   flat?: boolean;
 }
@@ -48,6 +53,9 @@ export function findToolchain(kind: ToolchainKind, version: string | number): st
   return match && join(base, match);
 }
 
+/** About how many megabytes the toolchain takes on disk. */
+export const toolchainMb = (kind: ToolchainKind, version: string | number): number => entryFor(kind, version).mb ?? 0;
+
 /** Like findToolchain, but fails with a clear message instead of returning undefined. */
 export function toolchainPath(kind: ToolchainKind, version: string | number): string {
   const path = findToolchain(kind, version);
@@ -58,7 +66,7 @@ export function toolchainPath(kind: ToolchainKind, version: string | number): st
 const LOCK_STALE_MS = 60 * 60 * 1000;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-function ownerAlive(pid: number): boolean {
+export function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -85,7 +93,7 @@ async function withInstallLock<T>(name: string, work: () => Promise<T>): Promise
     }
     try {
       const pid = Number(readFileSync(join(lock, "owner"), "utf8"));
-      if (!ownerAlive(pid) || Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true });
+      if (!processAlive(pid) || Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true });
     } catch {
       // The owner file is not written yet, or the lock was just released: look again.
       try {
@@ -105,38 +113,38 @@ async function withInstallLock<T>(name: string, work: () => Promise<T>): Promise
 }
 
 /** A rename into place can fail for a moment on Windows while a scanner holds the folder: retry briefly. */
-async function renameInto(from: string, to: string): Promise<void> {
+export async function renameInto(from: string, to: string, attempts = 20): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
       renameSync(from, to);
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (attempt >= 20 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw error;
+      if (attempt >= attempts || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES")) throw error;
       await sleep(250);
     }
   }
 }
 
 /** Downloads and extracts a toolchain if it is missing; returns its folder. Safe to call from several processes at once. */
-export async function ensureToolchain(kind: ToolchainKind, version: string | number, onProgress?: ProgressListener): Promise<string> {
+export async function ensureToolchain(kind: ToolchainKind, version: string | number, onProgress?: ProgressListener, signal?: AbortSignal): Promise<string> {
   const existing = findToolchain(kind, version);
   if (existing) return existing;
   entryFor(kind, version);
   mkdirSync(toolchainsDir(), { recursive: true });
   return withInstallLock(`${kind}-${version}`, async () => {
     // Another process may have finished the install while this one waited for the lock.
-    return findToolchain(kind, version) ?? (await install(kind, version, onProgress));
+    return findToolchain(kind, version) ?? (await install(kind, version, onProgress, signal));
   });
 }
 
-async function install(kind: ToolchainKind, version: string | number, onProgress?: ProgressListener): Promise<string> {
+async function install(kind: ToolchainKind, version: string | number, onProgress?: ProgressListener, signal?: AbortSignal): Promise<string> {
   const entry = entryFor(kind, version);
   const platform = `${adoptiumOs()}-${adoptiumArch()}`;
   const expected = typeof entry.sha256 === "string" ? entry.sha256 : entry.sha256[platform];
   if (!expected) throw new Error(`${kind} ${version} is not published for ${platform}`);
   const url = entry.download.replace("{os}", adoptiumOs()).replace("{arch}", adoptiumArch()).replace("{release}", encodeURIComponent(entry.release ?? ""));
-  const response = await fetch(url, { redirect: "follow" });
+  const response = await fetch(url, { redirect: "follow", signal });
   if (!response.ok || !response.body) throw new Error(`download failed (${response.status}): ${url}`);
 
   const total = Number(response.headers.get("content-length")) || undefined;
@@ -175,9 +183,12 @@ async function install(kind: ToolchainKind, version: string | number, onProgress
   return toolchainPath(kind, version);
 }
 
-/** Every toolchain a build needs, downloaded in sequence. */
-export async function ensureToolchains(needs: { kind: ToolchainKind; version: string | number }[], onProgress?: ProgressListener): Promise<void> {
-  for (const need of needs) await ensureToolchain(need.kind, need.version, onProgress);
+/** Every toolchain a build needs, downloaded in sequence; `signal` stops a download and leaves nothing half done. */
+export async function ensureToolchains(needs: { kind: ToolchainKind; version: string | number }[], onProgress?: ProgressListener, signal?: AbortSignal): Promise<void> {
+  for (const need of needs) {
+    signal?.throwIfAborted();
+    await ensureToolchain(need.kind, need.version, onProgress, signal);
+  }
 }
 
 function entryFor(kind: ToolchainKind, version: string | number): ToolchainEntry {

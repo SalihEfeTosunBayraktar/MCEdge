@@ -7,6 +7,7 @@ import { clientTasks, DEBUG_PORT, DEBUG_SERVER_PORT, muteClient, serverTasks } f
 import { enableRcon, type RconConfig } from "../../src/build/rcon.ts";
 import type { ProbeOptions } from "../../src/generator/typeModule.ts";
 import { listEngines, toolchainNeeds } from "../../src/engines/registry.ts";
+import { requireActive } from "../../src/engines/manager.ts";
 import { ensureToolchains } from "../../src/engines/toolchains.ts";
 import { resolveModDependencies } from "../../src/build/modDependencies.ts";
 import { loadModInfo, loadProject } from "../../src/ir/storage.ts";
@@ -185,6 +186,7 @@ async function gradle(sender: WebContents, dir: string, engineId: string, mode: 
   };
   send({ type: "start", engineId: key });
   try {
+    requireActive(engine.id);
     await ensureToolchains(toolchainNeeds(engine), (p) => line(`[mcedge] downloading ${p.kind} ${p.version}: ${Math.round(p.received / 1e6)} MB`));
     if (mode !== "console") await resolveModDependencies(loadModInfo(dir).dependencies, engine, { onLine: line });
     if (mode !== "console" || !existsSync(join(outDir, "build.gradle"))) {

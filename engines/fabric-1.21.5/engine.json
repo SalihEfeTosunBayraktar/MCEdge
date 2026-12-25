@@ -9,7 +9,8 @@
   "gradle": {
     "version": "9.8.2",
     "jdk": 25,
-    "configurationCache": true
+    "configurationCache": true,
+    "runTasks": ["downloadAssets", "configureClientLaunch"]
   },
   "layers": [
     "@common",

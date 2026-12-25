@@ -9,6 +9,7 @@ import { modClassName } from "./registries.ts";
 import { openGuiCall } from "./types/gui.ts";
 import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
 import { controllerMembers, legacyStructureForward, memberMembers, memberStorageInit, structurePartSource, structureSaving, structuresSource, type StructureRole } from "./structures.ts";
+import { nbt as nbtCode } from "../procedures/nbt.ts";
 
 /**
  * Block inventories: a block with `hasInventory` gets a block entity (<Block>BlockEntity) that is a sided container
@@ -83,7 +84,22 @@ ${hasItems(block) && block.inventoryDropWhenDestroyed === true ? `            ne
         return new ${be}(pos, state);
     }
 `);
-    if (comparator) {
+    const drops = hasItems(block) && block.inventoryDropWhenDestroyed === true;
+    const controller = roleOf(block) === "controller";
+    if (env.mc === "1.21.1") {
+      // Here the block drops the container and unlinks a structure; later versions ask the block entity.
+      if (drops || controller || comparator) members.push(`
+    @Override
+    protected void onRemove(${S} state, ${L} world, ${P} pos, ${S} newState, boolean moving) {
+        if (!state.is(newState.getBlock())) {
+${drops ? `            if (world.getBlockEntity(pos) instanceof net.minecraft.world.Container container) net.minecraft.world.Containers.dropContents(world, pos, container);
+` : ""}${controller ? `            if (world.getBlockEntity(pos) instanceof ${be} controller) controller.structureRemoved();
+` : ""}            world.updateNeighbourForOutputSignal(pos, this);
+        }
+        super.onRemove(state, world, pos, newState, moving);
+    }
+`);
+    } else if (comparator) {
       members.push(`
     @Override
     protected void affectNeighborsAfterRemoval(${S} state, net.minecraft.server.level.ServerLevel world, ${P} pos, boolean moved) {
@@ -471,7 +487,7 @@ ${move("extractEnergy", "extract")}`;
 
 /** The comparator signal of the stored energy (Q439) and the last one sent, so neighbours are told only when it changes. */
 function energyComparatorMembers(env: GenEnv): string {
-  const stored = env.mc === "1.16.5" || (env.mc === "1.21.5" && env.loader !== "fabric") ? ["this.energyStorage.getEnergyStored()", "this.energyStorage.getMaxEnergyStored()"]
+  const stored = env.mc === "1.16.5" || (env.mc.startsWith("1.21") && env.loader !== "fabric") ? ["this.energyStorage.getEnergyStored()", "this.energyStorage.getMaxEnergyStored()"]
     : env.loader === "fabric" ? ["this.energyStorage.getAmount()", "this.energyStorage.getCapacity()"]
       : ["this.energyStorage.getAmountAsInt()", "this.energyStorage.getCapacityAsInt()"];
   return `
@@ -655,7 +671,7 @@ function storageSaving(env: GenEnv, block: ElementContext): { load: string; save
   }
   return {
     load: lines(energy && (fabric ? `this.energyStorage.amount = tag.getIntOr("energyStorage", (int) this.energyStorage.amount);` : `if (tag.contains("energyStorage")) this.energyStorage.deserializeNBT(registries, tag.get("energyStorage"));`),
-      tank && (fabric ? `${S}.readNbt(this.fluidTank, ${V}.CODEC, ${V}::blank, tag.getCompoundOrEmpty("fluidTank"), registries);` : `this.fluidTank.readFromNBT(registries, tag.getCompoundOrEmpty("fluidTank"));`)),
+      tank && (fabric ? `${S}.readNbt(this.fluidTank, ${V}.CODEC, ${V}::blank, tag.getCompoundOrEmpty("fluidTank"), registries);` : `this.fluidTank.readFromNBT(registries, ${nbtCode(env.mc).compound('"fluidTank"')});`)),
     save: lines(energy && (fabric ? `tag.putInt("energyStorage", (int) this.energyStorage.amount);` : `tag.put("energyStorage", this.energyStorage.serializeNBT(registries));`),
       tank && (fabric ? `net.minecraft.nbt.CompoundTag fluidTag = new net.minecraft.nbt.CompoundTag();\n        ${S}.writeNbt(this.fluidTank, ${V}.CODEC, fluidTag, registries);\n        tag.put("fluidTank", fluidTag);` : `tag.put("fluidTank", this.fluidTank.writeToNBT(registries, new net.minecraft.nbt.CompoundTag()));`)),
   };
@@ -790,10 +806,10 @@ ${events.length ? `
 `,
     load: v26
       ? `\n        this.vibrationData = input.read("listener", ${codec}).orElseGet(${V}.Data::new);`
-      : `\n        this.vibrationData = tag.read("listener", ${codec}, ${ops}).orElseGet(${V}.Data::new);`,
+      : `\n        this.vibrationData = ${nbtCode(env.mc).read('"listener"', codec, ops)}.orElseGet(${V}.Data::new);`,
     save: v26
       ? `\n        output.store("listener", ${codec}, this.vibrationData);`
-      : `\n        tag.store("listener", ${codec}, ${ops}, this.vibrationData);`,
+      : `\n        ${nbtCode(env.mc).store('"listener"', codec, "this.vibrationData", ops)}`,
   };
 }
 
@@ -850,7 +866,7 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   const part = role ? `${pkg}.procedures.StructurePart` : "";
   const saved = big ? "savedItems()" : "this.items";
   if (big) {
-    saving.load = `\n        readCounts(${legacy ? 'tag.getIntArray("counts")' : v26 ? 'input.getIntArray("counts").orElse(new int[0])' : 'tag.getIntArray("counts").orElse(new int[0])'});${saving.load}`;
+    saving.load = `\n        readCounts(${legacy ? 'tag.getIntArray("counts")' : v26 ? 'input.getIntArray("counts").orElse(new int[0])' : nbtCode(env.mc).ints('"counts"')});${saving.load}`;
     saving.save = `\n        ${v26 ? "output" : "tag"}.putIntArray("counts", counts());${saving.save}`;
   }
   const vibration = vibrationParts(env, block, cls);
@@ -916,7 +932,7 @@ ${vibration?.fields ?? ""}${storage}
         super.loadAdditional(tag, registries);${items ? `
         this.items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
         ${Helper}.loadAllItems(tag, this.items, registries);` : ""}
-        this.data = tag.getCompoundOrEmpty(DATA_KEY).copy();${saving.load}
+        this.data = ${nbtCode(env.mc).compound("DATA_KEY")}.copy();${saving.load}
     }
 
     @Override
@@ -930,9 +946,10 @@ ${vibration?.fields ?? ""}${storage}
     ? `this.level != null && this.level.getBlockEntity(this.worldPosition) == this && player.distanceToSqr(this.worldPosition.getX() + 0.5D, this.worldPosition.getY() + 0.5D, this.worldPosition.getZ() + 0.5D) <= 64.0D`
     : "net.minecraft.world.Container.stillValidBlockEntity(this, player)";
   // 1.21.5+ block entities drop their container when removed; keeping the items means emptying it first.
-  // A broken structure controller unlinks its members (Q441; 1.16.5 does it in the block's onRemove).
-  const clears = items && !legacy && block.inventoryDropWhenDestroyed !== true;
-  const unlinks = controls && !legacy;
+  // A broken structure controller unlinks its members (Q441; 1.16.5 and 1.21.1 do both in the block's onRemove).
+  const byBlock = legacy || env.mc === "1.21.1";
+  const clears = items && !byBlock && block.inventoryDropWhenDestroyed !== true;
+  const unlinks = controls && !byBlock;
   const keep = clears || unlinks
     ? `
     @Override
@@ -1062,7 +1079,7 @@ ${withInventory.map((b) => `    public static final net.minecraftforge.fml.Regis
   } else if (env.loader === "neoforge") {
     const T = "net.minecraft.world.level.block.entity.BlockEntityType";
     fields = `    public static final net.neoforged.neoforge.registries.DeferredRegister<${T}<?>> REGISTRY = net.neoforged.neoforge.registries.DeferredRegister.create(net.minecraft.core.registries.Registries.BLOCK_ENTITY_TYPE, ${jstr(env.modId)});
-${withInventory.map((b) => `    public static final net.neoforged.neoforge.registries.DeferredHolder<${T}<?>, ${T}<${be(b)}>> ${C(b)} = REGISTRY.register(${jstr(String(b.id))}, () -> new ${T}<>(${be(b)}::new, ${block(b)}));`).join("\n")}`;
+${withInventory.map((b) => `    public static final net.neoforged.neoforge.registries.DeferredHolder<${T}<?>, ${T}<${be(b)}>> ${C(b)} = REGISTRY.register(${jstr(String(b.id))}, () -> ${env.mc === "1.21.1" ? `${T}.Builder.of(${be(b)}::new, ${block(b)}).build(null)` : `new ${T}<>(${be(b)}::new, ${block(b)})`});`).join("\n")}`;
     init = `${owner(env)}.REGISTRY.register(modBus);`;
   } else {
     const T = "net.minecraft.world.level.block.entity.BlockEntityType";

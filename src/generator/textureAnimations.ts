@@ -118,7 +118,7 @@ export function spriteAnimationOutputs(env: GenEnv): { sources: JavaSourceFile[]
                         zero(sprite, ${T}.TextureAtlasSprite.class);
                         atlas.bind();
                         sprite.uploadFirstFrame();`;
-  } else if (env.mc === "1.21.5") {
+  } else if (env.mc.startsWith("1.21")) {
     atlases = `${T}.TextureAtlas.LOCATION_BLOCKS`;
     atlasType = `${T}.TextureAtlas`;
     perEntry = `if (!(entry instanceof ${T}.TextureAtlasSprite.Ticker)) continue;
@@ -133,7 +133,7 @@ export function spriteAnimationOutputs(env: GenEnv): { sources: JavaSourceFile[]
                         }
                         if (sprite == null || ticker == null || !${modId}.equals(sprite.contents().name().getNamespace())) continue;
                         zero(ticker, ticker.getClass());
-                        sprite.uploadFirstFrame(atlas.getTexture());`;
+                        ${env.mc === "1.21.1" ? "atlas.bind();\n                        sprite.uploadFirstFrame();" : "sprite.uploadFirstFrame(atlas.getTexture());"}`;
   } else {
     atlases = `${T}.TextureAtlas.LOCATION_BLOCKS, ${T}.TextureAtlas.LOCATION_ITEMS`;
     atlasType = `${T}.TextureAtlas`;

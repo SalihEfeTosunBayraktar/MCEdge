@@ -57,14 +57,15 @@ function element(recipe: Element, env: GenEnv): ElementContext {
       ? { type: "minecraft:stonecutting", ingredient: ing(recipe.stoneCuttingInputStack), result: qualify(env, result), count }
       : { type: "minecraft:stonecutting", ingredient: ing(recipe.stoneCuttingInputStack), result: resultJson(env, result, count) };
   } else if (type === "Smithing") {
-    // Template and addition are optional in smithing_transform; an empty list is not an ingredient the game decodes.
+    // Template and addition are optional in smithing_transform; an empty list is not an ingredient the game decodes (on 1.21.1 it is, and both are required).
+    const none = (key: string) => (env.mc === "1.21.1" ? { [key]: [] } : {});
     const template = str(recipe.smithingInputTemplateStack);
     const addition = str(recipe.smithingInputAdditionStack);
     json = legacy
       ? { type: "minecraft:smithing", base: ing(recipe.smithingInputStack), addition: ing(recipe.smithingInputAdditionStack), result: resultJson(env, str(recipe.smithingReturnStack)) }
       : {
-        type: "minecraft:smithing_transform", ...(template ? { template: ing(template) } : {}),
-        base: ing(recipe.smithingInputStack), ...(addition ? { addition: ing(addition) } : {}), result: resultJson(env, str(recipe.smithingReturnStack)),
+        type: "minecraft:smithing_transform", ...(template ? { template: ing(template) } : none("template")),
+        base: ing(recipe.smithingInputStack), ...(addition ? { addition: ing(addition) } : none("addition")), result: resultJson(env, str(recipe.smithingReturnStack)),
       };
   } else if (type === "Brewing" && env.mc === "26.3") {
     // 26.x brewing is data driven; earlier versions register it in code (global() below).
@@ -76,7 +77,7 @@ function element(recipe: Element, env: GenEnv): ElementContext {
     };
   }
 
-  const mixins = type === "Brewing" && env.loader === "fabric" && env.mc === "1.21.5" ? fabricBrewingMixins(env) : [];
+  const mixins = type === "Brewing" && env.loader === "fabric" && env.mc.startsWith("1.21") ? fabricBrewingMixins(env) : [];
   const unlocking = itemRows(recipe.unlockingItems);
   const folder = legacy ? "recipes" : "recipe";
   return {
@@ -237,5 +238,5 @@ export default {
   element,
   global: (recipes: ElementContext[], env: GenEnv): Context => ({ brewingCode: brewingCode(recipes, env) }),
   runtime: (recipes: ElementContext[], env: GenEnv) =>
-    env.loader === "fabric" && env.mc === "1.21.5" && recipes.some((r) => r.recipeType === "Brewing") ? { sources: [fabricBrewingSource(recipes, env)] } : {},
+    env.loader === "fabric" && env.mc.startsWith("1.21") && recipes.some((r) => r.recipeType === "Brewing") ? { sources: [fabricBrewingSource(recipes, env)] } : {},
 } satisfies TypeModule;

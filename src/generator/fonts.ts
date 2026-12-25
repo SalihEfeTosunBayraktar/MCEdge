@@ -34,7 +34,7 @@ export function writeProjectFonts(env: GenEnv, outDir: string): void {
 /** Java expression of the font argument of Style.withFont for the id expression `id` (a Java String). */
 export function fontArgument(mc: GenEnv["mc"], id: string): string {
   if (mc === "1.16.5") return `new net.minecraft.util.ResourceLocation(${id})`;
-  if (mc === "1.21.5") return `net.minecraft.resources.ResourceLocation.parse(${id})`;
+  if (mc.startsWith("1.21")) return `net.minecraft.resources.ResourceLocation.parse(${id})`;
   return `new net.minecraft.network.chat.FontDescription.Resource(net.minecraft.resources.Identifier.parse(${id}))`;
 }
 

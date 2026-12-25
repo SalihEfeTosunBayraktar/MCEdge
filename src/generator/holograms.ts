@@ -8,6 +8,7 @@ import { bubbleColor } from "../elements/bubbleLayout.ts";
 import { drawingMethods, framesJson, projectImage, renderNames, storeNames, type BubbleImage } from "./bubbles.ts";
 import { fontIdOf, fontStyleJava } from "./fonts.ts";
 import type { GenEnv } from "./typeModule.ts";
+import { registryGet } from "../procedures/nbt.ts";
 
 /**
  * Holograms (Q288): lines of text, icons and item models floating at a block or above an entity, one data-driven path
@@ -380,7 +381,7 @@ export function worldRenderHook(env: ProcEnv, cls: string): string {
         buffers.endBatch();
     }`;
   }
-  if (env.gen === "1.21.5") {
+  if (env.gen.startsWith("1.21")) {
     const register = env.loader === "fabric"
       ? "net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(context -> render());"
       : `net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.client.event.RenderLevelStageEvent.class, event -> {
@@ -446,7 +447,7 @@ ${draw}
 
     private static net.minecraft.world.item.ItemStack stack(String id) {
         try {
-            return new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(${id}));
+            return new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.${registryGet(env.gen)}(${id}));
         } catch (RuntimeException e) {
             return net.minecraft.world.item.ItemStack.EMPTY;
         }

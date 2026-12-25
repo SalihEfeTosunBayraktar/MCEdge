@@ -175,7 +175,7 @@ export function seatMembers(env: GenEnv, e: Element, cls: string): SeatParts {
   out.defines.push(j.legacy ? `this.entityData.define(DATA_MCEDGE_SEATS, "");` : `builder.define(DATA_MCEDGE_SEATS, "");`);
   // The seat of each passenger in the order the passengers are saved (and loaded again).
   out.save.push(`tag.putIntArray("McedgeSeats", this.getPassengers().stream().mapToInt(this::mcedgeSeatOf).toArray());`);
-  out.load.push(j.legacy ? 'this.mcedgeLoadedSeats = tag.getIntArray("McedgeSeats");' : 'this.mcedgeLoadedSeats = tag.getIntArray("McedgeSeats").orElse(new int[0]);');
+  out.load.push(j.legacy ? 'this.mcedgeLoadedSeats = tag.getIntArray("McedgeSeats");' : 'this.mcedgeLoadedSeats = tag.getIntArray("McedgeSeats")' + (env.mc === "1.21.1" ? ";" : ".orElse(new int[0]);"));
   const rad = `-${j.yaw()} * ((float) Math.PI / 180.0F)`;
   const reach2 = Math.round((r.radius + 2) ** 2 * 100) / 100;
   out.members.push(`    /** The seat a rider sits in (0 is the driver's), -1 for none. */
@@ -430,7 +430,7 @@ export function vehicleMembers(env: GenEnv, e: Element, model: { radius: number;
   if (e.showVehicleHealth !== true) out.members.push("    /** The riders keep their food bar (the vehicle's hearts would replace it). */\n    @Override\n    public boolean showVehicleHealth() {\n        return false;\n    }");
 
   // Placed from its egg: faces the way the player looks and is moved forward off the player.
-  const reason = j.legacy ? "net.minecraft.entity.SpawnReason.SPAWN_EGG" : "net.minecraft.world.entity.EntitySpawnReason.SPAWN_ITEM_USE";
+  const reason = j.legacy ? "net.minecraft.entity.SpawnReason.SPAWN_EGG" : env.mc === "1.21.1" ? "net.minecraft.world.entity.MobSpawnType.SPAWN_EGG" : "net.minecraft.world.entity.EntitySpawnReason.SPAWN_ITEM_USE";
   out.spawn.push(`if (reason == ${reason}) {
             ${n.player} player = world.getNearestPlayer(this, 8.0);
             if (player != null) this.mcedgePlaceFacing(player);
@@ -466,7 +466,7 @@ export function vehicleMembers(env: GenEnv, e: Element, model: { radius: number;
         double z = (box.minZ + box.maxZ) * 0.5;
         return new ${j.box}(x - ${round(radius)}, box.minY - 0.2, z - ${round(radius)}, x + ${round(radius)}, box.minY + ${round(top + 0.6)}, z + ${round(radius)});
     }`);
-  if (j.legacy) out.members.push(`    @Override\n    public ${j.box} getBoundingBoxForCulling() {\n        return this.mcedgeCullingBox(super.getBoundingBoxForCulling());\n    }`);
+  if (j.legacy || env.mc === "1.21.1") out.members.push(`    @Override\n    public ${j.box} getBoundingBoxForCulling() {\n        return this.mcedgeCullingBox(super.getBoundingBoxForCulling());\n    }`);
 
   if (!hull.length) return out;
 
@@ -559,8 +559,8 @@ export function breakMembers(env: GenEnv, e: Element, egg: string | undefined, d
   const n = j.n;
   const creative = (p: string) => (j.legacy ? `((${n.player}) ${p}).abilities.instabuild` : `((${n.player}) ${p}).hasInfiniteMaterials()`);
   const byCreative = `source.getEntity() instanceof ${n.player} && ${creative("source.getEntity()")}`;
-  const drop = egg ? (j.legacy ? `this.spawnAtLocation(new ${n.item}.ItemStack(${egg}));` : `this.spawnAtLocation(world, new ${n.item}.ItemStack(${egg}));`) : "";
-  const inventory = hasInventory ? (j.legacy ? "this.dropEquipment();" : "this.dropEquipment(world);") : "";
+  const drop = egg ? (j.legacy || env.mc === "1.21.1" ? `this.spawnAtLocation(new ${n.item}.ItemStack(${egg}));` : `this.spawnAtLocation(world, new ${n.item}.ItemStack(${egg}));`) : "";
+  const inventory = hasInventory ? (j.legacy || env.mc === "1.21.1" ? "this.dropEquipment();" : "this.dropEquipment(world);") : "";
   const body = [dies ? `${dies};` : "", `if (!(${byCreative})) {`, drop ? `    ${drop}` : "", inventory ? `    ${inventory}` : "", "}", "this.ejectPassengers();", j.legacy ? "this.remove();" : "this.discard();"]
     .filter(Boolean).map((l) => `            ${l}`).join("\n");
   const die = j.legacy
@@ -717,15 +717,17 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
   if (bank > 0) out.fields.push("    /** Client: the model's lean into the turn in degrees (right is positive), this tick and the one before. */\n    public float mcedgeBank;\n    public float mcedgeBankO;");
 
   // ---- The driver's keys
+  // 1.16.5 and 1.21.1 send the server the rider's movement, not its keys.
+  const byMovement = j.legacy || env.mc === "1.21.1";
   const lastInput = (what: string) => `player.getLastClientInput().${what}()`;
   out.members.push(`    /** The driver's forward and backward keys: 1, -1, or 0 for none or both. */
-    private static float mcedgeThrottle(${n.entity} driver) {${j.legacy ? "" : `
+    private static float mcedgeThrottle(${n.entity} driver) {${byMovement ? "" : `
         if (driver instanceof ${n.serverPlayer} player) return ${lastInput("forward")} == ${lastInput("backward")} ? 0.0F : ${lastInput("forward")} ? 1.0F : -1.0F;`}
         return driver instanceof ${n.living} ? Math.signum(((${n.living}) driver).zza) : 0.0F;
     }`);
   if (keys) {
     out.members.push(`    /** The driver's left and right keys: 1 left, -1 right, 0 for none or both. */
-    private static float mcedgeSteer(${n.entity} driver) {${j.legacy ? "" : `
+    private static float mcedgeSteer(${n.entity} driver) {${byMovement ? "" : `
         if (driver instanceof ${n.serverPlayer} player) return ${lastInput("left")} == ${lastInput("right")} ? 0.0F : ${lastInput("left")} ? 1.0F : -1.0F;`}
         return driver instanceof ${n.living} ? Math.signum(((${n.living}) driver).xxa) : 0.0F;
     }`);
@@ -846,6 +848,8 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
       ? `if (!(driver instanceof ${n.serverPlayer})) return 0;
         Boolean jumping = net.minecraftforge.fml.common.ObfuscationReflectionHelper.getPrivateValue(${n.living}.class, (${n.living}) driver, "field_70703_bu");
         return (jumping ? 1 : 0) - (driver.isShiftKeyDown() ? 1 : 0);`
+      : byMovement ? `if (!(driver instanceof ${n.serverPlayer} player)) return 0;
+        return (((${n.living}) player).jumping ? 1 : 0) - (player.isShiftKeyDown() ? 1 : 0);`
       : `if (!(driver instanceof ${n.serverPlayer} player)) return 0;
         return (${lastInput("jump")} ? 1 : 0) - (${lastInput("shift")} ? 1 : 0);`;
     out.members.push(`    /** The driver's jump and sneak keys: 1 up, -1 down, 0 for none or both. */
@@ -853,7 +857,7 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
         ${keysOf}
     }`, `    /** The climb of this tick (server): the keys, and a slow sink with an empty tank. */
     private void mcedgeLift(${n.entity} driver, int climb) {
-        boolean sneaking = ${j.legacy ? "driver != null && driver.isShiftKeyDown()" : `driver instanceof ${n.serverPlayer} player && ${lastInput("shift")}`};
+        boolean sneaking = ${byMovement ? "driver != null && driver.isShiftKeyDown()" : `driver instanceof ${n.serverPlayer} player && ${lastInput("shift")}`};
         if (climb < 0 && !${ground}) this.mcedgeSinking = true;
         else if (!sneaking) this.mcedgeSinking = false;
         float lift = climb * ${climb}F;${fuelled ? `
@@ -934,13 +938,13 @@ export function driveMembers(env: GenEnv, e: Element, cls: string): DriveParts {
 ${body}
     }`);
 
-  // ---- Server: travel drives. 1.16.5 also calls travel on clients: there it only animates (the driver's client drives
+  // ---- Server: travel drives. 1.16.5 and 1.21.1 also call travel on clients: there it only animates (the driver's client drives
   // in aiStep, where a land vehicle's vanilla travel animates it).
-  out.members.push(j.legacy
+  out.members.push(byMovement
     ? `    @Override
     public void travel(${V} direction) {
-        if (this.level.isClientSide) {
-            ${kind === "land" ? "if (!this.mcedgeDrivenHere()) " : ""}this.calculateEntityAnimation(this, ${plane || hover});
+        if (${j.client}) {
+            ${kind === "land" ? "if (!this.mcedgeDrivenHere()) " : ""}this.calculateEntityAnimation(${j.legacy ? "this, " : ""}${plane || hover});
             return;
         }
         this.mcedgeDrive();
@@ -972,7 +976,7 @@ ${body}
         } else {
             super.aiStep();
         }${flying ? "\n        this.setNoGravity(true);" : ""}
-    }`, j.legacy
+    }`, byMovement
     ? `    /** While this client moves the vehicle it is the one in control (vanilla travel moves only such an entity). */
     @Override
     public boolean isControlledByLocalInstance() {
@@ -1037,7 +1041,7 @@ ${body}
     public void lerpMotion(${V} movement) {
         if (!this.mcedgeDrivenHere()) super.lerpMotion(movement);
     }`);
-  } else if (!j.legacy) {
+  } else if (!byMovement) {
     out.ctor.push(`// The server's positions do not pull back the vehicle its own client drives (they trail it by the ping).
 this.interpolation = new net.minecraft.world.entity.InterpolationHandler(this) {
             @Override
@@ -1052,8 +1056,8 @@ this.interpolation = new net.minecraft.world.entity.InterpolationHandler(this) {
   } else {
     out.members.push(`    /** The server's positions and turns do not pull back the vehicle its own client drives (they trail it by the ping). */
 ${onlyClient}    @Override
-    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
-        if (!this.mcedgeKeepsOwnPlace(new ${V}(x, y, z))) super.lerpTo(x, y, z, yRot, xRot, steps, teleport);
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps${j.legacy ? ", boolean teleport" : ""}) {
+        if (!this.mcedgeKeepsOwnPlace(new ${V}(x, y, z))) super.lerpTo(x, y, z, yRot, xRot, steps${j.legacy ? ", teleport" : ""});
     }`, `${onlyClient}    @Override
     public void lerpMotion(double x, double y, double z) {
         if (!this.mcedgeDrivenHere()) super.lerpMotion(x, y, z);
@@ -1196,7 +1200,7 @@ export function towMembers(env: GenEnv, e: Element, cls: string): TowParts {
     private int mcedgeTowerLost;`);
     out.defines.push(j.legacy ? "this.entityData.define(DATA_MCEDGE_TOWER, -1);" : "builder.define(DATA_MCEDGE_TOWER, -1);");
     out.save.push('if (this.mcedgeTowerId != null) tag.putString("McedgeTower", this.mcedgeTowerId.toString());');
-    out.load.push(`String mcedgeTower = ${j.legacy ? 'tag.getString("McedgeTower")' : 'tag.getStringOr("McedgeTower", "")'};`,
+    out.load.push(`String mcedgeTower = ${j.legacy || env.mc === "1.21.1" ? 'tag.getString("McedgeTower")' : 'tag.getStringOr("McedgeTower", "")'};`,
       "this.mcedgeTowerId = mcedgeTower.isEmpty() ? null : java.util.UUID.fromString(mcedgeTower);");
     // A tower that was only unloaded (chunk, dimension) is looked for again; one that died or was removed lets go.
     // (1.16.5 cannot tell the two apart: there it lets go.)

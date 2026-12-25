@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { writePng } from "../../src/generator/png.ts";
-import { assert, connect } from "./client.ts";
+import { assert, connect, ENGINE_COUNT } from "./client.ts";
 
 const project = exampleProject();
 const png = (name: string, width: number, height: number, rgb: number[]) => {
@@ -50,7 +50,7 @@ try {
   assert(JSON.stringify(of("guiImageTooBig")) === JSON.stringify(["gui/panel.components[6]"]), `the 200x20 image on a 176 wide GUI is reported: ${JSON.stringify(of("guiImageTooBig"))}`);
 
   const regen = await mcp.call("regenerate_code");
-  assert(regen.length === 5, `5 engines generated (${regen.length})`);
+  assert(regen.length === ENGINE_COUNT, `every engine generated (${regen.length})`);
   for (const engine of readdirSync(join(project, "out"))) {
     const out = join(project, "out", engine);
     const legacy = engine.includes("1.16.5");

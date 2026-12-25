@@ -1,5 +1,5 @@
 import type { Element } from "../../elements/model.ts";
-import { idExpr, list, qualify, str } from "../java.ts";
+import { attributeId, idExpr, list, qualify, str } from "../java.ts";
 import { registryClass, registryClassName } from "../registries.ts";
 import type { ElementContext, GenEnv, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
 
@@ -99,7 +99,7 @@ function element(ench: Element, env: GenEnv): ElementContext {
     effect: add(value),
     requirements: when("damage_source_properties", { predicate: { tags: [...(tag ? [{ id: `${modern26 ? "#" : ""}minecraft:${tag}`, expected: true }] : []), notInvulnerable] } }),
   });
-  const attribute = (suffix: string, attr: string, amount: number, operation: string) => ({ id: `${env.modId}:enchantment.${ench.id}_${suffix}`, attribute: `minecraft:${attr}`, amount: linear(amount), operation });
+  const attribute = (suffix: string, attr: string, amount: number, operation: string) => ({ id: `${env.modId}:enchantment.${ench.id}_${suffix}`, attribute: attributeId(env, `enchantment/${ench.id}`, `minecraft:${attr}`), amount: linear(amount), operation });
   const damageTarget = fx.damageTarget ? qualify(env, fx.damageTarget) : "";
   const direct = when("damage_source_properties", { predicate: { is_direct: true } });
   const effects: Record<string, unknown[]> = {};

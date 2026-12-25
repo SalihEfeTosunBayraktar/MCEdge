@@ -133,7 +133,7 @@ const services = join ? createServer((req, res) => {
   else { res.statusCode = 404; res.end("{}"); }
 }).listen(entry.servicesPort, "127.0.0.1") : undefined;
 const s = engineSetup(engine, dir);
-const child = spawn("cmd.exe", ["/d", "/c", s.launcher, task, "--no-daemon", "--console=plain", `-Dorg.gradle.java.installations.paths=${s.installations.join(",")}`], { cwd: dir, env: { ...process.env, JAVA_HOME: s.javaHome } });
+const child = spawn("cmd.exe", ["/d", "/c", s.launcher, task, "--no-daemon", "--console=plain", `-Dorg.gradle.java.installations.paths=${s.installations.join(",")}`], { cwd: dir, env: { ...process.env, JAVA_HOME: s.javaHome, ...(s.gradleUserHome ? { GRADLE_USER_HOME: s.gradleUserHome } : {}) } });
 const lines: string[] = [];
 const flush = () => writeFileSync(log, lines.join("\n"));
 const stop = () => spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);

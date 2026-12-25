@@ -26,8 +26,15 @@ export interface ProjectAddonDef {
   /** Semver of the add-on itself. */
   version: string;
   description: string;
-  /** Turkish name and description. */
-  tr?: { name: string; description: string };
+  /** Turkish texts. */
+  tr?: { name: string; description: string; features?: string[] };
+  /** What it brings, one line each. */
+  features?: string[];
+  homepage?: string;
+  /** SPDX identifier. */
+  license?: string;
+  /** Date of this version, YYYY-MM-DD. */
+  updated?: string;
   /** Engine ids (loader and Minecraft version) the add-on supports. */
   engines: string[];
   /** Element types in element-types/ the add-on owns. */
@@ -45,6 +52,7 @@ export interface ProjectAddonInfo {
   author: string;
   version: string;
   description: string;
+  features: string[];
   engines: string[];
   types: string[];
   /** Field keys by element type id. */
@@ -57,7 +65,7 @@ export function addonInfo(def: ProjectAddonDef, language = "en"): ProjectAddonIn
   const fields: Record<string, string[]> = {};
   for (const part of def.fields ?? []) (fields[part.type] ??= []).push(...part.fields.map((f) => f.key));
   return {
-    id: def.id, name: tr?.name ?? def.name, author: def.author, version: def.version, description: tr?.description ?? def.description,
+    id: def.id, name: tr?.name ?? def.name, author: def.author, version: def.version, description: tr?.description ?? def.description, features: tr?.features ?? def.features ?? [],
     engines: def.engines, types: def.types ?? [], fields, blocks: def.blocks ?? [],
   };
 }

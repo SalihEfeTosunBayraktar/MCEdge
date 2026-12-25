@@ -37,7 +37,7 @@ const project = loadProject(dir);
 const read = (path: string) => readFileSync(path, "utf8");
 const json = (path: string) => JSON.parse(read(path)) as Record<string, any>;
 const engines = listEngines();
-assert.equal(engines.length, 5, "five engines");
+assert.equal(engines.length, 6, "six engines");
 
 for (const engine of engines) {
   // Declared by the layers.

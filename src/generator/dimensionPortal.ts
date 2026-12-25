@@ -1,9 +1,10 @@
 import type { Element } from "../elements/model.ts";
-import { blockExpr, idExpr, pascal, qualify, str, tooltipMethod, vanillaTab1165 } from "./java.ts";
+import { blockExpr, idExpr, pascal, qualify, str, tooltipMethod, vanillaTab1165, withId, overrideModels } from "./java.ts";
 import { buildWarning, procedureCall, procedureReturnType } from "./procedures.ts";
 import { registeredValue, registryClass } from "./registries.ts";
 import { tooltipProcedureMember } from "./tooltips.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
+import { registryGet } from "../procedures/nbt.ts";
 
 /**
  * Dimension portals (Q309): a portal block lit inside a rectangular frame of the element's frame block (inner size 2x3
@@ -58,7 +59,7 @@ export function portalContext(env: GenEnv, dim: Element): Partial<ElementContext
   const id = portalId(dim);
   const ns = env.modId;
   const json = (v: unknown) => JSON.stringify(v, null, 2);
-  const renderType = env.mc === "1.21.5" && env.loader === "neoforge" ? { render_type: "minecraft:translucent" } : {};
+  const renderType = env.mc.startsWith("1.21") && env.loader === "neoforge" ? { render_type: "minecraft:translucent" } : {};
   const files: ResourceFile[] = [
     { path: `assets/${ns}/blockstates/${id}.json`, json: json({ variants: { "axis=x": { model: `${ns}:block/${id}_ns` }, "axis=z": { model: `${ns}:block/${id}_ew` } } }) },
     ...["ns", "ew"].map((side) => ({ path: `assets/${ns}/models/block/${id}_${side}.json`, json: json({ parent: `minecraft:block/nether_portal_${side}`, ...renderType, textures: { particle: `${ns}:block/${id}`, portal: `${ns}:block/${id}` } }) })),
@@ -68,12 +69,12 @@ export function portalContext(env: GenEnv, dim: Element): Partial<ElementContext
   const setup: string[] = [];
   const blockRef = portalBlockValue(env, dim);
   if (env.mc === "1.16.5") setup.push(`net.minecraft.client.renderer.RenderTypeLookup.setRenderLayer(${blockRef}, net.minecraft.client.renderer.RenderType.translucent());`);
-  else if (env.mc === "1.21.5" && env.loader === "fabric") setup.push(`net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(${blockRef}, net.minecraft.client.renderer.RenderType.translucent());`);
+  else if (env.mc.startsWith("1.21") && env.loader === "fabric") setup.push(`net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(${blockRef}, net.minecraft.client.renderer.RenderType.translucent());`);
   const lang: Record<string, string> = { [`block.${ns}.${id}`]: `${dim.title || pascal(String(dim.id))}${PORTAL_NAME_SUFFIX}` };
   if (igniter) {
     const item = String(dim.id);
     files.push({ path: `assets/${ns}/models/item/${item}.json`, json: json({ parent: "minecraft:item/generated", textures: { layer0: `${ns}:item/${item}` } }) });
-    if (env.mc !== "1.16.5") files.push({ path: `assets/${ns}/items/${item}.json`, json: json({ model: { type: "minecraft:model", model: `${ns}:item/${item}` } }) });
+    if (!overrideModels(env)) files.push({ path: `assets/${ns}/items/${item}.json`, json: json({ model: { type: "minecraft:model", model: `${ns}:item/${item}` } }) });
     if (str(dim.texture)) textures.push({ from: str(dim.texture), to: `item/${item}` });
   }
   return { files, textures, lang, client: { setup }, tabItems: igniter ? [igniterValue(env, dim)] : [] };
@@ -97,7 +98,7 @@ export function portalRuntime(env: GenEnv, dims: Element[]): { sources: JavaSour
       const ticks = str(dim.onPortalTickUpdate) ? ".randomTicks()" : "";
       const props = legacy
         ? `net.minecraft.block.AbstractBlock.Properties.of(net.minecraft.block.material.Material.PORTAL).noCollission().strength(-1.0F).sound(net.minecraft.block.SoundType.GLASS).lightLevel(state -> ${light}).noDrops()${ticks}`
-        : `net.minecraft.world.level.block.state.BlockBehaviour.Properties.of().setId(${key("BLOCK", portalId(dim))}).${mc26 ? "noCollision" : "noCollission"}().strength(-1.0F).sound(net.minecraft.world.level.block.SoundType.GLASS).lightLevel(state -> ${light}).noLootTable().pushReaction(net.minecraft.world.level.material.PushReaction.${mc26 ? "IMMOVEABLE" : "BLOCK"})${ticks}`;
+        : `net.minecraft.world.level.block.state.BlockBehaviour.Properties.of()${withId(env, key("BLOCK", portalId(dim)))}.${mc26 ? "noCollision" : "noCollission"}().strength(-1.0F).sound(net.minecraft.world.level.block.SoundType.GLASS).lightLevel(state -> ${light}).noLootTable().pushReaction(net.minecraft.world.level.material.PushReaction.${mc26 ? "IMMOVEABLE" : "BLOCK"})${ticks}`;
       return { constant: constant(portalId(dim)), id: portalId(dim), factory: `new ${pkg}.dimension.${blockClass(dim)}(${props})` };
     }),
   });
@@ -112,7 +113,7 @@ export function portalRuntime(env: GenEnv, dims: Element[]): { sources: JavaSour
       const tab = legacy ? vanillaTab1165(env, dim.creativeTabs) : "";
       const props = legacy
         ? `new net.minecraft.item.Item.Properties().durability(${igniterUses(dim)})${rarity}${tab ? `.tab(${tab})` : ""}`
-        : `new net.minecraft.world.item.Item.Properties().setId(${key("ITEM", String(dim.id))}).durability(${igniterUses(dim)})${rarity}`;
+        : `new net.minecraft.world.item.Item.Properties()${withId(env, key("ITEM", String(dim.id)))}.durability(${igniterUses(dim)})${rarity}`;
       return { constant: constant(String(dim.id)), id: String(dim.id), factory: `new ${pkg}.dimension.${igniterClass(dim)}(${props})` };
     }),
   }) : undefined;
@@ -153,7 +154,7 @@ function names(env: GenEnv) {
     Particle: "net.minecraft.core.particles.ParticleOptions", Particles: "net.minecraft.core.particles.ParticleTypes", Sound: "net.minecraft.sounds.SoundEvent",
     SoundSource: "net.minecraft.sounds.SoundSource", Sounds: "net.minecraft.sounds.SoundEvents",
     particles: "net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE", sounds: "net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT",
-    minY: (w: string) => `${w}.getMinY()`, overworld: "net.minecraft.world.level.Level.OVERWORLD",
+    minY: (w: string) => `${w}.${env.mc === "1.21.1" ? "getMinBuildHeight" : "getMinY"}()`, overworld: "net.minecraft.world.level.Level.OVERWORLD",
   };
 }
 
@@ -166,7 +167,7 @@ function blockSource(env: GenEnv, dim: Element): JavaSourceFile {
   const dimKey = legacy
     ? `net.minecraft.util.RegistryKey.create(net.minecraft.util.registry.Registry.DIMENSION_REGISTRY, ${idExpr(env, qualify(env, String(dim.id)))})`
     : `net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, ${idExpr(env, qualify(env, String(dim.id)))})`;
-  const lookup = (registry: string, ref: string) => `${registry}.getValue(${idExpr(env, qualify(env, ref))})`;
+  const lookup = (registry: string, ref: string) => `${registry}.${registryGet(env.mc)}(${idExpr(env, qualify(env, ref))})`;
   const particle = str(dim.portalParticles) || "minecraft:portal";
   const sound = str(dim.portalSound);
   const cast = legacy ? `type instanceof ${n.Particle} ? (${n.Particle}) type : ${n.Particles}.PORTAL` : `type instanceof ${n.Particle} options ? options : ${n.Particles}.PORTAL`;
@@ -194,11 +195,11 @@ function blockSource(env: GenEnv, dim: Element): JavaSourceFile {
     }
 
     @Override
-    ${legacy ? `public ${n.Stack} getCloneItemStack(${n.Getter} world, ${n.Pos} pos, ${n.State} state)` : `protected ${n.Stack} getCloneItemStack(net.minecraft.world.level.LevelReader world, ${n.Pos} pos, ${n.State} state, boolean includeData)`} {
+    ${legacy ? `public ${n.Stack} getCloneItemStack(${n.Getter} world, ${n.Pos} pos, ${n.State} state)` : env.mc === "1.21.1" ? `public ${n.Stack} getCloneItemStack(net.minecraft.world.level.LevelReader world, ${n.Pos} pos, ${n.State} state)` : `protected ${n.Stack} getCloneItemStack(net.minecraft.world.level.LevelReader world, ${n.Pos} pos, ${n.State} state, boolean includeData)`} {
         return ${n.Stack}.EMPTY;
     }`);
   // A cell of the portal plane whose neighbour in the plane is neither portal nor frame goes out; the rest follow.
-  members.push(legacy ? `    @Override
+  members.push(legacy || env.mc === "1.21.1" ? `    @Override
     public ${n.State} updateShape(${n.State} state, ${n.Dir} direction, ${n.State} neighbor, ${n.Accessor} world, ${n.Pos} pos, ${n.Pos} neighborPos) {
         ${n.Dir}.Axis axis = direction.getAxis();
         if ((axis == ${n.Dir}.Axis.Y || axis == state.getValue(AXIS)) && neighbor.getBlock() != this && !isFrame(neighbor)) return ${n.Blocks}.AIR.defaultBlockState();
@@ -280,8 +281,9 @@ ${useOk ? `        if (!${useOk}) return;\n` : ""}        long now = world.getGa
         }
     }`);
   } else {
+    const Transition = `net.minecraft.world.level.portal.${env.mc === "1.21.1" ? "DimensionTransition" : "TeleportTransition"}`;
     members.push(`    @Override
-    protected void entityInside(${n.State} state, ${n.Level} world, ${n.Pos} pos, ${n.Entity} entity, net.minecraft.world.entity.InsideBlockEffectApplier effects${mc26 ? ", boolean precise" : ""}) {
+    protected void entityInside(${n.State} state, ${n.Level} world, ${n.Pos} pos, ${n.Entity} entity${env.mc === "1.21.1" ? "" : `, net.minecraft.world.entity.InsideBlockEffectApplier effects${mc26 ? ", boolean precise" : ""}`}) {
         if (!entity.canUsePortal(false)) return;
 ${useOk ? `        if (!world.isClientSide() && !${useOk}) return;\n` : ""}        entity.setAsInsidePortal(this, pos);
     }
@@ -298,14 +300,14 @@ ${useOk ? `        if (!world.isClientSide() && !${useOk}) return;\n` : ""}     
     }
 
     @Override
-    public net.minecraft.world.level.portal.TeleportTransition getPortalDestination(${n.Server} world, ${n.Entity} entity, ${n.Pos} pos) {
+    public ${Transition} getPortalDestination(${n.Server} world, ${n.Entity} entity, ${n.Pos} pos) {
         ${n.Server} target = target(world);
         if (target == null) return null;
         double scale = ${n.DimType}.getTeleportationScale(world.dimensionType(), target.dimensionType());
         ${n.Dir}.Axis axis = world.getBlockState(pos).getOptionalValue(AXIS).orElse(${n.Dir}.Axis.X);
         ${n.Pos} exit = exit(target, entity.getX() * scale, entity.getY(), entity.getZ() * scale, axis);
-        return new net.minecraft.world.level.portal.TeleportTransition(target, net.minecraft.world.phys.Vec3.atBottomCenterOf(exit), net.minecraft.world.phys.Vec3.ZERO, entity.getYRot(), entity.getXRot(),
-                net.minecraft.world.level.portal.TeleportTransition.PLAY_PORTAL_SOUND.then(net.minecraft.world.level.portal.TeleportTransition.PLACE_PORTAL_TICKET));
+        return new ${Transition}(target, net.minecraft.world.phys.Vec3.atBottomCenterOf(exit), net.minecraft.world.phys.Vec3.ZERO, entity.getYRot(), entity.getXRot(),
+                ${Transition}.PLAY_PORTAL_SOUND.then(${Transition}.PLACE_PORTAL_TICKET));
     }`);
   }
   const mutableSet = (x: string, y: string, z: string) => `p.set(${x}, ${y}, ${z})`;
@@ -469,7 +471,7 @@ function igniterSource(env: GenEnv, dim: Element): JavaSourceFile {
   // The sound comes from the registry by id, so a custom mod sound is the registered one (1.16.5 included).
   const soundId = str(dim.igniterSound) || IGNITER_SOUND;
   const n = names(env);
-  const soundLookup = `${n.sounds}.getValue(${idExpr(env, qualify(env, soundId))})`;
+  const soundLookup = `${n.sounds}.${registryGet(env.mc)}(${idExpr(env, qualify(env, soundId))})`;
   const sound = legacy
     ? `${n.Sound} sound = ${soundLookup};
             if (sound != null) world.playSound((net.minecraft.entity.player.PlayerEntity) null, pos, sound, net.minecraft.util.SoundCategory.BLOCKS, 1.0F, world.random.nextFloat() * 0.4F + 0.8F);`

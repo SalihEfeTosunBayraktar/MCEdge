@@ -6,7 +6,7 @@
 # Needs the test project built on the engines (build.sh). usage: bash tools/codegen-test/portal-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-portal$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 EXPECT="passed failed passed passed failed passed passed passed"
 status=0
 for e in $E; do

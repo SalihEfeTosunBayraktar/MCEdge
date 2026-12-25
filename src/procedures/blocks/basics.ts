@@ -37,7 +37,7 @@ const flow: BlockDef[] = [
   // against one Minecraft version's class names, so it generates only there. The optional loader limits it to one
   // mod loader too (NeoForge-only classes would not compile on Fabric); "any", or no value, is inferred from the code (net.neoforged.* is neoforge); code naming no loader, or several, means all.
   stmt("java_code", "flow", "both", {
-    fields: [textField("code"), textField("deps"), textField("imports"), dropdown("gen", ["1.16.5", "1.21.5", "26.3"]), dropdown("loader", ["any", "neoforge", "forge", "fabric"])],
+    fields: [textField("code"), textField("deps"), textField("imports"), dropdown("gen", ["1.16.5", "1.21.1", "1.21.5", "26.3"]), dropdown("loader", ["any", "neoforge", "forge", "fabric"])],
     code: (c) => {
       // The compiler reports it as a build warning.
       if (String(c.f.gen) !== c.gen) return `// java_code written for Minecraft ${String(c.f.gen).replace(/[^\w.]/g, "")} is not generated for ${c.gen}`;

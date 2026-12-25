@@ -70,11 +70,16 @@ export interface ProjectSnapshot {
   merged?: { taken: string[]; conflicts: string[] };
 }
 
+export type EngineStatus = import("../../src/engines/manager.ts").EngineStatus;
+export type EngineProgress = import("../../src/build/prepareEngine.ts").PrepareProgress & { engineId: string };
+
 export interface EngineInfo {
   id: string;
   name: string;
   minecraft: string;
   loader: string;
+  /** Offered as a target and allowed to build on this computer (src/engines/manager.ts). */
+  active: boolean;
   /** Element types and fields the engine generates (layer.json "generates"). */
   coverage: Coverage;
   /** Types and fields the game version does not have at all (config/version-unavailable.json). */
@@ -540,6 +545,15 @@ export interface McedgeApi {
   /** Asks where to save a texture and copies it there; the saved file, or undefined when cancelled. */
   exportTexture(dir: string, path: string): Promise<string | undefined>;
   listEngines(): Promise<EngineInfo[]>;
+  /** The engines with their state and size on disk; measuring takes a moment. */
+  engineStatuses(language: string): Promise<EngineStatus[]>;
+  /** Activates an engine and downloads what is missing; resolves when it is ready. */
+  downloadEngine(engineId: string): Promise<void>;
+  /** Stops a running download; what has arrived stays for the next one. */
+  cancelEngineDownload(engineId: string): Promise<void>;
+  deactivateEngine(engineId: string): Promise<void>;
+  removeEngine(engineId: string): Promise<void>;
+  onEngineProgress(listener: (progress: EngineProgress) => void): () => void;
   build(dir: string, engineIds: string[]): Promise<void>;
   /** The errors of a build log in plain words and where they came from (Q246); `engineId` is missing for a code project. */
   explainBuild(dir: string, engineId: string | undefined, lines: string[]): Promise<BuildExplained>;
@@ -696,6 +710,8 @@ export interface McedgeApi {
   onAddonEvent(listener: (event: AddonEvent) => void): () => void;
   /** The project add-on catalog (Q455): built-in, catalog and installed add-ons; `refresh` fetches the index again. */
   addonCatalog(language: string, refresh?: boolean): Promise<import("../../src/ir/addonCatalog.ts").CatalogState>;
+  /** The logo of an add-on or engine as a PNG data URL; null without a usable one. */
+  logo(kind: "addon" | "engine", id: string): Promise<string | null>;
   /** Downloads a catalog add-on (SHA-256 checked) and installs it for every project; reload elementTypes afterwards. */
   installCatalogAddon(id: string): Promise<AddonResult>;
   updateCatalogAddon(id: string): Promise<AddonResult>;

@@ -9,7 +9,7 @@
 # usage: bash tools/codegen-test/session-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-session$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 EXPECT=(
   "[session] menus true true true ids probe probe viewers 2"
   "[session] open probe hello opens 1"

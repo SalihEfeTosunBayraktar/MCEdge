@@ -3,6 +3,7 @@ import { commonTag } from "./commonTags.ts";
 import { pascal } from "./customStub.ts";
 import { buildWarning } from "./procedures.ts";
 import type { GenEnv } from "./typeModule.ts";
+import { registryGet, registryHolder } from "../procedures/nbt.ts";
 
 /**
  * Small Java and JSON building blocks shared by the type context modules. Generated snippets use fully
@@ -35,6 +36,12 @@ export { pascal };
 
 export const modern = (env: GenEnv) => env.mc !== "1.16.5";
 
+/** Whether item models switch by overrides and item renderers; item definitions (items/<id>.json) came with 1.21.4. */
+export const overrideModels = (env: GenEnv) => env.mc === "1.16.5" || env.mc === "1.21.1";
+
+/** Call giving item or block properties their id, which they need since 1.21.2; `key` is the resource key expression. */
+export const withId = (env: GenEnv, key: string) => (env.mc === "1.21.1" ? "" : `.setId(${key})`);
+
 /** Fully qualified resource id class. */
 export function idClass(env: GenEnv): string {
   if (env.mc === "1.16.5") return "net.minecraft.util.ResourceLocation";
@@ -54,14 +61,14 @@ export function itemExpr(env: GenEnv, ref: string): string {
   const id = idExpr(env, qualify(env, ref));
   return env.mc === "1.16.5"
     ? `net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(${id})`
-    : `net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(${id})`;
+    : `net.minecraft.core.registries.BuiltInRegistries.ITEM.${registryGet(env.mc)}(${id})`;
 }
 
 export function blockExpr(env: GenEnv, ref: string): string {
   const id = idExpr(env, qualify(env, ref));
   return env.mc === "1.16.5"
     ? `net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(${id})`
-    : `net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(${id})`;
+    : `net.minecraft.core.registries.BuiltInRegistries.BLOCK.${registryGet(env.mc)}(${id})`;
 }
 
 export function stackExpr(env: GenEnv, ref: string, count = 1): string {
@@ -82,6 +89,7 @@ export function ingredientExpr(env: GenEnv, ref: string): string {
   if (ref.startsWith("#")) {
     return env.mc === "1.16.5"
       ? `${ingredient}.of(${itemTagExpr(env, qualify(env, ref))})`
+      : env.mc === "1.21.1" ? `${ingredient}.of(${itemTagExpr(env, qualify(env, ref))})`
       : `${ingredient}.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getOrThrow(${itemTagExpr(env, qualify(env, ref))}))`;
   }
   return `${ingredient}.of(${itemExpr(env, ref)})`;
@@ -99,7 +107,7 @@ export function tagFolder(env: GenEnv, registry: string): string {
 }
 
 /**
- * Recipe/loot ingredient JSON: 1.21+ takes "id" / "#tag" strings, 1.16.5 {"item"} / {"tag"} objects. A potion item with
+ * Recipe/loot ingredient JSON: 1.21.5+ takes "id" / "#tag" strings, older versions {"item"} / {"tag"} objects. A potion item with
  * a potion type (src/elements/itemData.ts) becomes the loader's exact-data ingredient: Forge's forge:nbt (exact tag),
  * NeoForge's neoforge:components and Fabric API's fabric:components (the listed components must be equal).
  */
@@ -111,11 +119,11 @@ export function ingredientJson(env: GenEnv, ref: string): unknown {
     if (env.mc === "1.16.5" && POTIONS_SINCE_1_21.includes(potionId)) buildWarning(env, `potion ${potionId} does not exist on ${env.engine.id}; the ingredient matches nothing there`);
     const components = { "minecraft:potion_contents": { potion: potionId } };
     if (env.mc === "1.16.5") return { type: "forge:nbt", item: itemId, nbt: `{Potion:${JSON.stringify(potionId)}}` };
-    if (env.loader === "neoforge") return { "neoforge:ingredient_type": "neoforge:components", items: itemId, components };
+    if (env.loader === "neoforge") return { [env.mc === "1.21.1" ? "type" : "neoforge:ingredient_type"]: "neoforge:components", items: itemId, components };
     return { "fabric:type": "fabric:components", base: itemId, components };
   }
   const id = qualify(env, ref);
-  if (env.mc !== "1.16.5") return id;
+  if (env.mc !== "1.16.5" && env.mc !== "1.21.1") return id;
   return id.startsWith("#") ? { tag: id.slice(1) } : { item: id };
 }
 
@@ -177,6 +185,15 @@ ${[...lines.map((line) => `        tooltip.add(${literal(env, line)});`), ...(ex
     }
 `;
   }
+  if (env.mc === "1.21.1") {
+    return `
+    @Override
+    public void appendHoverText(net.minecraft.world.item.ItemStack stack, net.minecraft.world.item.Item.TooltipContext context, java.util.List<net.minecraft.network.chat.Component> tooltip, net.minecraft.world.item.TooltipFlag flag) {
+        super.appendHoverText(stack, context, tooltip, flag);
+${[...lines.map((line) => `        tooltip.add(${literal(env, line)});`), ...(extra ? [`        ${extra}`] : [])].join("\n")}
+    }
+`;
+  }
   return `
     @Override
     public void appendHoverText(net.minecraft.world.item.ItemStack stack, net.minecraft.world.item.Item.TooltipContext context, net.minecraft.world.item.component.TooltipDisplay display, java.util.function.Consumer<net.minecraft.network.chat.Component> tooltip, net.minecraft.world.item.TooltipFlag flag) {
@@ -229,13 +246,32 @@ export function meleeModifiers(damage: unknown, speed: unknown): Modifier[] {
  */
 export function attributeModifiersExpr(env: GenEnv, owner: string, modifiers: Modifier[]): string {
   const attrs = "net.minecraft.world.entity.ai.attributes";
-  const lines = modifiers.map((m, i) => {
+  const lines = modifiers.flatMap((m, i) => {
+    const attribute = attributeId(env, owner, m.attribute);
+    if (!attribute) return [];
     const id = m.base === "damage" ? "net.minecraft.world.item.Item.BASE_ATTACK_DAMAGE_ID"
       : m.base === "speed" ? "net.minecraft.world.item.Item.BASE_ATTACK_SPEED_ID" : idExpr(env, `${env.modId}:${owner}_${i}`);
-    const holder = `net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.get(${idExpr(env, qualify(env, m.attribute))}).orElseThrow()`;
+    const holder = `net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.${registryHolder(env.mc)}(${idExpr(env, attribute)}).orElseThrow()`;
     return `\n                .add(${holder}, new ${attrs}.AttributeModifier(${id}, ${m.amount}, ${attrs}.AttributeModifier.Operation.${m.operation}), net.minecraft.world.entity.EquipmentSlotGroup.${SLOT_GROUPS[m.slot]})`;
   });
   return `net.minecraft.world.item.component.ItemAttributeModifiers.builder()${lines.join("")}\n                .build()`;
+}
+
+/** The game's attributes on 1.21.1, by the prefix their ids have there (later versions dropped it). */
+const ATTRIBUTES_1211: Record<string, string> = Object.fromEntries(Object.entries({
+  generic: ["armor", "armor_toughness", "attack_damage", "attack_knockback", "attack_speed", "burning_time", "explosion_knockback_resistance", "fall_damage_multiplier", "flying_speed", "follow_range", "gravity",
+    "jump_strength", "knockback_resistance", "luck", "max_absorption", "max_health", "movement_efficiency", "movement_speed", "oxygen_bonus", "safe_fall_distance", "scale", "step_height", "water_movement_efficiency"],
+  player: ["block_break_speed", "block_interaction_range", "entity_interaction_range", "mining_efficiency", "sneaking_speed", "submerged_mining_speed", "sweeping_damage_ratio"],
+  zombie: ["spawn_reinforcements"],
+}).flatMap(([prefix, names]) => names.map((name) => [name, `minecraft:${prefix}.${name}`])));
+
+/** Registry id of an attribute on 1.21.1 and later; undefined (with a build warning) for one of the game's that 1.21.1 does not have. */
+export function attributeId(env: GenEnv, owner: string, ref: string): string | undefined {
+  const id = qualify(env, ref);
+  if (env.mc !== "1.21.1" || !id.startsWith("minecraft:") || id.includes(".")) return id;
+  const known = ATTRIBUTES_1211[id.slice("minecraft:".length)];
+  if (!known) buildWarning(env, `${owner}: 1.21.1 has no attribute ${id}; its modifier is left out`);
+  return known;
 }
 
 /** Names the game's attributes have on 1.16.5; attributes of later versions do not exist there. */

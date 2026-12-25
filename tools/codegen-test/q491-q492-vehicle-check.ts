@@ -45,6 +45,11 @@ proc("loop_count", "number", [
   { block: "for_each_entity", fields: { var: "e" }, inputs: { ...here, range: 3, do: [{ block: "local_number_change", fields: { var: "n" }, inputs: { amount: 1 } }] } },
   { block: "return_number", inputs: { value: { block: "local_number_get", fields: { var: "n" } } } },
 ], [{ name: "n", type: "number" }, { name: "e", type: "entity" }]);
+// Q507: once two were counted instead of one; this names what is counted, right after the count.
+proc("who", "string", [
+  ...["1.16.5", "1.21.1", "1.21.5", "26.3"].map((gen) => ({ block: "java_code", fields: { gen, loader: "any", deps: "world x y z", imports: "", code: 'StringBuilder found = new StringBuilder(); for (Object e : ProcedureHelpers.entitiesInRange(world, x, y, z, 3)) found.append(e).append("; "); if (true) return found.toString();' } })),
+  { block: "return_text", inputs: { value: "" } },
+]);
 proc("seat", "number", [{ block: "return_number", inputs: { value: { block: "entity_seat_of", inputs: { entity: { block: "dep_entity", fields: { dep: "entity" } } } } } }]);
 
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
@@ -77,6 +82,7 @@ if (runEngines.length) {
     wait(10),
     // ---- Q491: the sled and its two hull boxes are within 3 blocks; only the sled counts.
     call("world_entity_count finds the sled once", "count", { pos: at }, 1),
+    call("what was counted (Q507)", "who", { pos: at }),
     call("for_each_entity runs once", "loop_count", { pos: at }, 1),
     // ---- Q492
     { op: "player", name: "Dev", pos: [20.5, 100, 3.5], rider: true },

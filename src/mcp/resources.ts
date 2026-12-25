@@ -396,7 +396,7 @@ export function registerResourceTools(server: McpServer, root: string, guard: Gu
       inputSchema: {
         kind: z.enum(["item", "block", "entity"]),
         query: z.string().optional().describe("Part of an id or name"),
-        minecraft: z.string().optional().describe("Minecraft version (1.21.5, 26.3, 1.16.5); default the newest found"),
+        minecraft: z.string().optional().describe("Minecraft version (1.16.5, 1.21.1, 1.21.5, 26.3); default the newest found"),
         language: z.string().default("en_us").describe("Game language of the names (tr_tr needs downloaded game assets)"),
         limit: z.number().int().min(1).max(5000).default(200),
       },

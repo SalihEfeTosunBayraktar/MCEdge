@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { displayName, nameLangKey } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { readEngineChoice } from "../../src/live/engine.ts";
 import { generatedLangKeys } from "../../src/generator/langKeys.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { connect } from "../mcp-test/client.ts";
@@ -39,8 +40,10 @@ for (const [typeId, list] of Object.entries(elements)) {
     if (key) names[key] = displayName(registry.byId.get(typeId), e);
   }
 }
-// Plus what the generator of the app's default engine writes for elements (KUYRUK 117).
-for (const [key, e] of Object.entries(generatedLangKeys(loadProject(project), project, listEngines()[0]))) names[key] = e.text;
+// Plus what the generator writes for elements (KUYRUK 117), for the engine the app shows: the one last selected in the project
+// (Q366; it comes with the copy), else the first.
+const engine = listEngines().find((e) => e.id === readEngineChoice(project)?.engineId) ?? listEngines()[0];
+for (const [key, e] of Object.entries(generatedLangKeys(loadProject(project), project, engine))) names[key] = e.text;
 const langs = ["en_us", ...Object.keys(localization).filter((l) => l !== "en_us").sort()];
 const keys = [...new Set([...Object.keys(names), ...Object.values(localization).flatMap(Object.keys)])];
 const shown = (l: string, k: string) => localization[l]?.[k] || (l === "en_us" ? names[k] ?? "" : "");
@@ -56,7 +59,7 @@ const expected: Record<string, number> = {
   ...Object.fromEntries(langs.slice(1).map((l) => [`missing:${l}`, keys.filter((k) => !shown(l, k)).length])),
 };
 
-for (const filter of Object.keys(expected)) viaMcp[filter] = (await mcp.call("list_translation_keys", { filter, limit: 1 })).matching;
+for (const filter of Object.keys(expected)) viaMcp[filter] = (await mcp.call("list_translation_keys", { filter, limit: 1, engine: engine.id })).matching;
 await mcp.close();
 
 const labels: Record<string, Record<string, string>> = {

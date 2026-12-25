@@ -2,6 +2,7 @@
   "jdk": {
     "8": {
       "folder": "jdk8*",
+      "mb": 200,
       "release": "jdk8u504-b01",
       "download": "https://api.adoptium.net/v3/binary/version/{release}/{os}/{arch}/jdk/hotspot/normal/eclipse",
       "sha256": {
@@ -13,6 +14,7 @@
     },
     "21": {
       "folder": "jdk-21*",
+      "mb": 345,
       "release": "jdk-21.0.12.1+1",
       "download": "https://api.adoptium.net/v3/binary/version/{release}/{os}/{arch}/jdk/hotspot/normal/eclipse",
       "sha256": {
@@ -26,6 +28,7 @@
     },
     "25": {
       "folder": "jdk-25*",
+      "mb": 305,
       "release": "jdk-25.0.5+8",
       "download": "https://api.adoptium.net/v3/binary/version/{release}/{os}/{arch}/jdk/hotspot/normal/eclipse",
       "sha256": {
@@ -40,11 +43,13 @@
   "gradle": {
     "7.6.4": {
       "folder": "gradle-7.6.4",
+      "mb": 136,
       "download": "https://services.gradle.org/distributions/gradle-7.6.4-bin.zip",
       "sha256": "bed1da33cca0f557ab13691c77f38bb67388119e4794d113e051039b80af9bb1"
     },
     "9.8.2": {
       "folder": "gradle-9.8.2",
+      "mb": 170,
       "download": "https://services.gradle.org/distributions/gradle-9.8.2-bin.zip",
       "sha256": "21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607"
     }

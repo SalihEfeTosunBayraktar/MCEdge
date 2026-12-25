@@ -11,6 +11,7 @@
  * The App interface is the one the tests were written against; clicks, waits and screenshots go through Playwright's
  * locators (auto-waiting, actionability checks), the raw DevTools Protocol stays available as app.cdp for profilers.
  */
+import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -26,7 +27,8 @@ export function evidence(path: string): string {
   if (UPDATE_EVIDENCE || path.startsWith(`${UI_OUT}/`)) return path;
   return /^(design|docs)\//.test(path) ? `${UI_OUT}/${path}` : path;
 }
-const ELECTRON = join(REPO, "node_modules", "electron", "dist", process.platform === "win32" ? "electron.exe" : "electron");
+// Resolved like an import: a git worktree inside the checkout uses the checkout's node_modules.
+const ELECTRON = join(dirname(createRequire(import.meta.url).resolve("electron/package.json")), "dist", process.platform === "win32" ? "electron.exe" : "electron");
 
 export interface LaunchOptions {
   /** Project folder put at the top of the recent list and opened. */
@@ -174,7 +176,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<App> {
       "--disable-features=CalculateNativeWinOcclusion", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
     cwd: REPO,
     // The window stays hidden (never shown or focused) unless UI_TEST_VISIBLE=1; screenshots still work.
-    env: { ...(process.env as Record<string, string>), ELECTRON_RENDERER_URL: "", MCEDGE_USER_DATA: userData, MCEDGE_TEST_HIDDEN: process.env.UI_TEST_VISIBLE === "1" ? "" : "1",
+    env: { ...(process.env as Record<string, string>), ELECTRON_RENDERER_URL: "", MCEDGE_ACTIVE_ENGINES: process.env.MCEDGE_ACTIVE_ENGINES ?? "all", MCEDGE_USER_DATA: userData, MCEDGE_TEST_HIDDEN: process.env.UI_TEST_VISIBLE === "1" ? "" : "1",
       // Game clients the tested app starts are silent (MCEDGE_TEST_SOUND=1 keeps the sound).
       MCEDGE_MUTE_CLIENTS: process.env.MCEDGE_TEST_SOUND === "1" ? "" : "1" },
     timeout: 60000,

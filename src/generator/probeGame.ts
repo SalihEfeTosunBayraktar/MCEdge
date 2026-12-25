@@ -1,5 +1,6 @@
 import { pascal } from "./java.ts";
 import type { GenEnv } from "./typeModule.ts";
+import { registryGet } from "../procedures/nbt.ts";
 
 /** Class names and registry calls of one Minecraft generation (1.16.5 keeps MCP class names and Mojang method names). */
 interface Names {
@@ -57,7 +58,7 @@ const LEGACY: Names = {
   result: (value) => `${value}.toString()`,
 };
 
-const MODERN = (identifier: string): Names => ({
+const MODERN = (identifier: string, gen: GenEnv["mc"]): Names => ({
   Level: "net.minecraft.server.level.ServerLevel",
   Player: "net.minecraft.server.level.ServerPlayer",
   Entity: "net.minecraft.world.entity.Entity",
@@ -72,7 +73,7 @@ const MODERN = (identifier: string): Names => ({
   Box: "net.minecraft.world.phys.AABB",
   Component: "net.minecraft.network.chat.Component",
   Source: "net.minecraft.commands.CommandSourceStack",
-  item: (id) => `net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(${identifier}.parse(${id}))`,
+  item: (id) => `net.minecraft.core.registries.BuiltInRegistries.ITEM.${registryGet(gen)}(${identifier}.parse(${id}))`,
   itemKey: (item) => `net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(${item}).toString()`,
   blockKey: (block) => `net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(${block}).toString()`,
   entityKey: (type) => `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(${type}).toString()`,
@@ -82,7 +83,8 @@ const MODERN = (identifier: string): Names => ({
   setName: (stack, name) => `${stack}.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal(${name}))`,
   describeMessage: (c) => `${c}.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents ? ((net.minecraft.network.chat.contents.TranslatableContents) ${c}.getContents()).getKey() + " " + java.util.Arrays.toString(((net.minecraft.network.chat.contents.TranslatableContents) ${c}.getContents()).getArgs()) : ${c}.getString()`,
   // Modern results are a sealed interface: Success, Fail, Pass.
-  result: (value) => `${value}.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT)`,
+  // An enum until 1.21.2, then a class per result.
+  result: (value) => (gen === "1.21.1" ? `${value}.toString()` : `${value}.getClass().getSimpleName().toUpperCase(java.util.Locale.ROOT)`),
 });
 
 /**
@@ -96,7 +98,9 @@ export function probeGame(env: GenEnv): string {
   const pkg = env.project.mod.package;
   const mod = `${pascal(env.modId)}Mod`;
   const legacy = env.mc === "1.16.5";
-  const N = legacy ? LEGACY : MODERN(env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation");
+  // Before 1.21.2 the server takes the keys through setPlayerInput and forgets them, and has no "client has loaded" message.
+  const resend = legacy || env.mc === "1.21.1";
+  const N = legacy ? LEGACY : MODERN(env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation", env.mc);
   // 26.x passes the hit position of the click too.
   // A click point ("at", a world point) reaches the entity relative to it, as a client sends it: 26.3 passes it with the
   // interaction, older versions send an interact-at before the interact.
@@ -140,6 +144,11 @@ final class ${mod}ProbeGame {
         }
     }
 
+    /** Whether entities at a position are found and tick; on newer versions that starts some ticks after its chunk is loaded. */
+    static boolean entitiesReady(Object level, int x, int z) {
+        return ${legacy ? "true" : `((${N.Level}) level).isPositionEntityTicking(new net.minecraft.core.BlockPos(x, 0, z))`};
+    }
+
     /** Runs a command as the server, or as a player, and returns its result. */
     static int command(net.minecraft.server.MinecraftServer server, Object level, Object player, String command) throws Exception {
         ${N.Source} source = server.createCommandSourceStack();
@@ -162,7 +171,7 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
         if (damageable) {
             // Q489: in the level itself, so projectiles, areas and mobs find it, and it can be hurt like a survival player.
             player.setGameMode(net.minecraft.world.${legacy ? "" : "level."}GameType.SURVIVAL);
-            level.addNewPlayer(player);${legacy ? "" : `
+            level.addNewPlayer(player);${resend ? "" : `
             // Until its client has loaded, the server keeps a new player invulnerable.
             player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());`}
         } else {
@@ -190,7 +199,7 @@ ${legacy ? legacyPlayer(N) : env.loader === "neoforge" ? neoforgePlayer(N) : fab
     static void remove(Object object) throws Exception {
         if (object == null) return;
         ${N.Player} player = (${N.Player}) object;
-        ${N.Level} level = levelOf(player);${legacy ? `
+        ${N.Level} level = levelOf(player);${resend ? `
         HELD.remove(object);` : ""}
         java.lang.reflect.Field byUuid = ${playerList}.class.getDeclaredField("playersByUUID");
         byUuid.setAccessible(true);
@@ -322,10 +331,10 @@ ${legacy ? `        out.put("blockEntities", blockEntities);
         return ${N.result(`player.gameMode.useItem(player, levelOf(player), player.getItemInHand(hand(hand)), hand(hand))`)};
     }
 
-${legacy ? `    private static final java.util.Map<Object, Runnable> HELD = new java.util.HashMap<>();
+${resend ? `    private static final java.util.Map<Object, Runnable> HELD = new java.util.HashMap<>();
 ` : ""}
-    /** What a client does every tick while it rides: 1.16.5 sends the held keys again (the server forgets sneak after a dismount it refused). */
-    static void resendInput(Object player) {${legacy ? `
+    /** What a client does every tick while it rides: ${env.mc === "1.21.1" ? "1.21.1" : "1.16.5"} sends the held keys again (the server forgets sneak after a dismount it refused). */
+    static void resendInput(Object player) {${resend ? `
         Runnable keys = HELD.get(player);
         if (keys != null) keys.run();
     ` : ""}}
@@ -333,15 +342,15 @@ ${legacy ? `    private static final java.util.Map<Object, Runnable> HELD = new 
     /** The movement keys a player holds and where it looks, as its client would send them. */
     static void input(Object object, boolean forward, boolean backward, boolean left, boolean right, boolean jump, boolean sneak, Double yaw, Double pitch) {
         ${N.Player} player = (${N.Player}) object;
-${legacy ? `        Runnable keys = () -> {
+${resend ? `        Runnable keys = () -> {
             player.setPlayerInput((left ? 1.0F : 0.0F) - (right ? 1.0F : 0.0F), (forward ? 1.0F : 0.0F) - (backward ? 1.0F : 0.0F), jump, sneak);
             player.setJumping(jump);
             player.setShiftKeyDown(sneak);
         };
         keys.run();
         HELD.put(player, keys);
-        if (yaw != null) player.yRot = yaw.floatValue();
-        if (pitch != null) player.xRot = pitch.floatValue();` : `        player.setLastClientInput(new net.minecraft.world.entity.player.Input(forward, backward, left, right, jump, sneak, false));
+        if (yaw != null) player.${legacy ? "yRot = yaw.floatValue()" : "setYRot(yaw.floatValue())"};
+        if (pitch != null) player.${legacy ? "xRot = pitch.floatValue()" : "setXRot(pitch.floatValue())"};` : `        player.setLastClientInput(new net.minecraft.world.entity.player.Input(forward, backward, left, right, jump, sneak, false));
         player.setShiftKeyDown(sneak);
         if (yaw != null) player.setYRot(yaw.floatValue());
         if (pitch != null) player.setXRot(pitch.floatValue());`}

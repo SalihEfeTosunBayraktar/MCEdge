@@ -5,7 +5,7 @@
 # Needs the test project built on the engines (build.sh). usage: bash tools/codegen-test/menu-shift-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-menu$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3}
 status=0
 for e in $E; do
   probe=tools/codegen-test/project/out/$e/src/main/java/dev/mcedge/wavethree/custom/MenuProbe.java

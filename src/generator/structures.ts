@@ -3,6 +3,7 @@ import { patternCells, readPattern } from "../elements/structurePattern.ts";
 import { idClass, jstr, qualify, str } from "./java.ts";
 import { buildWarning } from "./procedures.ts";
 import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
+import { nbt, registryGet } from "../procedures/nbt.ts";
 
 /**
  * Multiblock structures (Q441): a controller block matches its pattern (src/elements/structurePattern.ts) around itself
@@ -96,7 +97,7 @@ export function structuresSource(env: GenEnv): JavaSourceFile {
     }`
     : `    /** The tag or the block, looked up once. */
     private static Object resolve(String match) {
-        return match.startsWith("#") ? net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, ${id("match.substring(1)")}) : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(${id("match")});
+        return match.startsWith("#") ? net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, ${id("match.substring(1)")}) : net.minecraft.core.registries.BuiltInRegistries.BLOCK.${registryGet(env.mc)}(${id("match")});
     }
 
     @SuppressWarnings("unchecked")
@@ -206,10 +207,10 @@ export function structureSaving(env: GenEnv, role: StructureRole): { load: strin
   const v26 = env.mc === "26.3";
   const out = v26 ? "output" : "tag";
   if (role === "controller") {
-    const read = env.mc === "1.16.5" ? 'tag.getInt("structure_turn")' : `${v26 ? "input" : "tag"}.getIntOr("structure_turn", 0)`;
+    const read = env.mc === "1.16.5" ? 'tag.getInt("structure_turn")' : nbt(env.mc, v26 ? "input" : "tag").int('"structure_turn"');
     return { load: `\n        this.structureTurn = ${read};\n        this.structureCells = null;`, save: `\n        ${out}.putInt("structure_turn", this.structureTurn);` };
   }
-  const read = env.mc === "1.16.5" ? 'tag.getIntArray("structure_link")' : `${v26 ? "input" : "tag"}.getIntArray("structure_link").orElse(new int[0])`;
+  const read = env.mc === "1.16.5" ? 'tag.getIntArray("structure_link")' : nbt(env.mc, v26 ? "input" : "tag").ints('"structure_link"');
   return {
     load: `\n        int[] link = ${read};\n        this.structureLink = link.length == 3 ? new ${names(env).Pos}(link[0], link[1], link[2]) : null;`,
     save: `\n        if (this.structureLink != null) ${out}.putIntArray("structure_link", new int[] {this.structureLink.getX(), this.structureLink.getY(), this.structureLink.getZ()});`,

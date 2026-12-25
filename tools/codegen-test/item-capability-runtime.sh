@@ -5,7 +5,7 @@
 # Needs the test project built on the engines (build.sh). usage: bash tools/codegen-test/item-capability-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-cap$$}
-E=${@:-neoforge-1.21.5 neoforge-26.3}
+E=${@:-neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3}
 EXPECT=('\[cap\] sided rest 0$' '\[cap\] sided into out slot rest 1$' '\[cap\] unsided into out slot rest 0$' '\[cap\] slots 3 0 1$')
 status=0
 for e in $E; do

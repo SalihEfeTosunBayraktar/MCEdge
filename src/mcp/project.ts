@@ -11,6 +11,7 @@ import { elementAddonIssues, projectAddons } from "../ir/addons.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { integrationInfo, loadIntegrations } from "../elements/integrations.ts";
 import { listEngines, toolchainNeeds } from "../engines/registry.ts";
+import { requireActive } from "../engines/manager.ts";
 import { ensureToolchains } from "../engines/toolchains.ts";
 import { generateTarget } from "../generator/generate.ts";
 import type { ClaimEngine } from "../build/engineBusy.ts";
@@ -498,6 +499,7 @@ export function registerProjectTools(server: McpServer, root: string, guard: Gua
     const chosen = engines.map((engineId) => {
       const engine = listEngines().find((e) => e.id === engineId);
       if (!engine) throw new Error(`unknown engine ${engineId}; one of ${listEngines().map((e) => e.id).join(", ")}`);
+      requireActive(engineId);
       return engine;
     });
     const clash = exportNameClash(pattern ?? DEFAULT_EXPORT_PATTERN, chosen.map((e) => ({ modid: project.mod.id, modversion: project.mod.version, loader: e.loader, mc: e.minecraft, engine: e.id })));

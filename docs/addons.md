@@ -18,6 +18,7 @@ One JSON file per add-on. v0 ships them with MCEdge in `config/project-addons/<i
 | `id` | File name; what `mod.addons` lists |
 | `name`, `description`, `tr` | Shown in the app and to agents; `tr` holds the Turkish name and description (as `config/integrations`) |
 | `author`, `version` | Shown on the add-on's row; `version` is the add-on's own semver |
+| `features`, `homepage`, `license`, `updated` | Optional, shown on its page (`tr.features` for Turkish) |
 | `engines` | Engine ids it supports. A project that targets another engine gets an `addonEngine` error, and the generator leaves the add-on's uses out on that engine with the reason |
 | `types` | Element type ids (in `element-types/`) the add-on owns: hidden in New element and `list_element_types` while off |
 | `fields` | Fields on existing types: `{ type, page, group, after, fields }`. The registry puts them into that group after the field `after`, each marked `addon: <id>`, so an enabled project sees the type exactly as before |
@@ -52,7 +53,7 @@ generating byte-identically.
 Owns the 33 vehicle fields of `living_entity` (Behavior > Movement, from `vehicle` to `hitchReach`: movement modes,
 fuel, hull boxes, towing, engine sound, camera, ...) and the blocks `entity_vehicle_fuel`, `entity_vehicle_fuel_step`,
 `entity_vehicle_has_fuel`, `entity_speed_kmh`, `entity_hitch_trailer`, `entity_unhitch`, `entity_trailer_of`,
-`entity_tower_of`. All five engines.
+`entity_tower_of`. All engines.
 
 Stays core: riding and seats (`ridable`, `seats` of mobs, block seats, the seat blocks `entity_seat_of`,
 `entity_board_seat`, `entity_switch_seat`, `entity_vehicle_driver`, `entity_is_driver`), because ridable mobs and
@@ -67,7 +68,7 @@ Uninstall), and the MCP tools `list_addon_catalog`, `install_addon`, `update_add
 `src/ir/addonCatalog.ts` (shared by the app's main process and the MCP server), `app/renderer/src/components/AddonCatalog.tsx`.
 
 **Index.** One JSON file, fetched from `url` in `config/project-addon-catalog.json` (a raw GitHub URL of the MCEdge
-repository's `catalog/project-addons.json`; nothing is published there yet). `MCEDGE_PROJECT_ADDON_CATALOG` replaces the
+repository's `catalog/project-addons.json`; it is live and lists no add-on yet). `MCEDGE_PROJECT_ADDON_CATALOG` replaces the
 URL (tests serve a fixture on 127.0.0.1). Only https, or http on this computer, since the index carries the checksums.
 The index is cached in `<userData>/project-addon-catalog.json` for `cacheMinutes` (60); Refresh and every install or
 update fetch it again, and an unreachable catalog falls back to the cached copy and says why.
@@ -77,15 +78,31 @@ update fetch it again, and an unreachable catalog falls back to the cached copy 
   "id": "lucky_items", "name": "Lucky items", "author": "Someone", "version": "1.1.0",
   "description": "Adds a lucky charm switch to items.", "features": ["A Lucky charm switch on every item"],
   "tr": { "name": "Şanslı eşyalar", "description": "...", "features": ["..."] },
-  "engines": ["forge-1.16.5", "neoforge-1.21.5", "neoforge-26.3", "fabric-1.21.5", "fabric-26.3"],
+  "engines": ["forge-1.16.5", "neoforge-1.21.1", "neoforge-1.21.5", "neoforge-26.3", "fabric-1.21.5", "fabric-26.3"],
   "mcedge": ">=0.1.5",
-  "url": "https://.../lucky_items-1.1.0.json", "sha256": "<64 hex digits of the file at url>"
+  "url": "https://.../lucky_items-1.1.0.json", "sha256": "<64 hex digits of the file at url>",
+  "logo": { "url": "https://.../lucky_items.png", "sha256": "<64 hex digits of the logo>" },
+  "homepage": "https://...", "license": "MIT", "updated": "2026-12-01", "size": 1834
 } ] }
 ```
+
+`logo`, `homepage`, `license` (SPDX identifier), `updated` (YYYY-MM-DD) and `size` (bytes of the file at `url`) are optional.
+One that is not usable is left out and reported, and the entry stays. MCEdge 0.1.6 and older ignore them, so the
+format stays 1.
 
 `engines` are engine ids, so each names a loader and a Minecraft version; the page shows them against this MCEdge's
 engines. An entry with a bad id (snake_case, also the folder name), version (x.y.z), checksum or `mcedge` is left out and
 reported; built-in add-ons are listed from their manifests (no install or remove).
+
+**Logos.** A catalog logo is untrusted: `src/logo.ts` takes only a still, square PNG of 32 to 512 pixels and at most
+256 KB, fetched over https (each redirect is checked too), whose SHA-256 is the entry's. It is kept in
+`<userData>/addon-logos/<sha256>.png`, checked again when read, and leaves when the catalog no longer names it. The page
+gets it as a PNG data URL for an `<img>`, never as markup; a missing or refused logo shows a neutral placeholder. The logos of the
+built-in add-ons and the engines are original MCEdge art, `config/logos/{addons,engines}/<id>.png`, drawn by
+`tools/logos/draw.ts`.
+
+**Page.** Add-ons and engines share one list and page (`app/renderer/src/components/Listing.tsx`). A built-in add-on takes
+`features`, `homepage`, `license` and `updated` from its manifest.
 
 **Install.** Downloads `url` (at most 4 MB) and refuses it unless its SHA-256 equals the entry's, its manifest has the
 entry's id and version, and its fields fit this MCEdge's element types (the same `withAddonFields` check as at start).

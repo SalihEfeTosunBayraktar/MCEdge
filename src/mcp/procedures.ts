@@ -15,7 +15,7 @@ import { analyzeProcedure, blockGenerated } from "../procedures/analyze.ts";
 import { BLOCKS, BLOCKS_BY_ID } from "../procedures/blocks/index.ts";
 import { CATEGORIES, type Loader } from "../procedures/blockTypes.ts";
 import { compileProcedure } from "../procedures/compile.ts";
-import type { Gen } from "../procedures/javaNames.ts";
+import { genOf, type Gen } from "../procedures/javaNames.ts";
 import { asProgram, countBlocks, IR_FORMAT, isNode, LOCAL_TYPES, walkNodes, type ProcedureIR } from "../procedures/model.ts";
 import { compileScope, globalVars, procedureFieldUses, procedureLookup, providedDependencies, PROGRAM_FIELD } from "../procedures/project.ts";
 import { GLOBAL_TRIGGERS, GLOBAL_TRIGGERS_BY_ID, triggerCode } from "../procedures/triggers.ts";
@@ -29,7 +29,7 @@ const ID = /^[a-z0-9_]+$/;
 function engineTargets(): { id: string; gen: Gen; loader: Loader }[] {
   return listEngines().map((e) => ({
     id: e.id,
-    gen: (e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft.startsWith("1.21") ? "1.21.5" : "26.3") as Gen,
+    gen: genOf(e.minecraft),
     loader: e.loader as Loader,
   }));
 }

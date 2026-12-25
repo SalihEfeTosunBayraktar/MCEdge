@@ -1,23 +1,31 @@
 /**
- * Q310: runs the runtime checks on every engine they support, one at a time, and writes one report
+ * Q310: runs the runtime checks on every engine they support and writes one report
  * (docs/runtime/MATRIX.md, with the results in matrix.json): which check passes on which engine, and why one does not.
  *
- *   node tools/runtime-matrix.ts [words] [--engines a,b] [--no-build] [--failed] [--clients] [--list] [--report]
+ *   node tools/runtime-matrix.ts [words] [--engines a,b] [--jobs N] [--no-build] [--failed] [--resume] [--clients] [--list] [--report]
  *
  * Checks: tools/codegen-test/*-runtime.sh and rules-check.sh (a dedicated server on the codegen test project), and the
  * *-check.ts files with a `--run` option (a scenario on a headless server of a project of their own).
  * `--clients` also runs models-tests.sh (custom models, one screenshot per engine) with its game client on a hidden
  * Windows desktop: no window, no focus, no mouse. Clients never run without it.
+ * `--jobs N` (Q471) runs N checks at once, each on another engine: an engine never runs two, so its built project, world and
+ * run folder are used by one check; every server has free ports of its own. Without it the free memory decides (at most
+ * MAX_JOBS); `--jobs 1` is one after another. The builds before the checks and the clients always run alone.
  * `--failed` runs only what has no pass yet. Results of other runs are kept, so a matrix can be filled in pieces.
+ * `--resume` goes on with the last run that was started without it: what that run finished, passed or not, is not run again.
  * Every server check starts in a new world (the test project's run/world is deleted first).
- * Nothing heavy starts while C:/BrainOS/.ingame exists; the matrix then stops and can be continued with `--failed`.
+ * Nothing heavy starts while C:/BrainOS/.ingame exists; the matrix then stops and can be continued with `--resume`.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { join, resolve } from "node:path";
 import { listEngines } from "../src/engines/registry.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
+// Every engine, whatever this computer has active; the children inherit it. Empty: as engines.json of the toolchains folder
+// says, so an engine downloaded into a Gradle home of its own is used from there.
+process.env.MCEDGE_ACTIVE_ENGINES ??= "all";
 const TESTS = join(ROOT, "tools/codegen-test");
 const OUT = join(ROOT, "docs/runtime");
 const GAME_MODE = "C:/BrainOS/.ingame";
@@ -35,6 +43,10 @@ const LEFT_OUT: Record<string, string> = {
 const ONLY_ENGINES: Record<string, string[]> = { "fixed-time-check.ts": ["fabric-26.3", "neoforge-26.3"] };
 const EXTRA_SCRIPTS = ["rules-check.sh"];
 
+const MAX_JOBS = 3;
+/** Memory a check needs: the Gradle JVM and the server. */
+const JOB_BYTES = 4 * 2 ** 30;
+
 interface Check { name: string; engines: string[]; project: boolean; command: (engine: string) => [string, string[]] }
 interface Result { state: "pass" | "fail"; seconds: number; date: string; note: string }
 type Results = Record<string, Record<string, Result>>;
@@ -42,7 +54,9 @@ type Results = Record<string, Record<string, Result>>;
 const args = process.argv.slice(2);
 const value = (flag: string) => { const at = args.indexOf(flag); return at < 0 ? undefined : args[at + 1]; };
 const only = value("--engines")?.split(",");
-const words = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--engines");
+const words = args.filter((a, i) => !a.startsWith("--") && !["--engines", "--jobs"].includes(args[i - 1]));
+const jobs = Number(value("--jobs") ?? Math.min(MAX_JOBS, Math.max(1, Math.floor(freemem() / JOB_BYTES))));
+if (!Number.isInteger(jobs) || jobs < 1) throw new Error("--jobs takes a whole number from 1");
 for (const e of only ?? []) if (!ENGINES.includes(e)) throw new Error(`unknown engine ${e}; the engines are ${ENGINES.join(", ")}`);
 
 const gitBash = [process.env.MCEDGE_BASH, "C:/Program Files/Git/bin/bash.exe"].find((p) => p && existsSync(p)) ?? "bash";
@@ -89,8 +103,10 @@ const results: Results = existsSync(file) ? JSON.parse(readFileSync(file, "utf8"
 
 function save(): void {
   mkdirSync(OUT, { recursive: true });
-  writeFileSync(file, JSON.stringify(results, null, 1) + "\n");
   const names = Object.keys(results).sort();
+  // Sorted, so the file does not depend on which check ended first.
+  const sorted = Object.fromEntries(names.map((n) => [n, Object.fromEntries(Object.entries(results[n]).sort(([a], [b]) => (a < b ? -1 : 1)))]));
+  writeFileSync(file, JSON.stringify(sorted, null, 1) + "\n");
   const cell = (r?: Result) => (r ? (r.state === "pass" ? "pass" : "**FAIL**") : "-");
   const all = names.flatMap((n) => Object.values(results[n]));
   const lines = [
@@ -115,21 +131,34 @@ function why(output: string): string {
   return (told.length ? told.slice(0, 12) : lines.slice(-8)).map((l) => l.trim().slice(0, 300)).join("\n");
 }
 
-function run(check: Check, engine: string): Result {
+/** Runs a program to its end without a window. */
+function output(program: string, argv: string[]): Promise<{ status: number | null; text: string }> {
+  return new Promise((done) => {
+    const child = spawn(program, argv, { cwd: ROOT, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, RUN_SERVER_PROPERTIES: "server-ip=127.0.0.1" } });
+    const parts: Record<"stdout" | "stderr", Buffer[]> = { stdout: [], stderr: [] };
+    child.stdout.on("data", (d: Buffer) => parts.stdout.push(d));
+    child.stderr.on("data", (d: Buffer) => parts.stderr.push(d));
+    const end = (status: number | null, error = "") => done({ status, text: `${Buffer.concat(parts.stdout)}\n${Buffer.concat(parts.stderr)}${error}` });
+    child.on("error", (error) => end(null, String(error)));
+    child.on("close", (status) => end(status));
+  });
+}
+
+async function run(check: Check, engine: string): Promise<Result> {
   const started = Date.now();
   // A world of its own: mobs an earlier check left there, or land that is already made, change what a check sees.
   if (check.project) rmSync(join(TESTS, "project/out", engine, "run/world"), { recursive: true, force: true });
   const [program, argv] = check.command(engine);
-  const done = spawnSync(program, argv, { cwd: ROOT, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 27, env: { ...process.env, RUN_SERVER_PROPERTIES: "server-ip=127.0.0.1" } });
-  let output = `${done.stdout ?? ""}\n${done.stderr ?? ""}`;
+  const done = await output(program, argv);
+  let text = done.text;
   let ok = done.status === 0;
   if (check.name === "client-models") {
     // The hidden desktop's child has no console of its own to read from; the script writes its results to a file.
     const log = join(TESTS, "logs/models-results.txt");
-    output = existsSync(log) ? readFileSync(log, "utf8") : output;
-    ok = /client:.*shot \S+\.png, crash: 0, model errors: 0/.test(output);
+    text = existsSync(log) ? readFileSync(log, "utf8") : text;
+    ok = /client:.*shot \S+\.png, crash: 0, model errors: 0/.test(text);
   }
-  return { state: ok ? "pass" : "fail", seconds: Math.round((Date.now() - started) / 1000), date: new Date().toISOString().slice(0, 10), note: ok ? "" : why(output) };
+  return { state: ok ? "pass" : "fail", seconds: Math.round((Date.now() - started) / 1000), date: new Date().toISOString().slice(0, 10), note: ok ? "" : why(text) };
 }
 
 const todo = checks();
@@ -138,11 +167,17 @@ if (args.includes("--list")) {
   process.exit(0);
 }
 if (args.includes("--report")) { save(); process.exit(0); }
-const wanted = (c: Check, e: string) => !args.includes("--failed") || results[c.name]?.[e]?.state !== "pass";
+// What this run has finished, for --resume.
+const RUN = join(TESTS, "logs/matrix-run.json");
+const finished = new Set<string>(args.includes("--resume") && existsSync(RUN) ? JSON.parse(readFileSync(RUN, "utf8")) as string[] : []);
+const cellOf = (c: Check, e: string) => `${c.name} ${e}`;
+const wanted = (c: Check, e: string) => !finished.has(cellOf(c, e)) && (!args.includes("--failed") || results[c.name]?.[e]?.state !== "pass");
+const saveRun = () => (mkdirSync(join(TESTS, "logs"), { recursive: true }), writeFileSync(RUN, JSON.stringify([...finished])));
 const gameMode = () => existsSync(GAME_MODE);
-const stop = () => { console.log(`game mode is on (${GAME_MODE}): stopped, continue with --failed`); process.exit(9); };
+const stop = () => { console.log(`game mode is on (${GAME_MODE}): stopped, continue with --resume`); process.exit(9); };
 
 if (gameMode()) stop();
+saveRun();
 const notBuilt = new Set<string>();
 const projectEngines = ENGINES.filter((e) => todo.some((c) => c.project && c.engines.includes(e) && wanted(c, e)));
 if (projectEngines.length && !args.includes("--no-build")) {
@@ -158,16 +193,31 @@ if (projectEngines.length && !args.includes("--no-build")) {
 }
 
 let failed = notBuilt.size;
-for (const check of todo) {
-  for (const engine of check.engines) {
-    if (!wanted(check, engine) || (check.project && notBuilt.has(engine))) continue;
-    if (gameMode()) stop();
-    const result = run(check, engine);
-    results[check.name] = { ...results[check.name], [engine]: result };
-    if (result.state === "fail") failed++;
-    console.log(`${result.state.toUpperCase()}  ${check.name}  ${engine}  ${result.seconds} s${result.note ? `\n  ${result.note.split("\n").slice(0, 4).join("\n  ")}` : ""}`);
-    save();
+/** Runs the checks of `list`, `limit` at once and never two on one engine; the engine with the most left goes first. */
+async function runAll(list: Check[], limit: number): Promise<void> {
+  const queues = new Map(ENGINES.map((e) => [e, list.filter((c) => c.engines.includes(e) && wanted(c, e) && !(c.project && notBuilt.has(e)))]));
+  const busy = new Map<string, Promise<void>>();
+  for (;;) {
+    // Game mode: what runs ends, nothing new starts.
+    if (gameMode()) { await Promise.all(busy.values()); stop(); }
+    const [engine, queue] = [...queues].filter(([e]) => !busy.has(e)).sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+    if (engine && queue?.length && busy.size < limit) {
+      const check = queue.shift()!;
+      busy.set(engine, run(check, engine).then((result) => {
+        results[check.name] = { ...results[check.name], [engine]: result };
+        if (result.state === "fail") failed++;
+        console.log(`${result.state.toUpperCase()}  ${check.name}  ${engine}  ${result.seconds} s${result.note ? `\n  ${result.note.split("\n").slice(0, 4).join("\n  ")}` : ""}`);
+        save();
+        finished.add(cellOf(check, engine));
+        saveRun();
+        busy.delete(engine);
+      }));
+    } else if (busy.size) await Promise.race(busy.values());
+    else return;
   }
 }
+console.log(`${jobs} at once`);
+await runAll(todo.filter((c) => c.name !== "client-models"), jobs);
+await runAll(todo.filter((c) => c.name === "client-models"), 1);
 console.log(`report: ${join(OUT, "MATRIX.md")}`);
 process.exit(failed ? 1 : 0);

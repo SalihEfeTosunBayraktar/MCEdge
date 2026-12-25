@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { newElement } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { generatedBlocks } from "../../src/procedures/analyze.ts";
 import { makeTempDir } from "../test-temp.ts";
 
@@ -109,7 +110,7 @@ proc("core_energy", "number", [{ block: "return_number", inputs: { value: { bloc
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
 for (const e of listEngines()) {
   const legacy = e.minecraft === "1.16.5";
-  const gen = legacy ? "1.16.5" : e.minecraft === "26.3" ? "26.3" : "1.21.5";
+  const gen = genOf(e.minecraft);
   for (const id of ["structure_formed", "structure_members"]) assert.ok(generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric").has(id), `${e.id}: ${id} is generated`);
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
@@ -128,7 +129,7 @@ for (const e of listEngines()) {
   assert.deepEqual([pattern[1], pattern[2], pattern[3]].map((s) => s.split(", ").map(Number)).map((a) => [Math.min(...a), Math.max(...a)]), [[-1, 1], [-1, 1], [0, 2]], `${e.id}: offsets from the controller`);
   assert.match(coreBe, /public void structureTick\(\)/, `${e.id}: the controller checks from its tick`);
   assert.ok(legacy ? /public void tick\(\) \{\s*structureTick\(\);/.test(coreBe) : /machine\.structureTick\(\)/.test(core), `${e.id}: the tick calls the check`);
-  assert.ok(legacy ? core.includes(").structureRemoved();") : coreBe.includes("structureRemoved();\n        this.items.clear();") || /preRemoveSideEffects[^}]*structureRemoved\(\);/.test(coreBe), `${e.id}: a broken controller unlinks its members`);
+  assert.ok(legacy ? core.includes(").structureRemoved();") : e.minecraft === "1.21.1" ? core.includes("controller.structureRemoved();") : coreBe.includes("structureRemoved();\n        this.items.clear();") || /preRemoveSideEffects[^}]*structureRemoved\(\);/.test(coreBe), `${e.id}: a broken controller unlinks its members`);
   for (const [name, code] of [["controller", core], ["member", casing]]) assert.match(code, /public static final [\w.]+BooleanProperty FORMED = [\w.]+BooleanProperty\.create\("formed"\);/, `${e.id}: the ${name} has the formed property`);
   assert.match(casing, /private static boolean useStructure\(/, `${e.id}: a member forwards its right-click`);
   assert.match(casingBe, /implements [^{]*StructurePart/, `${e.id}: the member block entity is a structure part`);

@@ -21,13 +21,17 @@ extraResources:
     to: core/schemas
   - from: element-types
     to: core/element-types
-  # Help > User guide reads docs/guide. The release is public: the queue, audits, roadmap and perf notes stay out.
+  # Help > User guide reads docs/guide. The release is public: what .publicignore keeps private stays out.
   - from: docs
     to: core/docs
     filter:
       - "**/*"
       - "!queue/**"
       - "!perf/**"
+      - "!audit/**"
+      - "!plans/**"
+      - "!research/**"
+      - "!runtime/**"
       - "!ETR-AUDIT.md"
       - "!ETR-EKSIKLER.md"
       - "!AUDIT-2026-11-10.md"

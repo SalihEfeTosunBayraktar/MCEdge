@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
-import { assert, connect } from "./client.ts";
+import { assert, connect, ENGINE_COUNT } from "./client.ts";
 
 const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
 const METHOD = "    public static int handEdited() { return 42; }";
@@ -28,7 +28,7 @@ try {
   ];
   const set = await mcp.call("set_code_edits", { type: "item", id: "ruby", edits });
   const applied = set.results.filter((r: any) => r.status === "applied");
-  assert(applied.length === 10 && !set.conflicts.length, `set_code_edits: 2 edits applied on all 5 engines (${set.results.map((r: any) => `${r.engine}#${r.index} ${r.status}`).join(", ")})`);
+  assert(applied.length === 2 * ENGINE_COUNT && !set.conflicts.length, `set_code_edits: 2 edits applied on every engine (${set.results.map((r: any) => `${r.engine}#${r.index} ${r.status}`).join(", ")})`);
   const regen = await mcp.call("regenerate_code");
   assert(regen.every((r: any) => r.codeEdits?.applied === 2 && r.codeEdits.conflicts === 0), "regenerate_code re-applies both edits on every engine");
   for (const engine of engines) {
@@ -43,7 +43,7 @@ try {
   assert(JSON.parse(readFileSync(join(project, "code-edits", "item", "ruby.json"), "utf8")).edits.length === 2, "a refused call leaves the stored edits as they were");
 
   const conflict = await mcp.call("set_code_edits", { type: "item", id: "ruby", edits: [{ ...edits[0], find: "public final class RubyItem extends" }, edits[1]] }, true);
-  assert(conflict.conflicts?.length === 10 && conflict.conflicts.some((c: string) => c.includes("no longer generated")), `a vanished anchor is a conflict on every engine and withholds the other edit (${conflict.conflicts?.[0]})`);
+  assert(conflict.conflicts?.length === 2 * ENGINE_COUNT && conflict.conflicts.some((c: string) => c.includes("no longer generated")), `a vanished anchor is a conflict on every engine and withholds the other edit (${conflict.conflicts?.[0]})`);
   const listed = await mcp.call("list_code_edits", { status: true, engines: [engines[0]] });
   const near = listed[0].results.find((r: any) => r.reason === "notFound")?.near;
   assert(listed.length === 1 && listed[0].exists && near?.added.some((l: any) => l.text.includes("public class RubyItem extends")), `list_code_edits shows the nearest generated text (line ${near?.line}: ${near?.added[0]?.text})`);

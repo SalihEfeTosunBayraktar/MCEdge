@@ -3,6 +3,7 @@ import { asProgram, isNode, mainStack, type BlockNode } from "../../procedures/m
 import { blockExpr, idExpr, itemExpr, itemTagExpr, jfloat, qualify, str } from "../java.ts";
 import { buildWarning, procedureCallById } from "../procedures.ts";
 import type { GenEnv } from "../typeModule.ts";
+import { registryGet } from "../../procedures/nbt.ts";
 
 /**
  * The AI goals field (aixml) of a living entity: the goal blocks under the start block become goalSelector /
@@ -77,7 +78,7 @@ export function compileGoals(env: GenEnv, e: Element, t: MobTraits): Goals {
       if (q === "minecraft:player") return { cls: N.Player, test: undefined };
       const own = t.mobClass(q);
       if (own) return { cls: own, test: undefined };
-      const type = legacy ? `net.minecraftforge.registries.ForgeRegistries.ENTITIES.getValue(${idExpr(env, q)})` : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(${idExpr(env, q)})`;
+      const type = legacy ? `net.minecraftforge.registries.ForgeRegistries.ENTITIES.getValue(${idExpr(env, q)})` : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.${registryGet(env.mc)}(${idExpr(env, q)})`;
       return { cls: N.Living, test: (v: string) => `${v}.getType() == ${type}` };
     };
 
@@ -180,7 +181,7 @@ ${legacy ? "" : `            @Override
         break;
       }
       case "ai_attack_fly": {
-        const hurt = legacy ? `${self}.doHurtTarget(target)` : `${self}.doHurtTarget(getServerLevel(target), target)`;
+        const hurt = legacy || env.mc === "1.21.1" ? `${self}.doHurtTarget(target)` : `${self}.doHurtTarget(getServerLevel(target), target)`;
         lines.push(`this.goalSelector.addGoal(${prio}, new ${G}.Goal() {
             {
                 this.setFlags(java.util.EnumSet.of(${N.Flag}.MOVE));
@@ -236,7 +237,7 @@ ${legacy ? "" : `            @Override
         const see = f("mustSee", false) === true; const reach = f("mustReach", false) === true;
         add("targetSelector", !ref.test
           ? `new ${GT}.NearestAttackableTargetGoal<${ref.cls}>(this, ${ref.cls}.class, ${see}, ${reach})`
-          : legacy
+          : legacy || env.mc === "1.21.1"
             ? `new ${GT}.NearestAttackableTargetGoal<${ref.cls}>(this, ${ref.cls}.class, 10, ${see}, ${reach}, target -> ${ref.test("target")})`
             : `new ${GT}.NearestAttackableTargetGoal<${ref.cls}>(this, ${ref.cls}.class, 10, ${see}, ${reach}, (target, level) -> ${ref.test("target")})`);
         break;

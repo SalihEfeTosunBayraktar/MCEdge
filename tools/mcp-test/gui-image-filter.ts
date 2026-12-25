@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { readPng, writePng } from "../../src/generator/png.ts";
-import { assert, connect } from "./client.ts";
+import { assert, connect, ENGINE_COUNT } from "./client.ts";
 
 const project = exampleProject();
 const out = join(import.meta.dirname, "out", "gui-image-filter");
@@ -36,7 +36,7 @@ try {
   await mcp.call("write_gui_layout", { type: "overlay", id: "faded", widgets: [{ kind: "image", x: 4, y: 4, width: 16, height: 16, image: "textures/frame.png", opacity: 40 }] });
 
   const regen = await mcp.call("regenerate_code");
-  assert(regen.length === 5, `regenerate_code writes 5 engines (${regen.length})`);
+  assert(regen.length === ENGINE_COUNT, `regenerate_code writes every engine (${regen.length})`);
   const engines = readdirSync(join(project, "out"));
   const at = (png: { data: Uint8Array }, i: number) => Array.from(png.data.subarray(i * 4, i * 4 + 4));
   for (const engine of engines) {

@@ -3,7 +3,7 @@
 # (spec.ts Q300_TRIGGERS, each logs "[trigger] <id>") fire for a sample of the new global triggers, driven by
 # commands (summon, effect, lightning, tnt, tp between dimensions...), and no mixin of the Fabric hooks fails to apply.
 # Not driven: triggers that need a player (clicks, xp, bed, item use, command_executed: console has no entity, the
-# probe returns on a null entity), client triggers (minecraft_world_loaded...), and on 1.16.5 entity_pre_hurt (no /damage) and entity_travels_to_dimension (/tp does not call changeDimension).
+# probe returns on a null entity), client triggers (minecraft_world_loaded...), and on 1.16.5 entity_pre_hurt (no /damage) and, there and on 1.21.1, entity_travels_to_dimension (/tp does not call changeDimension).
 # Triggers that need a player (clicks, xp, bed, item use...) are not driven here. Needs the project built (build.sh).
 # usage: bash tools/codegen-test/triggers-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
@@ -25,6 +25,7 @@ for e in $E; do
   grep -qE "Done \(|For help, type" $log || { echo "MISSING: server start line"; status=1; }
   for id in "${EXPECT[@]}"; do
     [ "$e" == forge-1.16.5 ] && [ "$id" == entity_pre_hurt -o "$id" == entity_travels_to_dimension ] && continue
+    [ "$e" == neoforge-1.21.1 ] && [ "$id" == entity_travels_to_dimension ] && continue
     grep -qF "[trigger] $id" $log || { echo "MISSING: $id"; status=1; }
   done
 done

@@ -9,6 +9,7 @@ import { compileGoals, goalBlocks, type MobTraits } from "./ai.ts";
 import { modelBounds } from "./models.ts";
 import { animationRows } from "./renderer.ts";
 import { breakMembers, cameraDistance, canBeTowed, driveMembers, driver, fuelClick, fuelMembers, fuels, hullBoxes, hullTurnCheck, isHitched, isHover, isSeated, isVehicle, itemTest, seatMembers, seats, towMembers, vehicleMembers, vehiclesClass } from "./vehicle.ts";
+import { nbt, registryGet } from "../../procedures/nbt.ts";
 
 /**
  * The entity class of a living entity: base class (monster, creature, animal, tameable, raider or a vanilla mob's
@@ -50,7 +51,7 @@ export function names(env: GenEnv) {
 }
 
 /** Vanilla mobs whose AI an element can copy: class per generation, whether it is a monster / path finder. */
-const AI_BASES: Record<string, { legacy: string; m215: string; m263: string; monster: boolean; pathfinder: boolean; attrs?: string; offspring?: boolean }> = {
+const AI_BASES: Record<string, { legacy: string; m1211?: string; m215: string; m263: string; monster: boolean; pathfinder: boolean; attrs?: string; offspring?: boolean }> = {
   Bat: { legacy: "passive.BatEntity", m215: "ambient.Bat", m263: "ambient.Bat", monster: false, pathfinder: false },
   Blaze: { legacy: "monster.BlazeEntity", m215: "monster.Blaze", m263: "monster.Blaze", monster: true, pathfinder: true },
   Chicken: { legacy: "passive.ChickenEntity", m215: "animal.Chicken", m263: "animal.chicken.Chicken", monster: false, pathfinder: true, offspring: true },
@@ -68,7 +69,7 @@ const AI_BASES: Record<string, { legacy: string; m215: string; m263: string; mon
   Squid: { legacy: "passive.SquidEntity", m215: "animal.Squid", m263: "animal.squid.Squid", monster: false, pathfinder: true },
   Villager: { legacy: "merchant.villager.VillagerEntity", m215: "npc.Villager", m263: "npc.villager.Villager", monster: false, pathfinder: true, offspring: true },
   Witch: { legacy: "monster.WitchEntity", m215: "monster.Witch", m263: "monster.Witch", monster: true, pathfinder: true },
-  Wolf: { legacy: "passive.WolfEntity", m215: "animal.wolf.Wolf", m263: "animal.wolf.Wolf", monster: false, pathfinder: true, offspring: true },
+  Wolf: { legacy: "passive.WolfEntity", m1211: "animal.Wolf", m215: "animal.wolf.Wolf", m263: "animal.wolf.Wolf", monster: false, pathfinder: true, offspring: true },
   Zombie: { legacy: "monster.ZombieEntity", m215: "monster.Zombie", m263: "monster.zombie.Zombie", monster: true, pathfinder: true },
 };
 
@@ -87,7 +88,7 @@ export function baseOf(env: GenEnv, e: Element): Base {
   if (e.breedable === true) return { cls: n.animal, kind: "animal", monster: false, pathfinder: true };
   const ai = AI_BASES[str(e.aiBase)];
   if (ai) {
-    const cls = legacyOf(env) ? `net.minecraft.entity.${ai.legacy}` : `net.minecraft.world.entity.${env.mc === "26.3" ? ai.m263 : ai.m215}`;
+    const cls = legacyOf(env) ? `net.minecraft.entity.${ai.legacy}` : `net.minecraft.world.entity.${env.mc === "26.3" ? ai.m263 : env.mc === "1.21.1" && ai.m1211 ? ai.m1211 : ai.m215}`;
     return { cls, kind: "vanilla", monster: ai.monster, pathfinder: ai.pathfinder, vanilla: str(e.aiBase) };
   }
   if (isVehicle(e)) return { cls: n.creature, kind: "creature", monster: false, pathfinder: true };
@@ -100,7 +101,7 @@ export function soundExpr(env: GenEnv, sound: string): string {
   const id = idExpr(env, qualify(env, sound));
   return legacyOf(env)
     ? `net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${id})`
-    : `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getValue(${id})`;
+    : `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.${registryGet(env.mc)}(${id})`;
 }
 
 /** Synced data entries: name, Java type and serializer. */
@@ -139,7 +140,7 @@ function attributes(env: GenEnv, e: Element, base: Base, goals: Set<string>): st
     // Q410: 26.3's camera keeps a vehicle's camera distance for its riders (older versions: <Mod>Vehicles).
     ...(env.mc === "26.3" && cameraDistance(e) > 0 ? [`.add(${a}.CAMERA_DISTANCE, ${cameraDistance(e)})`] : []),
     // TemptGoal reads the tempt range since 1.21.
-    ...(!legacyOf(env) && (goals.has("ai_tempt") || ["Chicken", "Cow", "Horse", "Ocelot", "Pig"].includes(str(e.aiBase))) ? [`.add(${a}.TEMPT_RANGE, 10.0)`] : []),
+    ...(!legacyOf(env) && env.mc !== "1.21.1" && (goals.has("ai_tempt") || ["Chicken", "Cow", "Horse", "Ocelot", "Pig"].includes(str(e.aiBase))) ? [`.add(${a}.TEMPT_RANGE, 10.0)`] : []),
   ];
   return `${start}\n                ${add.join("\n                ")}`;
 }
@@ -345,7 +346,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     // A logic procedure decides: false cancels the damage before vanilla handles it; any other return type only runs.
     const hurtLine = hurt ? (procedureReturnType(env, e.whenMobIsHurt) === "logic" ? `        if (!${hurt}) return false;\n` : `        ${hurt};\n`) : "";
     const body = `${guard.map((l) => `        ${l}\n`).join("")}${immune.length ? `        if (${immune.join(" || ")}) return false;\n` : ""}${hurtLine}`;
-    members.push(legacy
+    members.push(legacy || env.mc === "1.21.1"
       ? `    @Override\n    public boolean hurt(${n.source} source, float amount) {\n${body}        return super.hurt(source, amount);\n    }`
       : `    @Override\n    public boolean hurtServer(${n.server} world, ${n.source} source, float amount) {\n${body}        return super.hurtServer(world, source, amount);\n    }`);
   }
@@ -359,7 +360,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     const lines = [...veh.spawn, ...(spawned ? [`${spawned};`] : [])].map((l) => `        ${l}\n`).join("");
     members.push(legacy
       ? `    @Override\n    public net.minecraft.entity.ILivingEntityData finalizeSpawn(net.minecraft.world.IServerWorld world, net.minecraft.world.DifficultyInstance difficulty, net.minecraft.entity.SpawnReason reason, net.minecraft.entity.ILivingEntityData data, net.minecraft.nbt.CompoundNBT tag) {\n        net.minecraft.entity.ILivingEntityData result = super.finalizeSpawn(world, difficulty, reason, data, tag);\n${lines}        return result;\n    }`
-      : `    @Override\n    public net.minecraft.world.entity.SpawnGroupData finalizeSpawn(net.minecraft.world.level.ServerLevelAccessor world, net.minecraft.world.DifficultyInstance difficulty, net.minecraft.world.entity.EntitySpawnReason reason, net.minecraft.world.entity.SpawnGroupData data) {\n        net.minecraft.world.entity.SpawnGroupData result = super.finalizeSpawn(world, difficulty, reason, data);\n${lines}        return result;\n    }`);
+      : `    @Override\n    public net.minecraft.world.entity.SpawnGroupData finalizeSpawn(net.minecraft.world.level.ServerLevelAccessor world, net.minecraft.world.DifficultyInstance difficulty, ${spawnReason(env)} reason, net.minecraft.world.entity.SpawnGroupData data) {\n        net.minecraft.world.entity.SpawnGroupData result = super.finalizeSpawn(world, difficulty, reason, data);\n${lines}        return result;\n    }`);
   }
   const tick = call("onMobTickUpdate", at);
   if (tick || boxProc) members.push(`    @Override\n    public void baseTick() {\n        super.baseTick();${tick ? `\n        ${tick};` : ""}${boxProc ? "\n        this.refreshDimensions();" : ""}\n    }`);
@@ -381,7 +382,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     const result = flying ? "false" : legacy ? "super.causeFallDamage(distance, multiplier)" : "super.causeFallDamage(distance, multiplier, source)";
     members.push(legacy
       ? `    @Override\n    public boolean causeFallDamage(float distance, float multiplier) {\n${falls ? `        ${falls};\n` : ""}        return ${result};\n    }`
-      : `    @Override\n    public boolean causeFallDamage(double distance, float multiplier, ${n.source} source) {\n${falls ? `        ${falls};\n` : ""}        return ${result};\n    }`);
+      : `    @Override\n    public boolean causeFallDamage(${env.mc === "1.21.1" ? "float" : "double"} distance, float multiplier, ${n.source} source) {\n${falls ? `        ${falls};\n` : ""}        return ${result};\n    }`);
   }
 
   // ---- Inventory (bound GUI)
@@ -396,7 +397,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     if (!stays) members.push(`    /** A mob that carries items stays. */\n    @Override\n    public boolean removeWhenFarAway(double distance) {\n        return super.removeWhenFarAway(distance) && this.inventory.items.stream().allMatch(${n.item}.ItemStack::isEmpty);\n    }`);
     const drop = legacy
       ? `    @Override\n    protected void dropEquipment() {\n        super.dropEquipment();\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.enchantment.EnchantmentHelper.hasVanishingCurse(stack)) this.spawnAtLocation(stack);\n        }\n        this.inventory.clearContent();\n    }`
-      : `    @Override\n    protected void dropEquipment(${n.server} world) {\n        super.dropEquipment(world);\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.world.item.enchantment.EnchantmentHelper.has(stack, net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) this.spawnAtLocation(world, stack);\n        }\n        this.inventory.clearContent();\n    }`;
+      : `    @Override\n    protected void dropEquipment(${env.mc === "1.21.1" ? "" : `${n.server} world`}) {\n        super.dropEquipment(${env.mc === "1.21.1" ? "" : "world"});\n        for (int i = 0; i < this.inventory.items.size(); i++) {\n            ${n.item}.ItemStack stack = this.inventory.items.get(i);\n            if (!stack.isEmpty() && !net.minecraft.world.item.enchantment.EnchantmentHelper.has(stack, net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) this.spawnAtLocation(${env.mc === "1.21.1" ? "" : "world, "}stack);\n        }\n        this.inventory.clearContent();\n    }`;
     members.push(drop);
   }
 
@@ -416,7 +417,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   for (const d of data) {
     const put = d.type === "number" ? "putInt" : d.type === "logic" ? "putBoolean" : "putString";
     save.push(`tag.${put}("Data${d.name}", this.entityData.get(DATA_${d.name}));`);
-    if (legacy) {
+    if (legacy || env.mc === "1.21.1") {
       const get = d.type === "number" ? "getInt" : d.type === "logic" ? "getBoolean" : "getString";
       load.push(`if (tag.contains("Data${d.name}")) this.entityData.set(DATA_${d.name}, tag.${get}("Data${d.name}"));`);
     } else {
@@ -435,7 +436,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       load.push("tag.child(\"InventoryCustom\").ifPresent(child -> net.minecraft.world.ContainerHelper.loadAllItems(child, this.inventory.items));");
     } else {
       save.push("tag.put(\"InventoryCustom\", net.minecraft.world.ContainerHelper.saveAllItems(new net.minecraft.nbt.CompoundTag(), this.inventory.items, this.registryAccess()));");
-      load.push("tag.getCompound(\"InventoryCustom\").ifPresent(child -> net.minecraft.world.ContainerHelper.loadAllItems(child, this.inventory.items, this.registryAccess()));");
+      load.push(nbt(env.mc).ifCompound('"InventoryCustom"', 'child', 'net.minecraft.world.ContainerHelper.loadAllItems(child, this.inventory.items, this.registryAccess())'));
     }
   }
   if (vibrations) {
@@ -444,13 +445,13 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       load.push("this.vibrationData = tag.read(\"listener\", net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC).orElseGet(net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data::new);");
     } else {
       const ops = "this.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE)";
-      save.push(`tag.store("listener", net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC, ${ops}, this.vibrationData);`);
-      load.push(`this.vibrationData = tag.read("listener", net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC, ${ops}).orElseGet(net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data::new);`);
+      save.push(nbt(env.mc).store('"listener"', 'net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC', 'this.vibrationData', ops));
+      load.push(`this.vibrationData = ${nbt(env.mc).read('"listener"', 'net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data.CODEC', ops)}.orElseGet(net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Data::new);`);
     }
   }
   if (homeRadius) {
-    save.push(legacy ? 'if (this.mcedgeHome != null) tag.put("McedgeHome", net.minecraft.nbt.NBTUtil.writeBlockPos(this.mcedgeHome));' : 'tag.storeNullable("McedgeHome", net.minecraft.core.BlockPos.CODEC, this.mcedgeHome);');
-    load.push(legacy ? 'if (tag.contains("McedgeHome")) this.mcedgeHome = net.minecraft.nbt.NBTUtil.readBlockPos(tag.getCompound("McedgeHome"));' : 'this.mcedgeHome = tag.read("McedgeHome", net.minecraft.core.BlockPos.CODEC).orElse(null);');
+    save.push(legacy ? 'if (this.mcedgeHome != null) tag.put("McedgeHome", net.minecraft.nbt.NBTUtil.writeBlockPos(this.mcedgeHome));' : nbt(env.mc).storeNullable('"McedgeHome"', 'net.minecraft.core.BlockPos.CODEC', 'this.mcedgeHome'));
+    load.push(legacy ? 'if (tag.contains("McedgeHome")) this.mcedgeHome = net.minecraft.nbt.NBTUtil.readBlockPos(tag.getCompound("McedgeHome"));' : `this.mcedgeHome = ${nbt(env.mc).read('"McedgeHome"', 'net.minecraft.core.BlockPos.CODEC')}.orElse(null);`);
   }
   const fueled = fuels(e).length > 0;
   if (fueled) {
@@ -458,7 +459,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     fields.push(...fuel.fields);
     members.push(...fuel.members);
     save.push('tag.putInt("RideFuel", this.rideFuel);');
-    load.push(legacy ? 'this.rideFuel = tag.getInt("RideFuel");' : 'this.rideFuel = tag.getIntOr("RideFuel", 0);', "this.mcedgeSyncFuel();");
+    load.push(legacy ? 'this.rideFuel = tag.getInt("RideFuel");' : `this.rideFuel = ${nbt(env.mc).int('"RideFuel"')};`, "this.mcedgeSyncFuel();");
   }
   save.push(...seated.save, ...tow.save);
   load.push(...seated.load, ...tow.load);
@@ -519,7 +520,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
 
   // ---- Breeding
   const typeExpr = entityTypeValue(env, TYPES, constant);
-  const create = legacy ? `${typeExpr}.create(world)` : `${typeExpr}.create(world, net.minecraft.world.entity.EntitySpawnReason.BREEDING)`;
+  const create = legacy || env.mc === "1.21.1" ? `${typeExpr}.create(world)` : `${typeExpr}.create(world, net.minecraft.world.entity.EntitySpawnReason.BREEDING)`;
   const food = list<Record<string, unknown>>(e.breedTriggerItems).map((r) => str(r.item)).filter(Boolean);
   const isFood = () => {
     const test = food.map((f) => itemTest(env, f));
@@ -539,7 +540,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     members.push("    @Override\n    public boolean canFallInLove() {\n        return false;\n    }");
   } else if (base.vanilla && AI_BASES[base.vanilla].offspring) {
     // A copied vanilla animal would breed vanilla young; breed this type instead.
-    members.push(`    @Override\n    public ${base.cls} getBreedOffspring(${n.server} world, ${legacy ? "net.minecraft.entity.AgeableEntity" : "net.minecraft.world.entity.AgeableMob"} mate) {\n        ${cls} young = ${create};${base.vanilla === "Wolf" ? `\n        if (young != null && this.isTame()) {\n            ${legacy ? "young.setOwnerUUID(this.getOwnerUUID());\n            young.setTame(true);" : "young.setOwnerReference(this.getOwnerReference());\n            young.setTame(true, true);"}\n        }` : ""}\n        return young;\n    }`);
+    members.push(`    @Override\n    public ${base.cls} getBreedOffspring(${n.server} world, ${legacy ? "net.minecraft.entity.AgeableEntity" : "net.minecraft.world.entity.AgeableMob"} mate) {\n        ${cls} young = ${create};${base.vanilla === "Wolf" ? `\n        if (young != null && this.isTame()) {\n            ${legacy ? "young.setOwnerUUID(this.getOwnerUUID());\n            young.setTame(true);" : `${env.mc === "1.21.1" ? "young.setOwnerUUID(this.getOwnerUUID());" : "young.setOwnerReference(this.getOwnerReference());"}\n            young.setTame(true, true);`}\n        }` : ""}\n        return young;\n    }`);
   }
 
   // ---- Water, fluids, collisions
@@ -548,7 +549,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   // type there, Fabric through a mixin hook.
   const breatheProc = logicCall("breatheUnderwaterProcedure", at);
   const breathe = breatheProc ?? (e.breatheUnderwater === true ? "true" : undefined);
-  if (breathe && env.mc !== "1.21.5") members.push(`    @Override\n    public boolean canBreatheUnderwater() {\n        return ${breathe};\n    }`);
+  if (breathe && !env.mc.startsWith("1.21")) members.push(`    @Override\n    public boolean canBreatheUnderwater() {\n        return ${breathe};\n    }`);
   else if (breatheProc && env.loader === "neoforge") {
     members.push(`    @Override\n    public boolean canDrownInFluidType(net.neoforged.neoforge.fluids.FluidType type) {\n        if (type == net.neoforged.neoforge.common.NeoForgeMod.WATER_TYPE.value()) return !(${breatheProc});\n        return super.canDrownInFluidType(type);\n    }`);
   } else if (breatheProc) {
@@ -610,7 +611,7 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
     members.push(`    @Override\n    public void stopSeenByPlayer(${n.serverPlayer} player) {\n        super.stopSeenByPlayer(player);\n        this.bossInfo.removePlayer(player);\n    }`);
     members.push(legacy
       ? "    @Override\n    protected void customServerAiStep() {\n        super.customServerAiStep();\n        this.bossInfo.setPercent(this.getHealth() / this.getMaxHealth());\n    }"
-      : `    @Override\n    protected void customServerAiStep(${n.server} world) {\n        super.customServerAiStep(world);\n        this.bossInfo.setProgress(this.getHealth() / this.getMaxHealth());\n    }`);
+      : `    @Override\n    protected void customServerAiStep(${env.mc === "1.21.1" ? "" : `${n.server} world`}) {\n        super.customServerAiStep(${env.mc === "1.21.1" ? "" : "world"});\n        this.bossInfo.setProgress(this.getHealth() / this.getMaxHealth());\n    }`);
   }
 
   members.unshift(`    public static ${legacy ? "net.minecraft.entity.ai.attributes.AttributeModifierMap.MutableAttribute" : "net.minecraft.world.entity.ai.attributes.AttributeSupplier.Builder"} createAttributes() {\n        return ${attributes(env, e, base, goals.blocks)};\n    }`);
@@ -720,13 +721,18 @@ function tameCode(env: GenEnv): string[] {
 }`.split("\n");
 }
 
+/** The class naming why a mob spawns. */
+export const spawnReason = (env: GenEnv) => `net.minecraft.world.entity.${env.mc === "1.21.1" ? "MobSpawnType" : "EntitySpawnReason"}`;
+
 /** A ridable mob that is not a vehicle: the rider's keys move it at its walking speed, it faces the rider's way. */
 function travel(env: GenEnv, e: Element): string {
   const legacy = legacyOf(env);
   const n = names(env);
   const fwd = e.canControlForward === true; const side = e.canControlStrafe === true;
   const keys = "passenger.getLastClientInput()";
-  const forwardKeys = `${keys}.forward() == ${keys}.backward() ? 0.0F : (${keys}.forward() ? 1.0F : -1.0F)`;
+  // 1.21.1 sends the server the rider's movement instead of its keys.
+  const old = env.mc === "1.21.1";
+  const forwardKeys = old ? "Math.signum(passenger.zza)" : `${keys}.forward() == ${keys}.backward() ? 0.0F : (${keys}.forward() ? 1.0F : -1.0F)`;
   const fuel = fuels(e).length ? "\n            if ((forward != 0.0F || strafe != 0.0F) && !this.burnFuel()) forward = strafe = 0.0F;" : "";
   if (legacy) {
     return `    @Override
@@ -762,7 +768,7 @@ function travel(env: GenEnv, e: Element): string {
             if (rider instanceof ${n.serverPlayer} passenger) {
                 this.setSpeed((float) this.getAttributeValue(${n.attrs}.MOVEMENT_SPEED));
                 float forward = ${fwd ? forwardKeys : "0.0F"};
-                float strafe = ${side ? "passenger.getLastClientInput().left() == passenger.getLastClientInput().right() ? 0.0F : (passenger.getLastClientInput().left() ? 1.0F : -1.0F)" : "0.0F"};${fuel && fuel.replace("            if", "                if")}
+                float strafe = ${side ? old ? "Math.signum(passenger.xxa)" : "passenger.getLastClientInput().left() == passenger.getLastClientInput().right() ? 0.0F : (passenger.getLastClientInput().left() ? 1.0F : -1.0F)" : "0.0F"};${fuel && fuel.replace("            if", "                if")}
                 super.travel(new ${n.vec}(strafe, 0.0, forward));
             }
             this.calculateEntityAnimation(true);
@@ -837,7 +843,7 @@ public class ${name} extends ${base} implements ${supplier} {
     @Override
     public void tick() {
         super.tick();
-        if (${legacy ? "this.inGround" : "this.isInGround()"}) this.${legacy ? "remove" : "discard"}();
+        if (${legacy || env.mc === "1.21.1" ? "this.inGround" : "this.isInGround()"}) this.${legacy ? "remove" : "discard"}();
     }
 ${legacy ? `
     @Override

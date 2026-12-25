@@ -20,7 +20,8 @@
       "properties": {
         "version": { "type": "string" },
         "jdk": { "type": "integer" },
-        "configurationCache": { "type": "boolean", "description": "The engine's Gradle plugin works with Gradle's configuration cache; MCEdge builds and runs ask for it (with a fallback when it fails)" }
+        "configurationCache": { "type": "boolean", "description": "The engine's Gradle plugin works with Gradle's configuration cache; MCEdge builds and runs ask for it (with a fallback when it fails)" },
+        "runTasks": { "type": "array", "items": { "type": "string" }, "description": "Tasks of the engine's Gradle plugin that fetch what a test run needs beyond a build (the game's files, run libraries); a download of the engine runs them" }
       }
     },
     "layers": {

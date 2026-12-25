@@ -25,7 +25,7 @@ export function registerCreateProjectTool(server: McpServer, guard: Guard): void
         name: z.string().min(1),
         modId: z.string(),
         package: z.string().optional().describe("Java package; com.<author or example>.<modId> when left out"),
-        engines: z.array(z.string()).optional().describe("Engine ids the project targets; all when left out"),
+        engines: z.array(z.string()).optional().describe("Engine ids the project targets, active ones only (list_engines); all when left out"),
         template: z.enum(PROJECT_TEMPLATES).default("empty"),
         starter: z.object({ id: z.string(), params: z.record(z.string(), z.string().min(1)) }).optional().describe("A starter of the gallery (list_starters) added to the new project; the template is ignored then"),
         folder: z.string().optional(),
@@ -45,9 +45,9 @@ export function registerCreateProjectTool(server: McpServer, guard: Guard): void
         + "named like the project folder in the zip. An existing folder is never replaced. This server stays on its own project (open_project moves it).",
       inputSchema: { zip: z.string().describe("Absolute path of the .zip"), parent: z.string().describe("Absolute folder the project folder is made in") },
     },
-    ({ zip, parent }) => guard(() => {
+    ({ zip, parent }) => guard(async () => {
       if (!isAbsolute(zip) || !isAbsolute(parent)) throw new Error("zip and parent must be absolute paths");
-      const dir = importWorkspace(zip, parent);
+      const dir = await importWorkspace(zip, parent);
       return json({ dir, mod: loadProject(dir).mod });
     }),
   );

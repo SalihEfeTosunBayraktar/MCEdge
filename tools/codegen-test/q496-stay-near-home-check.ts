@@ -40,9 +40,10 @@ const led = (gen: string, world: string, entity: string, mob: string, tags: stri
 const proc = (id: string, returnType: string, blocks: unknown[]) =>
   write("procedure", id, { title: id, returnType, globalTrigger: "no_ext_trigger", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, ...blocks] }] } });
 const OLD121: [string, string, string, string, string] = ["1.21.5", "net.minecraft.server.level.ServerLevel", "net.minecraft.world.entity.Entity", "net.minecraft.world.entity.Mob", "getTags"];
+const NEO1211: [string, string, string, string, string] = ["1.21.1", OLD121[1], OLD121[2], OLD121[3], OLD121[4]];
 const OLD116: [string, string, string, string, string] = ["1.16.5", "net.minecraft.world.server.ServerWorld", "net.minecraft.entity.Entity", "net.minecraft.entity.MobEntity", "getTags"];
 for (const [id, axis] of [["led_home_x", "getX"], ["led_home_z", "getZ"]]) {
-  proc(id, "number", [led(...OLD121, `return m.getRestrictCenter().${axis}();`), led(...OLD116, `return m.getRestrictCenter().${axis}();`), { block: "return_number", inputs: { value: -1 } }]);
+  proc(id, "number", [led(...OLD121, `return m.getRestrictCenter().${axis}();`), led(...NEO1211, `return m.getRestrictCenter().${axis}();`), led(...OLD116, `return m.getRestrictCenter().${axis}();`), { block: "return_number", inputs: { value: -1 } }]);
 }
 // 1.16.5 keeps the lead when its tag is removed with /data.
 proc("drop_lead", "none", [led(...OLD116, "m.dropLeash(true, false);")]);
@@ -111,7 +112,11 @@ if (runEngines.length) {
     wait(20),
   ];
   const second = (engine: string) => [
-    wait(60),
+    // A killed server may forget its forced chunks.
+    command("no forced chunks", "forceload remove all"),
+    command("chunks again", "forceload add -16 -16 63 47"),
+    // The forced chunks of a restarted world load over several seconds.
+    wait(300),
     player,
     homeIs(engine, "home after the restart", "group", "McedgeHome", HOME),
     allHome("inside after the restart"),

@@ -7,7 +7,7 @@
 # Needs the test project built on the engines. usage: bash tools/codegen-test/rules-check.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-sh$$}  # own run id: logs/run-<task>-<engine>-$RUN_ID.log, own ports (see run.ts)
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 EXPECT=('\[probe\] snake camel 7(\.0)?$' '\[probe\] snake exact 7(\.0)?$' '\[probe\] snake set 11(\.0)?$' '\[probe\] slot 5(\.0)?$')
 status=0
 for e in $E; do

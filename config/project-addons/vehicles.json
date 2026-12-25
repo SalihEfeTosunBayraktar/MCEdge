@@ -6,10 +6,27 @@
   "description": "Drivable vehicles from living entities: land, boat and plane movement, fuel, hull boxes, towing, engine sound, camera distance, and the vehicle procedure blocks (fuel, speed, towing).",
   "tr": {
     "name": "Taşıtlar",
-    "description": "Canlı varlıklardan sürülebilir taşıtlar: kara, tekne ve uçak hareketi, yakıt, gövde kutuları, çekme, motor sesi, kamera uzaklığı ve taşıt prosedür blokları (yakıt, hız, çekme)."
+    "description": "Canlı varlıklardan sürülebilir taşıtlar: kara, tekne ve uçak hareketi, yakıt, gövde kutuları, çekme, motor sesi, kamera uzaklığı ve taşıt prosedür blokları (yakıt, hız, çekme).",
+    "features": [
+      "Hız, direksiyon, hızlanma ve frenle kara, tekne ve uçak hareketi",
+      "Yakıt deposu, motor sesi ve gövde kutuları",
+      "Çekme: çeki noktası, römorklar ve bağlama eşyası",
+      "Binenler için kamera uzaklığı ve birinci kişide gizlenen yolcular",
+      "Yakıt, hız ve çekme için prosedür blokları"
+    ]
   },
+  "features": [
+    "Land, boat and plane movement with speed, steering, acceleration and braking",
+    "Fuel tank, engine sound and hull boxes",
+    "Towing: a hitch, trailers and a hitch item",
+    "Rider camera distance and hidden riders in first person",
+    "Procedure blocks for fuel, speed and towing"
+  ],
+  "homepage": "https://github.com/SalihEfeTosunBayraktar/MCEdge",
+  "license": "GPL-3.0-or-later",
   "engines": [
     "forge-1.16.5",
+    "neoforge-1.21.1",
     "neoforge-1.21.5",
     "neoforge-26.3",
     "fabric-1.21.5",

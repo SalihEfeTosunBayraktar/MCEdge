@@ -77,9 +77,18 @@ export const CATEGORY_HUES: Record<CategoryId, number> = {
   commands: 70, advancements: 55, scoreboard: 140, gui: 240, directions: 20, ai: 110,
 };
 
-/** Code variants: the most specific key wins ("fabric-1.21.5", "neoforge", "1.21.5", "modern", "all"). null: not generated. */
+/** Code variants: the most specific key wins (codeKeys). null: not generated. */
 export type CodeKey = "all" | "modern" | Gen | `${Loader}` | `${Loader}-${Gen}`;
 export type Loader = "forge" | "neoforge" | "fabric";
+/**
+ * Keys of an engine's code, most specific first ("fabric-1.21.5", "fabric", "1.21.5", "modern", "all"). 1.21.1 has its
+ * own keys first and otherwise takes the 1.21.5 code.
+ */
+export function codeKeys(gen: Gen, loader: Loader): CodeKey[] {
+  const base = gen === "1.21.1" ? "1.21.5" : gen;
+  const own: CodeKey[] = gen === "1.21.1" ? [`${loader}-1.21.1`, "1.21.1"] : [];
+  return [...own, `${loader}-${base}`, loader, base, ...(gen === "1.16.5" ? [] : ["modern" as const]), "all"];
+}
 export type CodeTable = Partial<Record<CodeKey, CodeFn | null>>;
 export type CodeFn = (c: CodeArgs) => string;
 
@@ -147,8 +156,7 @@ export function codeFor(def: BlockDef, gen: Gen, loader: Loader): CodeFn | undef
   if (!known) codeFns.set(def, (known = new Map()));
   const id = `${loader}-${gen}`;
   if (known.has(id)) return known.get(id);
-  const keys: CodeKey[] = [`${loader}-${gen}`, loader, gen, ...(gen === "1.16.5" ? [] : ["modern" as const]), "all"];
-  const key = keys.find((k) => k in def.code);
+  const key = codeKeys(gen, loader).find((k) => k in def.code);
   const fn = key ? def.code[key] ?? undefined : undefined;
   known.set(id, fn);
   return fn;

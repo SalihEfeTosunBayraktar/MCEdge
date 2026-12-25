@@ -1,5 +1,5 @@
 import type { Element } from "../../elements/model.ts";
-import { blockExpr, idExpr, ingredientExpr, itemExpr, itemForm, itemPkg, jfloat, meleeModifiers, modifierRows, qualify, str } from "../java.ts";
+import { blockExpr, idExpr, ingredientExpr, itemExpr, itemForm, itemPkg, jfloat, meleeModifiers, modifierRows, qualify, str, overrideModels } from "../java.ts";
 import { guiIcon, isBuiltinItemModel, itemRows, itemTraits, override } from "../itemTraits.ts";
 import { isJavaItemModel, javaItemModel, type JavaItemModel } from "../javaModels.ts";
 import { customModel } from "../models.ts";
@@ -26,6 +26,8 @@ function element(tool: Element, env: GenEnv) {
   const pkg = itemPkg(env);
   const stack = `${pkg}.ItemStack`;
   const legacy = env.mc === "1.16.5";
+  // 1.21.1: tiered item classes; the tool, repairable, enchantable and blocks_attacks components came later.
+  const old = env.mc === "1.21.1";
   const type = str(tool.toolType);
   const kind = KINDS[type];
   const id = tool.id;
@@ -55,6 +57,9 @@ function element(tool: Element, env: GenEnv) {
         public int getEnchantmentValue() { return ${tool.enchantability}; }
         public net.minecraft.item.crafting.Ingredient getRepairIngredient() { return ${repairs.length ? `net.minecraft.item.crafting.Ingredient.merge(java.util.Arrays.asList(${repairs.map((r) => ingredientExpr(env, r)).join(", ")}))` : "net.minecraft.item.crafting.Ingredient.EMPTY"}; }
     };`);
+    } else if (old) {
+      fields.push(`public static final ${pkg}.Tier TIER = new net.neoforged.neoforge.common.SimpleTier(net.minecraft.tags.BlockTags.${incorrect.toUpperCase()}, ${durability}, ${jfloat(tool.efficiency)}, 0F, ${tool.enchantability}, () -> ${pkg}.crafting.Ingredient.of(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, ${idExpr(env, repairTag)})));`);
+      tags.push({ registry: "item", tag: repairTag, value: "" }, ...repairs.map((r) => ({ registry: "item", tag: repairTag, value: qualify(env, r) })));
     } else {
       const tagKey = (registry: string, tag: string) => `net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.${registry}, ${idExpr(env, tag)})`;
       fields.push(`public static final ${pkg}.ToolMaterial MATERIAL = new ${pkg}.ToolMaterial(net.minecraft.tags.BlockTags.${incorrect.toUpperCase()}, ${durability}, ${jfloat(tool.efficiency)}, 0F, ${tool.enchantability}, ${tagKey("ITEM", repairTag)});`);
@@ -63,7 +68,7 @@ function element(tool: Element, env: GenEnv) {
   } else {
     // Without durability the item is unbreakable and unstackable.
     props.push(durability > 0 ? `.durability(${durability})` : ".stacksTo(1)");
-    if (legacy) {
+    if (legacy || old) {
       if (Number(tool.enchantability)) members.push(override("public int getEnchantmentValue()", `return ${tool.enchantability};`));
       if (repairs.length) members.push(override(`public boolean isValidRepairItem(${stack} stack, ${stack} repair)`, `return ${repairs.map((r) => `${ingredientExpr(env, r)}.test(repair)`).join(" || ")};`));
     } else {
@@ -77,7 +82,7 @@ function element(tool: Element, env: GenEnv) {
 
   // Durability 0 means unbreakable. The modern engines would build a component with 0 uses, which breaks the tool at
   // the first use (damage 1 >= max 0); 1.16.5 reads 0 uses as "not damageable" by itself.
-  if (!legacy && tiered && !(durability > 0)) props.push(".component(net.minecraft.core.component.DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE)");
+  if (!legacy && tiered && !(durability > 0)) props.push(".component(net.minecraft.core.component.DataComponents.UNBREAKABLE, " + (old ? "new net.minecraft.world.item.component.Unbreakable(true)" : "net.minecraft.util.Unit.INSTANCE") + ")");
 
   let superClass = `${pkg}.Item`;
   let superArgs = "properties";
@@ -88,7 +93,11 @@ function element(tool: Element, env: GenEnv) {
       superClass = `net.minecraft.item.${kind.cls116}`;
       const whole = ["PickaxeItem", "HoeItem", "SwordItem"].includes(kind.cls116);
       superArgs = `TIER, ${whole ? Math.trunc(damage) : jfloat(damage)}, ${jfloat(speed)}, properties`;
-    } else if (env.mc === "1.21.5" && kind.cls215) {
+    } else if (old) {
+      superClass = `${pkg}.${kind.cls116}`;
+      superArgs = "TIER, properties";
+      props.unshift(`.attributes(${pkg}.${type === "Sword" ? "SwordItem" : "DiggerItem"}.createAttributes(TIER, ${jfloat(damage)}, ${jfloat(speed)}))`);
+    } else if (env.mc.startsWith("1.21") && kind.cls215) {
       superClass = `${pkg}.${kind.cls215}`;
       superArgs = `MATERIAL, ${jfloat(damage)}, ${jfloat(speed)}, properties`;
     } else {
@@ -99,6 +108,9 @@ function element(tool: Element, env: GenEnv) {
     if (legacy) {
       // Forge 1.16.5 only treats the vanilla shield as a shield unless told; vanilla repairs it with planks.
       members.push(override(`public boolean isShield(${stack} stack, net.minecraft.entity.LivingEntity entity)`, "return true;"));
+      if (!repairs.length) members.push(override(`public boolean isValidRepairItem(${stack} stack, ${stack} repair)`, "return false;"));
+    } else if (old) {
+      // Vanilla repairs its shield with planks.
       if (!repairs.length) members.push(override(`public boolean isValidRepairItem(${stack} stack, ${stack} repair)`, "return false;"));
     } else {
       const sounds = "net.minecraft.sounds.SoundEvents";
@@ -137,6 +149,11 @@ function element(tool: Element, env: GenEnv) {
       members.push(override(`public float getDestroySpeed(${stack} stack, ${state} state)`, `return (${test}) ? ${jfloat(tool.efficiency)} : 1F;`));
       // An extra drop condition (Q301) writes this override with the test inside.
       dropTest = `(${test}) && TIER.getLevel() >= state.getHarvestLevel()`.replace(/\bstate\./g, "blockstate.");
+    } else if (old) {
+      superClass = `${pkg}.DiggerItem`;
+      superArgs = `TIER, net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, ${idExpr(env, effective)}), properties`;
+      props.unshift(`.attributes(${pkg}.DiggerItem.createAttributes(TIER, ${jfloat(damage)}, ${jfloat(speed)}))`);
+      tags.push({ registry: "block", tag: effective, value: "" }, ...blocks.map((b) => ({ registry: "block", tag: effective, value: qualify(env, b) })));
     } else {
       props.unshift(`.tool(MATERIAL, net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, ${idExpr(env, effective)}), ${jfloat(damage)}, ${jfloat(speed)}, 0F)`);
       tags.push({ registry: "block", tag: effective, value: "" }, ...blocks.map((b) => ({ registry: "block", tag: effective, value: qualify(env, b) })));
@@ -183,16 +200,16 @@ function element(tool: Element, env: GenEnv) {
 
 /**
  * Item models: held like vanilla tools, a fishing rod like the vanilla rod, and a shield gets a raised model while
- * it blocks (1.21.4+: in the item definition; 1.16.5: a model override on the "blocking" property, which the
+ * it blocks (1.21.4+: in the item definition; 1.16.5 and 1.21.1: a model override on the "blocking" property, which the
  * client registers for the item).
  */
 function toolModels(env: GenEnv, tool: Element, type: string) {
   const texture = `${env.modId}:item/${tool.id}`;
   const own = `${env.modId}:item/${tool.id}`;
   const json = (value: unknown) => JSON.stringify(value, null, 2);
-  const legacy = env.mc === "1.16.5";
+  const legacy = overrideModels(env);
   const shield = type === "Shield";
-  // Java models (models/<name>.java) are drawn by item renderers. On 1.16.5 one renderer serves the item: it draws
+  // Java models (models/<name>.java) are drawn by item renderers. On 1.16.5 and 1.21.1 one renderer serves the item: it draws
   // the blocking model while the local player blocks with it when both models are Java models.
   const javaTexture = `${env.modId}:textures/item/${tool.id}.png`;
   const mainJava = isJavaItemModel(env, str(tool.model));
@@ -230,7 +247,7 @@ function toolModels(env: GenEnv, tool: Element, type: string) {
     itemDefinitionJson: json({ model: icon.definition }),
     ...(icon.texture ? { textures: [{ from: str(tool.texture), to: `item/${tool.id}` }, icon.texture] } : {}),
     files: [...(shield ? [{ path: `assets/${env.modId}/models/item/${tool.id}_blocking.json`, json: json(blocking) }] : []), ...icon.files],
-    client: shield && legacy ? { setup: [`net.minecraft.item.ItemModelsProperties.register(${itemExpr(env, tool.id)}, new net.minecraft.util.ResourceLocation("blocking"), (stack, world, entity) -> entity != null && entity.isUsingItem() && entity.getUseItem() == stack ? 1F : 0F);`] } : undefined,
+    client: shield && legacy ? { setup: [`${env.mc === "1.16.5" ? "net.minecraft.item.ItemModelsProperties" : "net.minecraft.client.renderer.item.ItemProperties"}.register(${itemExpr(env, tool.id)}, ${env.mc === "1.16.5" ? `new net.minecraft.util.ResourceLocation("blocking"), (stack, world, entity)` : `net.minecraft.resources.ResourceLocation.withDefaultNamespace("blocking"), (stack, world, entity, seed)`} -> entity != null && entity.isUsingItem() && entity.getUseItem() == stack ? 1F : 0F);`] } : undefined,
     // Vanilla keeps a fishing bobber only for the vanilla rod; Fabric patches that check (NeoForge asks the item).
     mixins: type === "Fishing rod" && env.loader === "fabric" ? [{ id: "FishingHookMixin", code: fishingHookMixin(env) }] : [],
   };

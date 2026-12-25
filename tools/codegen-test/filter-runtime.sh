@@ -8,7 +8,7 @@
 # usage: bash tools/codegen-test/filter-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-filter$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3}
 status=0
 for e in $E; do
   probe=tools/codegen-test/project/out/$e/src/main/java/dev/mcedge/wavethree/custom/FilterProbe.java

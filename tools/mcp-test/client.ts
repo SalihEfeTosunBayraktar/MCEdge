@@ -2,6 +2,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { dirname, join, resolve } from "node:path";
+import { listEngines } from "../../src/engines/registry.ts";
 import { sharedToolchains } from "../shared-toolchains.ts";
 
 const REPO = resolve(import.meta.dirname, "..", "..");
@@ -32,9 +33,11 @@ export async function connect(projectDir: string, env?: Record<string, string>, 
   const client = new Client(info);
   const server = serverCommand(projectDir, flags);
   // Test agents run unattended (Q255); a test of the gate itself sets MCEDGE_ALLOW_HEADLESS_RUNS to 0.
-  // The SDK passes only a safe default environment: without MCEDGE_TOOLCHAINS a worktree would resolve its own empty .toolchains (Q387).
+  // The SDK passes only a safe default environment: without MCEDGE_TOOLCHAINS a worktree would resolve its own empty .toolchains (Q387),
+  // and without GRADLE_USER_HOME a run with a Gradle home of its own would download into the user's.
   const toolchains = sharedToolchains();
-  const extra = { MCEDGE_ALLOW_HEADLESS_RUNS: "1", ...(toolchains ? { MCEDGE_TOOLCHAINS: toolchains } : {}), ...server.env, ...env };
+  const extra = { MCEDGE_ALLOW_HEADLESS_RUNS: "1", MCEDGE_ACTIVE_ENGINES: process.env.MCEDGE_ACTIVE_ENGINES ?? "all", ...(toolchains ? { MCEDGE_TOOLCHAINS: toolchains } : {}),
+    ...(process.env.GRADLE_USER_HOME ? { GRADLE_USER_HOME: process.env.GRADLE_USER_HOME } : {}), ...server.env, ...env };
   await client.connect(new StdioClientTransport({ command: server.command, args: server.args, cwd: REPO, stderr: "inherit",
     ...(Object.keys(extra).length ? { env: { ...getDefaultEnvironment(), ...extra } } : {}) }));
   const tools = (await client.listTools()).tools.map((t) => t.name);
@@ -59,6 +62,9 @@ export async function connect(projectDir: string, env?: Record<string, string>, 
   };
   return mcp;
 }
+
+/** Engines MCEdge has; the tests run with every one active. */
+export const ENGINE_COUNT = listEngines().length;
 
 export function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`assertion failed: ${message}`);

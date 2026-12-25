@@ -108,6 +108,7 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
         sep,
         { ...k("menu.runGradleTask"), onClick: when(p && !cmd.building, cmd.runGradleTask) },
         { ...k("menu.cancelTask"), onClick: when(p && cmd.building, cmd.cancelTask) },
+        { ...k("menu.engines"), testId: "menu-engines", onClick: cmd.showEngines },
         { ...k("menu.clearCaches"), onClick: when(p && !cmd.building && !cmd.running, cmd.clearGradleCaches) },
       ],
     },
@@ -252,14 +253,14 @@ export function MenuBar({ cmd, projectName, engines, engineId, onEngineChange }:
             </button>
             {open === "run" && <MenuList className="right" items={visible(runItems)} opener={tops.current.run} onClose={() => setOpen(undefined)} />}
           </div>
-          {engines.length > 0 && <div className="menuwrap">            <button className={`enginebtn ${open === "engine" ? "on" : ""}`} title={t("top.engine")} aria-haspopup="menu" aria-expanded={open === "engine"}
+          {projectName !== undefined && !cmd.codeMode && <div className="menuwrap">            <button className={`enginebtn ${open === "engine" ? "on" : ""}`} title={t("top.engine")} aria-haspopup="menu" aria-expanded={open === "engine"}
               onClick={() => setOpen(open === "engine" ? undefined : "engine")}>
-              <span className="engname">{engines.find((e) => e.id === engineId)?.name}</span>
+              <span className="engname">{engines.find((e) => e.id === engineId)?.name ?? t("engines.title")}</span>
               <Icon name="chev" size={10} />
             </button>
             {open === "engine" && (
               <MenuList className="right" onClose={() => setOpen(undefined)}
-                items={engines.map((e) => ({ label: e.name, checked: e.id === engineId, onClick: () => onEngineChange(e.id) }))} />
+                items={[...engines.map((e) => ({ label: e.name, checked: e.id === engineId, onClick: () => onEngineChange(e.id) })), { separator: true, label: "" }, { label: t("menu.engines"), testId: "engine-manage", onClick: cmd.showEngines }]} />
             )}
           </div>}
         </div>

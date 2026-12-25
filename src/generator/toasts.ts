@@ -7,6 +7,7 @@ import type { JavaSource } from "../procedures/runtime.ts";
 import { framesJson, projectImage, renderNames, storeNames, type BubbleImage } from "./bubbles.ts";
 import { fontIdOf, fontStyleJava } from "./fonts.ts";
 import type { GenEnv } from "./typeModule.ts";
+import { blit } from "../procedures/draw.ts";
 
 /**
  * Toasts (Q289): small notifications in a corner of the screen, one data-driven path for every engine, built like the
@@ -156,7 +157,7 @@ function guiNames(env: ProcEnv) {
     scale: (s: string) => (v26 ? `g.pose().scale(${s}, ${s});` : `g.pose().scale(${s}, ${s}, 1.0F);`),
     fill: "g.fill(x0, y0, x1, y1, color);",
     text: `g.${v26 ? "text" : "drawString"}(mc.font, text, x, y, color, shadow);`,
-    blit: `g.blit(${v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured"}, ${v26 ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation"}.parse(texture), x, y, 0.0F, (float) frame, size, size, 1, 1, 1, frames, alpha << 24 | 0xFFFFFF);`,
+    blit: blit(env.gen, { texture: `${v26 ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation"}.parse(texture)`, x: "x", y: "y", v: "(float) frame", width: "size", height: "size", region: [1, 1], sheet: [1, "frames"], color: "alpha << 24 | 0xFFFFFF" }),
     sound: "mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(sound, 1.0F));",
     language: "net.minecraft.locale.Language",
   };

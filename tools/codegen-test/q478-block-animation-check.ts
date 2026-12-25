@@ -87,6 +87,7 @@ long[] start = ((${be}) blockEntity).mcedgeAnimationStart;
 return start[0] + " " + start[1] + " " + now;`;
 proc("read_anim", "string", [
   { block: "java_code", fields: { gen: "1.16.5", deps: "world", imports: "", code: readCode("net.minecraft.util.math.BlockPos", "net.minecraft.world.World") } },
+  { block: "java_code", fields: { gen: "1.21.1", deps: "world", imports: "", code: readCode("net.minecraft.core.BlockPos", "net.minecraft.world.level.Level") } },
   { block: "java_code", fields: { gen: "1.21.5", deps: "world", imports: "", code: readCode("net.minecraft.core.BlockPos", "net.minecraft.world.level.Level") } },
   { block: "java_code", fields: { gen: "26.3", deps: "world", imports: "", code: readCode("net.minecraft.core.BlockPos", "net.minecraft.world.level.Level") } },
 ]);

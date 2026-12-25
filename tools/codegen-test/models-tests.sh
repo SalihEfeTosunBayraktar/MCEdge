@@ -9,7 +9,7 @@
 T=$(cd "$(dirname "$0")" && pwd)
 cd "$T"
 export RUN_ID=${RUN_ID:-sh$$}  # own run id: logs/run-<task>-<engine>-$RUN_ID.log, own ports (see run.ts)
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 out=logs/models-results.txt
 : > $out
 errors='Unable to load model|Unable to bake|Missing textures|missing texture|Exception loading blockstate|Could not read OBJ|Failed to load model|Unable to resolve texture|Exception caught during firing'
@@ -31,13 +31,15 @@ for e in $E; do
     continue
   fi
   rm -rf project/out/$e/run/world
-  node run.ts $e runServer commands-models-world.txt >/dev/null 2>&1
+  world=commands-models-world.txt; [ $e = neoforge-1.21.1 ] && world=commands-models-world-1.21.1.txt  # an armor stand's things are stored differently
+  node run.ts $e runServer $world >/dev/null 2>&1
   s=logs/run-runServer-$e-$RUN_ID.log
   echo "$e server: started $(grep -c 'Done (' $s), command errors: $(grep -c -E 'Unknown or incomplete command|Incorrect argument|Expected .* at position|No entity was found' $s)" | tee -a $out
   # The player stands still facing the scene, with every model item in the hotbar and the OBJ scepter in hand.
   P=project/out/$e/run/world/datapacks/modeltest
   mkdir -p $P/data/modeltest/function $P/data/minecraft/tags/function
   case $e in *26.3) echo '{"pack":{"description":"model test","min_format":121,"max_format":121}}' > $P/pack.mcmeta;;
+    *1.21.1) echo '{"pack":{"description":"model test","pack_format":48}}' > $P/pack.mcmeta;;
     *) echo '{"pack":{"description":"model test","pack_format":71}}' > $P/pack.mcmeta;; esac
   {
     # A fixed time: the test project opens a GUI every 200 ticks of the day, which would cover the scene.

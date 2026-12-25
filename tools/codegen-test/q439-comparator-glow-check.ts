@@ -95,6 +95,7 @@ const legacyGlow = `try {
 }`;
 proc("read_glow", "string", [
   { block: "java_code", fields: { gen: "1.16.5", deps: "world", imports: "", code: legacyGlow } },
+  { block: "java_code", fields: { gen: "1.21.1", deps: "world", imports: "", code: glowCode((p) => `world.getBlockState(${p}).emissiveRendering(world, ${p})`, "net.minecraft.core.BlockPos") } },
   { block: "java_code", fields: { gen: "1.21.5", deps: "world", imports: "", code: glowCode((p) => `world.getBlockState(${p}).emissiveRendering(world, ${p})`, "net.minecraft.core.BlockPos") } },
   { block: "java_code", fields: { gen: "26.3", deps: "world", imports: "", code: glowCode((p) => `world.getBlockState(${p}).emissiveRendering()`, "net.minecraft.core.BlockPos") } },
 ]);

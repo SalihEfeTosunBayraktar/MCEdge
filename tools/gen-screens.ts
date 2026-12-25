@@ -1,6 +1,6 @@
 // Writes src/generator/data/screens.json: the screen class of every overlay target (overlay element "overlayTarget")
 // on each Minecraft generation, or null where the game version has no such screen. Class lists come from the
-// NeoForge merged jars of a built codegen test project (1.21.5, 26.3) and from Mojang's 1.16.5 mappings chained
+// NeoForge merged jars of a built codegen test project (1.21.1, 1.21.5, 26.3) and from Mojang's 1.16.5 mappings chained
 // to the MCP class names Forge 1.16.5 uses.
 // usage: node tools/gen-screens.ts   (needs tools/codegen-test/project/out/neoforge-*/ built, and Forge 1.16.5 in ~/.gradle)
 import { execFileSync } from "node:child_process";
@@ -26,6 +26,8 @@ const NAMES: Record<string, string | string[]> = {
   Settings: "OptionsSubScreen", SleepInMultiplayer: "InBedChatScreen", SymlinkWarning: "NoticeWithLinkScreen", Working: "ProgressScreen",
   WorldLoadProgress: "LevelLoadingScreen", WorldSelection: "SelectWorldScreen", KeyBinds: ["KeyBindsScreen", "ControlsScreen"], Realms: "RealmsScreen",
 };
+/** 1.21.1 has no common class of the recipe book screens; the interface they share stands in. */
+const NAMES_1211: Record<string, string> = { AbstractRecipeBook: "RecipeUpdateListener" };
 const simple = (t: string): string[] => [NAMES[t] ?? `${t}Screen`].flat();
 
 /** Classes under net/minecraft/client/gui/screens of a jar, by simple name. */
@@ -42,7 +44,7 @@ const artifacts = (engine: string) => {
   const dir = join(ROOT, "tools/codegen-test/project/out", engine, "build/moddev/artifacts");
   return join(dir, readdirSync(dir).find((n) => n.endsWith("-merged.jar"))!);
 };
-const modern = { "1.21.5": screensOf(artifacts("neoforge-1.21.5")), "26.3": screensOf(artifacts("neoforge-26.3")) };
+const modern = { "1.21.1": screensOf(artifacts("neoforge-1.21.1")), "1.21.5": screensOf(artifacts("neoforge-1.21.5")), "26.3": screensOf(artifacts("neoforge-26.3")) };
 
 // 1.16.5: Mojang name -> obfuscated name (client_mappings) -> MCP class name (obf_to_srg).
 const gradle = join(homedir(), ".gradle/caches/forge_gradle");
@@ -65,7 +67,7 @@ const table: Record<string, Record<string, string | null>> = {};
 for (const t of targets) {
   const names = simple(t);
   const pick = (find: (n: string) => string | null | undefined) => names.map(find).find(Boolean) ?? null;
-  table[t] = { "1.16.5": pick(legacy), "1.21.5": pick((n) => modern["1.21.5"].get(n)), "26.3": pick((n) => modern["26.3"].get(n)) };
+  table[t] = { "1.16.5": pick(legacy), "1.21.1": pick((n) => modern["1.21.1"].get(n)) ?? modern["1.21.1"].get(NAMES_1211[t]) ?? null, "1.21.5": pick((n) => modern["1.21.5"].get(n)), "26.3": pick((n) => modern["26.3"].get(n)) };
 }
 writeFileSync(join(ROOT, "src/generator/data/screens.json"), JSON.stringify(table, null, 2) + "\n");
 const missing = Object.entries(table).flatMap(([t, v]) => Object.entries(v).filter(([, c]) => !c).map(([g]) => `${t}@${g}`));

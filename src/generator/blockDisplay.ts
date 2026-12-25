@@ -266,7 +266,7 @@ ${helpers}
 ${legacy ? "        super(dispatcher);\n" : ""}    }
 
     @Override
-    public void render(${BE} blockEntity, float partialTicks, ${Pose} pose, ${buffers} buffers, int light, int overlay${legacy ? "" : ", net.minecraft.world.phys.Vec3 camera"}) {
+    public void render(${BE} blockEntity, float partialTicks, ${Pose} pose, ${buffers} buffers, int light, int overlay${legacy || env.mc === "1.21.1" ? "" : ", net.minecraft.world.phys.Vec3 camera"}) {
         ${Font} font = ${mc}.font;
         int quarters = ${BE}.quarters(blockEntity.getBlockState());
         for (int i = 0; i < ${BE}.DISPLAY.length; i++) {

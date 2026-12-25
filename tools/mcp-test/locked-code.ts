@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, join, relative } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
 import { exampleProject } from "../ui-test/cdp.ts";
-import { assert, connect } from "./client.ts";
+import { assert, connect, ENGINE_COUNT } from "./client.ts";
 
 const walkAll = (dir: string): string[] => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walkAll(p) : [p]; });
 const walkInit = (dir: string): string[] => walkAll(dir).map((p) => relative(dir, p).replaceAll("\\", "/")).filter((p) => /(^|\/)init\//.test(p));
@@ -23,7 +23,7 @@ try {
 
   // ---- lock ----
   const locked = await mcp.call("lock_element_code", { type: "item", id: "ruby" });
-  assert(locked.engines.length === 5, `locked on all 5 engines (${locked.engines.map((e: any) => `${e.engine} ${e.files.length}`).join(", ")})`);
+  assert(locked.engines.length === ENGINE_COUNT, `locked on every engine (${locked.engines.map((e: any) => `${e.engine} ${e.files.length}`).join(", ")})`);
   for (const { engine, files } of locked.engines) {
     assert(classOf(files), `${engine}: RubyItem.java is locked`);
     assert(!files.some((f: string) => /lang\/|ModItems|Items\.java|HellomcedgeMod\.java/.test(f)), `${engine}: no shared file is locked (${files.length} files)`);
@@ -41,7 +41,7 @@ try {
   await mcp.call("update_element", { type: "item", id: "ruby", values: { name: "Polished Ruby", stackSize: 16 } });
   await mcp.call("set_translations", { language: "en_us", entries: { "item.hellomcedge.ruby": "Polished Ruby" } });
   const regen = await mcp.call("regenerate_code");
-  assert(regen.length === 5 && regen.every((r: any) => r.lockedFiles > 0), "regenerate_code writes every engine with its locked files");
+  assert(regen.length === ENGINE_COUNT && regen.every((r: any) => r.lockedFiles > 0), "regenerate_code writes every engine with its locked files");
   for (const { engine, files } of locked.engines) {
     const out = readFileSync(join(project, "out", engine, classOf(files)), "utf8");
     assert(out.includes(EDIT), `${engine}: the hand edit is in the generated project`);
@@ -55,7 +55,7 @@ try {
 
   // ---- unlock ----
   const list = await mcp.call("list_locked_code", { changes: true });
-  assert(list.length === 1 && list[0].exists && list[0].changes.filter((c: any) => c.status === "edited").length === 5, "list_locked_code shows the 5 edited classes");
+  assert(list.length === 1 && list[0].exists && list[0].changes.filter((c: any) => c.status === "edited").length === ENGINE_COUNT, "list_locked_code shows the edited class of every engine");
   const refused = await mcp.call("unlock_element_code", { type: "item", id: "ruby" }, true);
   const edited = refused.changes.find((c: any) => c.status === "edited");
   assert(!refused.unlocked && edited.diff.lost.some((l: any) => l.text.includes("handEdited")), `unlock without force keeps the lock and shows the edit it would lose (${JSON.stringify(edited.diff.lost)})`);

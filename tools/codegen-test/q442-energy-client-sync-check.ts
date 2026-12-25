@@ -49,6 +49,7 @@ const BE = `${pkg}.block.entity.BankBlockEntity`;
 const HOLDER = `${pkg}.procedures.BlockDataHolder`;
 const READ: Record<string, (be: string) => string> = {
   "forge-1.16.5": (be) => `${be}.getCapability(net.minecraftforge.energy.CapabilityEnergy.ENERGY, null).map(e -> e.getEnergyStored()).orElse(-1)`,
+  "neoforge-1.21.1": (be) => `((${BE}) ${be}).energyStorage().getEnergyStored()`,
   "neoforge-1.21.5": (be) => `((${BE}) ${be}).energyStorage().getEnergyStored()`,
   "neoforge-26.3": (be) => `((${BE}) ${be}).energyStorage().getAmountAsInt()`,
   "fabric-1.21.5": (be) => `((${HOLDER}) ${be}).energy(false)`,

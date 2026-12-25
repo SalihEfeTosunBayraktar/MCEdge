@@ -40,7 +40,7 @@ const project = (edit: boolean) => {
       title: "edit_sign", returnType: "none", globalTrigger: "no_ext_trigger",
       program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
         { block: "java_code", fields: { code: code("net.minecraft.world.World", "net.minecraft.entity.player.PlayerEntity"), deps: "x y z world entity", imports: "", gen: "1.16.5" } },
-        ...["1.21.5", "26.3"].map((gen) => ({ block: "java_code", fields: { code: code("net.minecraft.world.level.Level", "net.minecraft.world.entity.player.Player"), deps: "x y z world entity", imports: "", gen } })),
+        ...["1.21.1", "1.21.5", "26.3"].map((gen) => ({ block: "java_code", fields: { code: code("net.minecraft.world.level.Level", "net.minecraft.world.entity.player.Player"), deps: "x y z world entity", imports: "", gen } })),
       ] }] },
     });
   }
@@ -75,7 +75,7 @@ if (runEngines.length) {
   for (const engine of runEngines) {
     const legacy = engine === "forge-1.16.5";
     const command = (label: string, text: string, expect?: unknown) => ({ label, op: "command", command: text, ...(expect === undefined ? {} : { expect }) });
-    const is = (label: string, nbt: string) => command(label, `execute if block 2 100 2 ${MOD}:sign{hologram:${legacy ? nbt.replaceAll(String.raw`\n`, "\n") : nbt}}`, 1); // 1.16.5 has no line break escape in NBT text
+    const is = (label: string, nbt: string) => command(label, `execute if block 2 100 2 ${MOD}:sign{hologram:${legacy || engine.endsWith("1.21.1") ? nbt.replaceAll(String.raw`\n`, "\n") : nbt}}`, 1); // 1.16.5 and 1.21.1 have no line break escape in NBT text
     const edit = (label: string) => ({ label, op: "call", procedure: "edit_sign", pos: [2, 100, 2] });
     const steps = [
       { op: "command", command: "forceload add 0 0 40 40" },

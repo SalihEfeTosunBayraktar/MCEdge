@@ -9,5 +9,8 @@
     "painting": ["title", "author"],
     "recipe": ["craftingBookCategory", "cookingBookCategory", "smithingInputTemplateStack"],
     "structure": ["terrainAdaptation"]
+  },
+  "1.21.1": {
+    "biome": ["dryFoliageColor"]
   }
 }

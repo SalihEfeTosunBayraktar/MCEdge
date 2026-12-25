@@ -73,6 +73,7 @@ const PATHS_1215 = ["BLOCKED", "OPEN", "WALKABLE", "WALKABLE_DOOR", "TRAPDOOR", 
 const same = (names: string[]) => Object.fromEntries(names.map((name) => [name, name]));
 const PATH_TYPES: Record<GenEnv["mc"], Record<string, string>> = {
   "1.16.5": same(PATHS_1215.filter((name) => !["POWDER_SNOW", "DANGER_POWDER_SNOW", "DAMAGE_CAUTIOUS", "DANGER_TRAPDOOR"].includes(name))),
+  "1.21.1": same(PATHS_1215),
   "1.21.5": same(PATHS_1215),
   "26.3": {
     ...same(PATHS_1215), DANGER_POWDER_SNOW: "ON_TOP_OF_POWDER_SNOW", DANGER_FIRE: "FIRE_IN_NEIGHBOR", DAMAGE_FIRE: "FIRE",
@@ -265,7 +266,7 @@ function element(block: Element, env: GenEnv): ElementContext {
     ? { "": gravity ? `${blk}.FallingBlock` : `${blk}.Block`, Stairs: `${blk}.StairsBlock`, Slab: `${blk}.SlabBlock`, Fence: `${blk}.FenceBlock`, Wall: `${blk}.WallBlock`, Leaves: `${blk}.LeavesBlock`, Pane: `${blk}.PaneBlock`, FenceGate: `${blk}.FenceGateBlock`,
       Door: `${blk}.DoorBlock`, TrapDoor: `${blk}.TrapDoorBlock`, Button: setType === "OAK" ? `${blk}.WoodButtonBlock` : `${blk}.StoneButtonBlock`,
       PressurePlate: `${blk}.PressurePlateBlock`, EndRod: `${blk}.EndRodBlock`, FlowerPot: `${blk}.FlowerPotBlock`, Sign: `${blk}.StandingSignBlock` }
-    : { "": gravity ? `${blk}.FallingBlock` : `${blk}.Block`, Stairs: `${blk}.StairBlock`, Slab: `${blk}.SlabBlock`, Fence: `${blk}.FenceBlock`, Wall: `${blk}.WallBlock`, Leaves: str(block.leavesParticleType) ? `${blk}.UntintedParticleLeavesBlock` : `${blk}.TintedParticleLeavesBlock`, Pane: `${blk}.IronBarsBlock`, FenceGate: `${blk}.FenceGateBlock`,
+    : { "": gravity ? `${blk}.FallingBlock` : `${blk}.Block`, Stairs: `${blk}.StairBlock`, Slab: `${blk}.SlabBlock`, Fence: `${blk}.FenceBlock`, Wall: `${blk}.WallBlock`, Leaves: env.mc === "1.21.1" ? `${blk}.LeavesBlock` : str(block.leavesParticleType) ? `${blk}.UntintedParticleLeavesBlock` : `${blk}.TintedParticleLeavesBlock`, Pane: `${blk}.IronBarsBlock`, FenceGate: `${blk}.FenceGateBlock`,
       Door: `${blk}.DoorBlock`, TrapDoor: `${blk}.TrapDoorBlock`, Button: `${blk}.ButtonBlock`, PressurePlate: `${blk}.PressurePlateBlock`,
       EndRod: `${blk}.EndRodBlock`, FlowerPot: `${blk}.FlowerPotBlock`, Sign: `${blk}.StandingSignBlock`, HangingSign: `${blk}.CeilingHangingSignBlock` };
   if (plant) classes[base] = plant.superClass;
@@ -274,7 +275,7 @@ function element(block: Element, env: GenEnv): ElementContext {
   const superArgs = cells ? `CELLS, ${chain}` : plant ? plant.superArgs(chain)
     : base === "Stairs" ? (legacy ? `() -> ${blk}.Blocks.AIR.defaultBlockState(), ${chain}` : `${blk}.Blocks.AIR.defaultBlockState(), ${chain}`)
     : base === "FenceGate" && !legacy ? `net.minecraft.world.level.block.state.properties.WoodType.OAK, ${chain}`
-      : base === "Leaves" && !legacy ? leavesArgs(env, block, chain)
+      : base === "Leaves" && !legacy && env.mc !== "1.21.1" ? leavesArgs(env, block, chain)
         : base === "FlowerPot" ? flowerPotArgs(env, block, chain)
           : sign ? (legacy ? `${chain}, WOOD_TYPE` : `WOOD_TYPE, ${chain}`)
           : !setType ? chain
@@ -301,10 +302,11 @@ function element(block: Element, env: GenEnv): ElementContext {
   }
 
   if (gravity) {
-    if (env.mc === "1.21.5") members.push(override(`protected com.mojang.serialization.MapCodec<? extends ${blk}.FallingBlock> codec()`, `return simpleCodec(${pascalClass(block)}::new);`));
+    if (env.mc.startsWith("1.21")) members.push(override(`protected com.mojang.serialization.MapCodec<? extends ${blk}.FallingBlock> codec()`, `return simpleCodec(${pascalClass(block)}::new);`));
     if (!legacy) members.push(override(`public int getDustColor(${S} state, ${n.getter} world, ${n.pos} pos)`, "return state.getMapColor(world, pos).col;"));
   }
   if (base === "Stairs") members.push(override("public float getExplosionResistance()", `return ${jfloat(block.resistance)};`));
+  const fallingLeaves = base === "Leaves" && env.mc === "1.21.1" && str(block.leavesParticleType) !== "";
   const signParts = sign ? signCode(env, block, chain) : undefined;
   if (signParts) { fields.push(...signParts.fields); members.push(...signParts.members); }
   // Older Forge and NeoForge pots join the empty pot by hand; NeoForge 26.x builds that table from all pots itself.
@@ -405,9 +407,9 @@ function element(block: Element, env: GenEnv): ElementContext {
   if (waterlogged || pattern) {
     const tick = (ticks: string) => (waterlogged ? `if (state.getValue(WATERLOGGED)) ${ticks}.scheduleTick(pos, ${n.fluids}.WATER, ${n.fluids}.WATER.getTickDelay(world));\n        ` : "");
     const updated = (call: string) => (pattern ? `return connect(${call}, world, pos);` : `return ${call};`);
-    members.push(legacy
-      ? override(`public ${S} updateShape(${S} state, ${n.dir} facing, ${S} facingState, net.minecraft.world.IWorld world, ${n.pos} pos, ${n.pos} facingPos)`,
-        `${tick("world.getLiquidTicks()")}${updated("super.updateShape(state, facing, facingState, world, pos, facingPos)")}`)
+    members.push(legacy || env.mc === "1.21.1"
+      ? override(`public ${S} updateShape(${S} state, ${n.dir} facing, ${S} facingState, ${legacy ? "net.minecraft.world.IWorld" : "net.minecraft.world.level.LevelAccessor"} world, ${n.pos} pos, ${n.pos} facingPos)`,
+        `${tick(legacy ? "world.getLiquidTicks()" : "world")}${updated("super.updateShape(state, facing, facingState, world, pos, facingPos)")}`)
       : override(`protected ${S} updateShape(${S} state, net.minecraft.world.level.LevelReader world, net.minecraft.world.level.ScheduledTickAccess ticks, ${n.pos} pos, ${n.dir} facing, ${n.pos} facingPos, ${S} facingState, net.minecraft.util.RandomSource random)`,
         `${tick("ticks")}${updated("super.updateShape(state, world, ticks, pos, facing, facingPos, facingState, random)")}`));
   }
@@ -474,10 +476,12 @@ ${facings("ceiling")}
     const opacity = Number(block.lightOpacity);
     // A waterlogged block lets the sky light through only while it holds no water (MCreator's rule).
     const sky = waterlogged ? "return state.getFluidState().isEmpty();" : "return true;";
-    if (opacity === 0) members.push(legacy
+    // Until 1.21.1 the world and position came along.
+    const inWorld = legacy || env.mc === "1.21.1";
+    if (opacity === 0) members.push(inWorld
       ? override(`public boolean propagatesSkylightDown(${S} state, ${n.getter} world, ${n.pos} pos)`, sky)
       : override(`protected boolean propagatesSkylightDown(${S} state)`, sky));
-    members.push(legacy ? override(`public int getLightBlock(${S} state, ${n.getter} world, ${n.pos} pos)`, `return ${opacity};`)
+    members.push(inWorld ? override(`public int getLightBlock(${S} state, ${n.getter} world, ${n.pos} pos)`, `return ${opacity};`)
       : env.mc === "26.3" ? override(`protected int getLightDampening(${S} state)`, `return ${opacity};`)
         : override(`protected int getLightBlock(${S} state)`, `return ${opacity};`));
   }
@@ -501,7 +505,7 @@ ${facings("ceiling")}
   if (str(block.creativePickItem)) {
     members.push(legacy
       ? override(`public net.minecraft.item.ItemStack getCloneItemStack(${n.getter} world, ${n.pos} pos, ${S} state)`, `return new net.minecraft.item.ItemStack(${itemExpr(env, str(block.creativePickItem))});`)
-      : override(`protected net.minecraft.world.item.ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader world, ${n.pos} pos, ${S} state, boolean includeData)`, `return new net.minecraft.world.item.ItemStack(${itemExpr(env, str(block.creativePickItem))});`));
+      : override(`${env.mc === "1.21.1" ? "public" : "protected"} net.minecraft.world.item.ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader world, ${n.pos} pos, ${S} state${env.mc === "1.21.1" ? "" : ", boolean includeData"})`, `return new net.minecraft.world.item.ItemStack(${itemExpr(env, str(block.creativePickItem))});`));
   }
   const xpMin = Number(block.xpAmountMin), xpMax = Number(block.xpAmountMax);
   if (xpMax > 0) {
@@ -540,7 +544,7 @@ ${facings("ceiling")}
         return to.setValue(property, from.getValue(property));
     }
 `);
-    } else if (env.loader === "neoforge" && env.mc === "1.21.5") {
+    } else if (env.loader === "neoforge" && env.mc.startsWith("1.21")) {
       members.push(override(`public ${S} getToolModifiedState(${S} state, net.minecraft.world.item.context.UseOnContext context, net.neoforged.neoforge.common.ItemAbility ability, boolean simulate)`,
         `if (ability == net.neoforged.neoforge.common.ItemAbilities.AXE_STRIP && context.getItemInHand().canPerformAction(ability)) return ${target}.withPropertiesOf(state);
         return super.getToolModifiedState(state, context, ability, simulate);`));
@@ -697,9 +701,9 @@ ${facings("ceiling")}
   client.setup.push(...hooks.clientSetup);
   if (signParts) client.setup.push(...signParts.setup);
   const layer = renderLayer(block, base, render);
-  if (layer && env.mc === "1.21.5" && env.loader === "neoforge") {
+  if (layer && env.mc.startsWith("1.21") && env.loader === "neoforge") {
     for (const model of models) (model.json as Record<string, unknown>).render_type = `minecraft:${layer}`;
-  } else if (layer && (legacy || (env.mc === "1.21.5" && env.loader === "fabric"))) {
+  } else if (layer && (legacy || (env.mc.startsWith("1.21") && env.loader === "fabric"))) {
     const type = `net.minecraft.client.renderer.RenderType.${{ cutout: "cutout", cutout_mipped: "cutoutMipped", translucent: "translucent" }[layer]}()`;
     client.setup.push(legacy ? `net.minecraft.client.renderer.RenderTypeLookup.setRenderLayer(${blockRef}, ${type});`
       : `net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(${blockRef}, ${type});`);
@@ -714,11 +718,16 @@ ${facings("ceiling")}
     const color = tint === "Grass" ? "net.minecraft.world.GrassColors.get(0.5D, 1.0D)" : String(TINT_COLORS[tint]);
     client.itemColors.push(`event.getItemColors().register((stack, index) -> ${color}, ${itemExpr(env, id)});`);
   }
+  if (itemTinted && env.mc === "1.21.1") {
+    const color = tint === "Grass" ? "net.minecraft.world.level.GrassColor.get(0.5D, 1.0D)" : `0xFF000000 | ${TINT_COLORS[tint]}`;
+    client.itemColors.push(`event.register((stack, index) -> ${color}, ${itemExpr(env, id)});`);
+  }
   // 1.21.4+ item tints are part of the item model definition.
   const itemTints = itemTinted && !legacy
     ? [tint === "Grass" ? { type: "minecraft:grass", temperature: 0.5, downfall: 1.0 } : { type: "minecraft:constant", value: TINT_COLORS[tint] }]
     : undefined;
 
+  const procedureMembers = blockProcedureMembers(env, block, rightClick, stripped !== "");
   return {
     ...(isHologramSign(block) ? { lang: signLang(env) } : {}),
     ...(hasItem ? itemForm(env, id, block.creativeTabs) : { tabItems: [], vanillaTab: "" }),
@@ -734,9 +743,9 @@ ${facings("ceiling")}
     propsType: legacy ? "net.minecraft.block.AbstractBlock.Properties" : `${blk}.state.BlockBehaviour.Properties`,
     fields: fields.map((f) => `    ${f}\n`).join(""),
     defaultState: (defaults.length ? `\n        this.registerDefaultState(this.stateDefinition.any()${defaults.join("")});` : "") + ctor.map((line) => `\n        ${line}`).join(""),
-    members: [...members, ...(plant ? [] : [placingCondition(env, block)]), ...(bonemeal ? [bonemeal.members] : []), ...blockProcedureMembers(env, block, rightClick, stripped !== "")].join(""),
+    members: [...members, ...(plant ? [] : [placingCondition(env, block)]), ...(bonemeal ? [bonemeal.members] : []), ...(fallingLeaves ? withLeavesTick(block, procedureMembers) : procedureMembers)].join(""),
     // A sign item places the standing or the wall sign.
-    itemSuperArgs: sign ? (legacy ? `properties${itemProps.join("")}, block, ${blockExpr(env, `${id}_wall`)}`
+    itemSuperArgs: sign ? (legacy || (env.mc === "1.21.1" && base === "Sign") ? `properties${itemProps.join("")}, block, ${blockExpr(env, `${id}_wall`)}`
       : `block, ${blockExpr(env, `${id}_wall`)}, ${base === "Sign" && env.mc === "26.3" ? "net.minecraft.core.Direction.DOWN, " : ""}properties${itemProps.join("")}`)
       : `block, properties${itemProps.join("")}`,
     hasWall: sign,
@@ -794,10 +803,27 @@ function leavesArgs(env: GenEnv, block: Element, chain: string): string {
   const chance = jfloat(block.leavesParticleChance);
   const particle = str(block.leavesParticleType);
   if (!particle) return `${chance}, ${chain}`;
-  // Only simple vanilla particles are generated (layer.json), so the ParticleTypes constant is the particle.
-  const type = `net.minecraft.core.particles.ParticleTypes.${particle.replace(/^minecraft:/, "").toUpperCase()}`;
+  const type = leavesParticle(block);
   return env.mc === "26.3" ? `${chance}, ${type}, net.minecraft.world.level.block.sounds.AmbientLeavesBlockSoundPlayer.noAmbientSound(), ${chain}` : `${chance}, ${type}, ${chain}`;
 }
+
+/** Falling particles of leaves on 1.21.1, whose leaves blocks have none of their own: the code of 1.21.5's leaves. */
+function withLeavesTick(block: Element, members: string[]): string[] {
+  const level = "net.minecraft.world.level";
+  const tick = `super.animateTick(blockstate, world, pos, random);
+        net.minecraft.core.BlockPos below = pos.below();
+        if (random.nextFloat() < ${jfloat(block.leavesParticleChance)} && !isFaceFull(world.getBlockState(below).getCollisionShape(world, below), net.minecraft.core.Direction.UP)) {
+            net.minecraft.util.ParticleUtils.spawnParticleBelow(world, pos, random, ${leavesParticle(block)});
+        }`;
+  // A client tick procedure of the block overrides the same method, so the particles go into it.
+  const own = tick.slice(0, tick.indexOf(";") + 1);
+  const at = members.findIndex((m) => m.includes(own));
+  if (at < 0) return [...members, override(`public void animateTick(${level}.block.state.BlockState blockstate, ${level}.Level world, net.minecraft.core.BlockPos pos, net.minecraft.util.RandomSource random)`, tick)];
+  return members.with(at, members[at].replace(own, () => tick));
+}
+
+/** Only simple vanilla particles are generated (layer.json), so the ParticleTypes constant is the particle. */
+const leavesParticle = (block: Element) => `net.minecraft.core.particles.ParticleTypes.${str(block.leavesParticleType).replace(/^minecraft:/, "").toUpperCase()}`;
 
 /**
  * Flower pot constructor arguments. Forge and NeoForge pots name the empty pot and their plant and are added to
@@ -876,8 +902,13 @@ ${newEntity("        ")}    }
     public static class Wall extends net.minecraft.world.level.block.${hanging ? "WallHangingSignBlock" : "WallSignBlock"} {
         public Wall(net.minecraft.world.level.block.state.BlockBehaviour.Properties properties) {
             super(WOOD_TYPE, ${chain}
-                .overrideLootTable(java.util.Optional.of(${lootKey}))
-                .overrideDescription(${JSON.stringify(`block.${env.modId}.${id}`)}));
+                ${env.mc === "1.21.1" ? `.lootFrom(() -> ${main}));
+        }
+
+        @Override
+        public String getDescriptionId() {
+            return ${main}.getDescriptionId();` : `.overrideLootTable(java.util.Optional.of(${lootKey}))
+                .overrideDescription(${JSON.stringify(`block.${env.modId}.${id}`)}));`}
         }
     }
 `],
@@ -885,7 +916,7 @@ ${newEntity("        ")}    }
       ? [`modBus.addListener(net.neoforged.neoforge.event.BlockEntityTypeAddBlocksEvent.class, event -> event.modify(${type}, ${main}, ${wall}));`]
       : [main, wall].map((b) => `((net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityType) ${type}).${env.mc === "26.3" ? "addValidBlock" : "addSupportedBlock"}(${b});`),
     // Fabric adds registered wood types to the sign sheets itself; 26.x has no sign sheets.
-    setup: env.loader === "neoforge" && env.mc === "1.21.5" ? [`net.minecraft.client.renderer.Sheets.addWoodType(${owner}.WOOD_TYPE);`] : [],
+    setup: env.loader === "neoforge" && env.mc.startsWith("1.21") ? [`net.minecraft.client.renderer.Sheets.addWoodType(${owner}.WOOD_TYPE);`] : [],
   };
 }
 
@@ -1438,8 +1469,9 @@ function blockProcedureMembers(env: GenEnv, block: Element, openGui: string, str
         `if (hand == net.minecraft.util.Hand.MAIN_HAND) {\n            ${use}\n        }\n        return super.use(blockstate, world, pos, entity, hand, hit);`));
     } else if (use) openGui = `${use}\n        ${openGui}`;
   } else if (!(strips && env.loader === "fabric")) {
-    const use = displayUse(env, block, "player", "net.minecraft.world.InteractionResult.SUCCESS");
-    if (use) display.push(override("protected net.minecraft.world.InteractionResult useItemOn(net.minecraft.world.item.ItemStack stack, net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand, net.minecraft.world.phys.BlockHitResult hit)",
+    const result = `net.minecraft.world.${env.mc === "1.21.1" ? "ItemInteractionResult" : "InteractionResult"}`;
+    const use = displayUse(env, block, "player", `${result}.SUCCESS`);
+    if (use) display.push(override(`protected ${result} useItemOn(net.minecraft.world.item.ItemStack stack, net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand, net.minecraft.world.phys.BlockHitResult hit)`,
       `${use}\n        return super.useItemOn(stack, state, world, pos, player, hand, hit);`));
   }
   const random = block.tickRandomly === true;

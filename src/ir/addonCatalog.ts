@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { olderThan } from "../addons/manager.ts";
 import { installedAddonsDir, loadBuiltinAddons, loadInstalledAddons, manifestProblem, withAddonFields } from "../elements/builtinAddons.ts";
 import { addonInfo, projectAddonUses, type ProjectAddonDef, type ProjectAddonInfo } from "../elements/projectAddons.ts";
 import { loadTypeRegistry, resetTypeRegistry, TYPES_DIR, typeRegistry } from "../elements/registry.ts";
+import { builtinLogo, cachedLogo, MAX_LOGO_BYTES, pruneLogos } from "../logo.ts";
 import { ROOT } from "../paths.ts";
 import { userDataDir } from "../userData.ts";
 import { isProjectDir, loadProject } from "./storage.ts";
@@ -35,6 +36,15 @@ export interface CatalogAddon {
   /** The add-on's manifest (addon.json); https, or http on this computer only. */
   url: string;
   sha256: string;
+  /** Optional, and left out (with a problem) when not usable; MCEdge before 0.1.7 ignores them. */
+  logo?: { url: string; sha256: string };
+  homepage?: string;
+  /** SPDX identifier. */
+  license?: string;
+  /** Date of this version, YYYY-MM-DD. */
+  updated?: string;
+  /** Bytes of the file at url. */
+  size?: number;
 }
 
 /** An add-on as the catalog page and agents see it: from the catalog, built in, or installed. */
@@ -47,6 +57,14 @@ export interface CatalogListing {
   features: string[];
   engines: string[];
   mcedge?: string;
+  /** Where its logo is: an https address (fetch it with addonLogo), or the repository path of a built-in one. */
+  logo?: string;
+  homepage?: string;
+  license?: string;
+  updated?: string;
+  /** Bytes to download, and bytes on this computer once installed. */
+  downloadSize?: number;
+  diskSize?: number;
   /** Ships with MCEdge: nothing to install or remove. */
   builtin?: boolean;
   /** Installed version. */
@@ -78,6 +96,7 @@ const cacheFile = () => join(userDataDir(), "project-addon-catalog.json");
 const MAX_BYTES = 4 * 1024 * 1024;
 const ID = /^[a-z][a-z0-9_]*$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
+const SHA256 = /^[0-9a-f]{64}$/;
 
 /** This MCEdge's version: set by the app and the bundled CLI (MCEDGE_VERSION), else the repository's package.json. */
 export function mcedgeVersion(): string {
@@ -89,20 +108,59 @@ export function mcedgeVersion(): string {
   }
 }
 
-/** https anywhere; plain http only on this computer (test servers), since the catalog carries the checksums. */
-function checkedUrl(url: string): URL {
+const isLocal = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
+/** https anywhere; plain http only on this computer and only for a catalog on it (test servers), since the catalog carries the checksums. */
+function checkedUrl(url: string | URL): URL {
   const parsed = new URL(url);
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) throw new Error(`only https addresses are allowed: ${url}`);
+  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLocal(parsed) && isLocal(new URL(catalogSource())))) throw new Error(`only https addresses are allowed: ${url}`);
   return parsed;
 }
 
-async function download(url: string): Promise<Buffer> {
-  const response = await fetch(checkedUrl(url), { redirect: "follow", signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(`download failed (${response.status}): ${url}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_BYTES) throw new Error(`${url} is larger than ${MAX_BYTES / 1024 / 1024} MB`);
-  return bytes;
+/** Every redirect is checked like the address itself, and reading stops at the size limit. */
+async function download(url: string, limit = MAX_BYTES): Promise<Buffer> {
+  const signal = AbortSignal.timeout(30_000);
+  let at = checkedUrl(url);
+  let response = await fetch(at, { redirect: "manual", signal });
+  for (let hops = 0; response.status >= 300 && response.status < 400 && response.headers.has("location"); hops++) {
+    if (hops === 5) throw new Error(`too many redirects: ${url}`);
+    await response.body?.cancel();
+    at = checkedUrl(new URL(response.headers.get("location")!, at));
+    response = await fetch(at, { redirect: "manual", signal });
+  }
+  if (!response.ok || !response.body) throw new Error(`download failed (${response.status}): ${url}`);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error(`${url} is larger than ${limit >= 1024 * 1024 ? `${limit / 1024 / 1024} MB` : `${limit / 1024} KB`}`);
+    }
+    chunks.push(part.value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The optional fields of an entry or manifest that can be used; `say` hears why another one is left out. */
+function details(from: Partial<CatalogAddon>, say: (problem: string) => void): Pick<CatalogAddon, "logo" | "homepage" | "license" | "updated" | "size"> {
+  const https = (url: unknown) => typeof url === "string" && URL.canParse(url) && new URL(url).protocol === "https:";
+  const valid = {
+    logo: (v: CatalogAddon["logo"]) => typeof v?.url === "string" && SHA256.test(v.sha256) || "logo needs a url and a sha256 of 64 hex digits",
+    homepage: (v: unknown) => https(v) || "homepage must be an https address",
+    license: (v: unknown) => (typeof v === "string" && /^[\w.+() -]{1,60}$/.test(v)) || "license must be an SPDX identifier",
+    updated: (v: unknown) => (typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v))) || "updated must read YYYY-MM-DD",
+    size: (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) <= MAX_BYTES) || "size must be the file's bytes",
+  };
+  const kept: Record<string, unknown> = {};
+  for (const [key, check] of Object.entries(valid) as [keyof typeof valid, (v: unknown) => true | string][]) {
+    if (from[key] === undefined) continue;
+    const result = check(from[key]);
+    if (result === true) kept[key] = from[key];
+    else say(result);
+  }
+  return kept;
 }
 
 /** Entries that are complete and safe to use; the rest are problems. */
@@ -116,12 +174,15 @@ function parseIndex(text: string): { addons: CatalogAddon[]; problems: string[] 
       : !entry.name || !entry.author || !entry.description ? "name, author and description are required"
       : !VERSION.test(entry.version ?? "") ? "version must be x.y.z"
       : !Array.isArray(entry.engines) || !Array.isArray(entry.features) ? "engines and features must be lists"
-      : !/^[0-9a-f]{64}$/.test(entry.sha256 ?? "") ? "sha256 must be 64 hex digits"
+      : !SHA256.test(entry.sha256 ?? "") ? "sha256 must be 64 hex digits"
       : entry.mcedge !== undefined && !/^>=\s*\d+\.\d+\.\d+$/.test(entry.mcedge) ? "mcedge must read \">=x.y.z\""
       : !entry.url ? "url is required" : undefined;
     if (problem) problems.push(`catalog entry ${entry?.id ?? "?"}: ${problem}`);
     else if (addons.some((a) => a.id === entry.id)) problems.push(`catalog entry ${entry.id}: listed twice`);
-    else addons.push(entry);
+    else {
+      const { logo, homepage, license, updated, size, ...rest } = entry;
+      addons.push({ ...rest, ...details({ logo, homepage, license, updated, size }, (p) => problems.push(`catalog entry ${entry.id}: ${p}`)) });
+    }
   }
   return { addons, problems };
 }
@@ -141,6 +202,7 @@ export async function loadCatalog(refresh = false): Promise<{ addons: CatalogAdd
     const fetchedAt = new Date().toISOString();
     mkdirSync(userDataDir(), { recursive: true });
     writeFileSync(cacheFile(), JSON.stringify({ source, fetchedAt, text }));
+    pruneLogos(new Set(parsed.addons.flatMap((a) => (a.logo ? [a.logo.sha256] : []))));
     return { ...parsed, fetchedAt };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -151,6 +213,18 @@ export async function loadCatalog(refresh = false): Promise<{ addons: CatalogAdd
 const tooOld = (mcedge?: string) => !!mcedge && olderThan(mcedgeVersion(), mcedge.replace(/^>=\s*/, ""));
 const newer = (a: string, b: string) => olderThan(b, a);
 
+const installedSize = (id: string) => statSync(join(installedAddonsDir(), id, "addon.json")).size;
+
+/** The logo of a built-in or catalog add-on as PNG bytes, checked and cached; undefined without one. Throws when it cannot be fetched or is refused. */
+export async function addonLogo(id: string): Promise<Buffer | undefined> {
+  if (loadBuiltinAddons().addons.some((a) => a.id === id)) {
+    const path = builtinLogo("addons", id);
+    return path ? readFileSync(join(ROOT, path)) : undefined;
+  }
+  const logo = (await loadCatalog()).addons.find((a) => a.id === id)?.logo;
+  return logo && cachedLogo(logo.sha256, () => download(logo.url, MAX_LOGO_BYTES));
+}
+
 /** Built-in add-ons first, then the catalog's, then installed add-ons the catalog no longer lists. */
 export async function catalogState(language = "en", refresh = false): Promise<CatalogState> {
   const catalog = await loadCatalog(refresh);
@@ -159,20 +233,21 @@ export async function catalogState(language = "en", refresh = false): Promise<Ca
   const installed = new Map(loadInstalledAddons().addons.map((a) => [a.id, a]));
   const fromManifest = (def: ProjectAddonDef, extra: Partial<CatalogListing>): CatalogListing => {
     const info = addonInfo(def, language);
-    return { id: info.id, name: info.name, author: info.author, version: info.version, description: info.description, features: [], engines: info.engines, inCatalog: false, ...extra };
+    const { homepage, license, updated } = details(def, () => undefined);
+    return { id: info.id, name: info.name, author: info.author, version: info.version, description: info.description, features: info.features, engines: info.engines, homepage, license, updated, inCatalog: false, ...extra };
   };
-  const listings: CatalogListing[] = builtin.map((def) => fromManifest(def, { builtin: true }));
+  const listings: CatalogListing[] = builtin.map((def) => fromManifest(def, { builtin: true, logo: builtinLogo("addons", def.id) }));
   for (const entry of catalog.addons) {
     if (builtin.some((b) => b.id === entry.id)) continue;
     const have = installed.get(entry.id)?.version;
     listings.push({
       id: entry.id, name: (tr && entry.tr?.name) || entry.name, author: entry.author, version: entry.version,
       description: (tr && entry.tr?.description) || entry.description, features: (tr && entry.tr?.features) || entry.features,
-      engines: entry.engines, mcedge: entry.mcedge, inCatalog: true, ...(tooOld(entry.mcedge) ? { tooOld: true } : {}),
-      ...(have ? { installed: have, ...(newer(entry.version, have) ? { update: entry.version } : {}) } : {}),
+      engines: entry.engines, mcedge: entry.mcedge, logo: entry.logo?.url, homepage: entry.homepage, license: entry.license, updated: entry.updated, downloadSize: entry.size, inCatalog: true, ...(tooOld(entry.mcedge) ? { tooOld: true } : {}),
+      ...(have ? { installed: have, diskSize: installedSize(entry.id), ...(newer(entry.version, have) ? { update: entry.version } : {}) } : {}),
     });
   }
-  for (const def of installed.values()) if (!catalog.addons.some((e) => e.id === def.id)) listings.push(fromManifest(def, { installed: def.version }));
+  for (const def of installed.values()) if (!catalog.addons.some((e) => e.id === def.id)) listings.push(fromManifest(def, { installed: def.version, diskSize: installedSize(def.id) }));
   return { source: catalogSource(), fetchedAt: catalog.fetchedAt, error: catalog.error, problems: catalog.problems, mcedge: mcedgeVersion(), addons: listings };
 }
 

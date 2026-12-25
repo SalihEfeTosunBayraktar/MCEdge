@@ -8,6 +8,7 @@ import { bankAngle, isVehicle } from "./vehicle.ts";
  * Living entity renderers: the element's model (a built-in vanilla model or a project Blockbench model) with its
  * texture, extra render layers, animations, visual scale, translucency and shaking. On 1.21.5 and 26.3 the renderer
  * keeps the entity in its render state (a subclass of the model's state), so conditions and animations can read it.
+ * 1.16.5 and 1.21.1 renderers have no render state and get the entity itself.
  */
 
 export interface RenderInput {
@@ -102,7 +103,8 @@ export function rendererSource(env: GenEnv, input: RenderInput): JavaSourceFile 
   const layers = list<Record<string, unknown>>(e.modelLayers);
   const id = legacy ? "net.minecraft.util.ResourceLocation" : env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation";
   const texture = idExpr(env, tex(env, String(e.id)));
-  const ent = legacy ? "entity" : "state.entity";
+  const old = env.mc === "1.21.1";
+  const ent = legacy || old ? "entity" : "state.entity";
   const members: string[] = [];
   const ctor: string[] = [];
   // Q409: a vehicle's model leans into turns, rolled about the middle of its hitbox.
@@ -115,7 +117,9 @@ export function rendererSource(env: GenEnv, input: RenderInput): JavaSourceFile 
   if (scaleProc) scaleLines.push(`float scale = (float) (${scaleProc});`, "pose.scale(scale, scale, scale);");
   else if (fixedScale !== 1) scaleLines.push(`pose.scale(${jfloat(fixedScale)}, ${jfloat(fixedScale)}, ${jfloat(fixedScale)});`);
   if (model.name === "Villager") scaleLines.push("pose.scale(0.9375F, 0.9375F, 0.9375F);");
-  if (!legacy && e.breedable === true) scaleLines.push("pose.scale(state.ageScale, state.ageScale, state.ageScale);");
+  // Vanilla quadruped and biped models shrink babies themselves on 1.21.1; the others need the scale.
+  if (old && e.breedable === true && !["Biped", "Chicken", "Cow", "Ocelot", "Pig", "Piglin"].includes(model.name)) scaleLines.push("pose.scale(entity.getAgeScale(), entity.getAgeScale(), entity.getAgeScale());");
+  else if (!legacy && !old && e.breedable === true) scaleLines.push("pose.scale(state.ageScale, state.ageScale, state.ageScale);");
 
   const transparent = input.condition("transparentModelConditionProcedure", ent) ?? (e.transparentModelCondition === true ? "true" : undefined);
   const shaking = input.condition("isShakingConditionProcedure", ent) ?? (e.isShakingCondition === true ? "true" : undefined);
@@ -156,6 +160,47 @@ public class ${cls} extends ${base} {
 
     public ${cls}(${R}.EntityRendererManager manager) {
         super(manager, ${modelExpr}, ${shadow});
+${ctor.map((l) => `        ${l}`).join("\n")}
+    }
+
+    @Override
+    public ${id} getTextureLocation(${entity} entity) {
+        return TEXTURE;
+    }
+
+${members.join("\n\n")}
+}
+`;
+  } else if (old) {
+    const R = "net.minecraft.client.renderer.entity";
+    const P = "com.mojang.blaze3d.vertex.PoseStack";
+    let base: string; let M: string; let modelExpr: string;
+    const bake = (layer: string) => `context.bakeLayer(${CM}.geom.ModelLayers.${layer})`;
+    if (model.kind === "biped") {
+      M = `${CM}.HumanoidModel<${entity}>`; base = `${R}.HumanoidMobRenderer<${entity}, ${M}>`; modelExpr = `new ${CM}.HumanoidModel<>(${bake("PLAYER")})`;
+      ctor.push(`this.addLayer(new ${R}.layers.HumanoidArmorLayer<>(this, new ${CM}.HumanoidArmorModel<>(${bake("PLAYER_INNER_ARMOR")}), new ${CM}.HumanoidArmorModel<>(${bake("PLAYER_OUTER_ARMOR")}), context.getModelManager()));`);
+    } else if (model.kind === "vanilla") {
+      const v = VANILLA[model.name];
+      M = `${v.model215}<${entity}>`; base = `${R}.MobRenderer<${entity}, ${M}>`; modelExpr = `new ${v.model215}<>(${bake(v.layer)})`;
+      if (model.name === "Villager" || model.name === "Witch") ctor.push(`this.addLayer(new ${R}.layers.CrossedArmsItemLayer<>(this, context.getItemInHandRenderer()));`);
+    } else {
+      M = `${cls}.Model`; base = `${R}.MobRenderer<${entity}, ${M}>`; modelExpr = `new Model(context.bakeLayer(${modelClass(env, model.name)}.LAYER_LOCATION))`;
+      members.push(animatedModel1165(env, input, model.name, anims, rowCond, head));
+    }
+    layers.forEach((row, i) => ctor.push(layer1165(env, input, row, i, M, rowCond)));
+    if (scaleLines.length) members.push(`    @Override\n    protected void scale(${entity} entity, ${P} pose, float partialTick) {\n${scaleLines.map((l) => `        ${l}`).join("\n")}\n    }`);
+    if (transparent) members.push(`    @Override\n    protected boolean isBodyVisible(${entity} entity) {\n        return !(${transparent});\n    }`);
+    if (shaking) members.push(`    @Override\n    protected boolean isShaking(${entity} entity) {\n        return ${shaking};\n    }`);
+    if (leans) members.push(`    @Override\n    protected void setupRotations(${entity} entity, ${P} pose, float bob, float bodyRot, float partialTicks, float scale) {\n        super.setupRotations(entity, pose, bob, bodyRot, partialTicks, scale);\n        pose.translate(0.0F, ${middle}, 0.0F);\n        pose.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(-net.minecraft.util.Mth.lerp(partialTicks, entity.mcedgeBankO, entity.mcedgeBank)));\n        pose.translate(0.0F, -${middle}, 0.0F);\n    }`);
+    if (translucentRender) members.push(`    @Override\n    protected net.minecraft.client.renderer.RenderType getRenderType(${entity} entity, boolean visible, boolean ghost, boolean glowing) {\n        net.minecraft.client.renderer.RenderType type = super.getRenderType(entity, visible, ghost, glowing);\n        return type != null && visible && !ghost ? net.minecraft.client.renderer.RenderType.entityTranslucent(TEXTURE) : type;\n    }`);
+    code = `package ${pkg}.client;
+
+/** Generated by MCEdge. */
+public class ${cls} extends ${base} {
+    private static final ${id} TEXTURE = ${texture};
+
+    public ${cls}(${R}.EntityRendererProvider.Context context) {
+        super(context, ${modelExpr}, ${shadow});
 ${ctor.map((l) => `        ${l}`).join("\n")}
     }
 
@@ -273,7 +318,11 @@ function animatedModel1165(env: GenEnv, input: RenderInput, name: string, anims:
   const lines = [...animationCode(env, input, name, anims, rowCond, "ageInTicks", "limbSwing", "limbSwingAmount"), ...headLook(head, "netHeadYaw", "headPitch")];
   return `    /** The project model with this entity's animations. */
     public static class Model extends ${modelClass(env, name)}<${input.entity}> {
-        @Override
+${env.mc === "1.21.1" ? `        public Model(net.minecraft.client.model.geom.ModelPart root) {
+            super(root);
+        }
+
+` : ""}        @Override
         public void setupAnim(${input.entity} entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
             super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
 ${lines.map((l) => `            ${l}`).join("\n")}
@@ -312,23 +361,29 @@ function layerTexture(env: GenEnv, row: Record<string, unknown>, e: Element, i: 
   return tex(env, str(row.texture) ? `${e.id}_layer_${i}` : String(e.id));
 }
 
+/** 1.16.5 and 1.21.1: layers get the entity. */
 function layer1165(env: GenEnv, input: RenderInput, row: Record<string, unknown>, i: number, M: string, rowCond: RowCond): string {
   const own = layerModel(env, input, row);
   const cond = rowCond(row, "entity");
-  const overlay = row.disableHurtOverlay === true ? "net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY" : "net.minecraft.client.renderer.entity.LivingRenderer.getOverlayCoords(entity, 0.0F)";
+  const old = env.mc === "1.21.1";
+  const [pose, buffers, vertices, types, id, parent] = old
+    ? ["com.mojang.blaze3d.vertex.PoseStack", "net.minecraft.client.renderer.MultiBufferSource", "com.mojang.blaze3d.vertex.VertexConsumer", "net.minecraft.client.renderer.RenderType", "net.minecraft.resources.ResourceLocation", "RenderLayer"]
+    : ["com.mojang.blaze3d.matrix.MatrixStack", "net.minecraft.client.renderer.IRenderTypeBuffer", "com.mojang.blaze3d.vertex.IVertexBuilder", "net.minecraft.client.renderer.RenderType", "net.minecraft.util.ResourceLocation", "LayerRenderer"];
+  const white = old ? "" : ", 1.0F, 1.0F, 1.0F, 1.0F";
+  const overlay = row.disableHurtOverlay === true ? "net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY" : `net.minecraft.client.renderer.entity.${old ? "LivingEntityRenderer" : "LivingRenderer"}.getOverlayCoords(entity, 0.0F)`;
   const type = row.glow === true ? "eyes" : "entityCutoutNoCull";
   const draw = own
     ? `this.getParentModel().copyPropertiesTo(this.model);
                 this.model.prepareMobModel(entity, limbSwing, limbSwingAmount, partialTicks);
                 this.model.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-                this.model.renderToBuffer(pose, buffer, light, ${overlay}, 1.0F, 1.0F, 1.0F, 1.0F);`
-    : `this.getParentModel().renderToBuffer(pose, buffer, light, ${overlay}, 1.0F, 1.0F, 1.0F, 1.0F);`;
-  return `this.addLayer(new net.minecraft.client.renderer.entity.layers.LayerRenderer<${input.entity}, ${M}>(this) {
-            private final net.minecraft.util.ResourceLocation texture = ${idExpr(env, layerTexture(env, row, input.e, i))};${own ? `\n            private final ${own}<${input.entity}> model = new ${own}<>();` : ""}
+                this.model.renderToBuffer(pose, buffer, light, ${overlay}${white});`
+    : `this.getParentModel().renderToBuffer(pose, buffer, light, ${overlay}${white});`;
+  return `this.addLayer(new net.minecraft.client.renderer.entity.layers.${parent}<${input.entity}, ${M}>(this) {
+            private final ${id} texture = ${idExpr(env, layerTexture(env, row, input.e, i))};${own ? `\n            private final ${own}<${input.entity}> model = new ${own}<>(${old ? `context.bakeLayer(${own}.LAYER_LOCATION)` : ""});` : ""}
 
             @Override
-            public void render(com.mojang.blaze3d.matrix.MatrixStack pose, net.minecraft.client.renderer.IRenderTypeBuffer buffers, int light, ${input.entity} entity, float limbSwing, float limbSwingAmount, float partialTicks, float ageInTicks, float netHeadYaw, float headPitch) {
-                ${cond ? `if (!(${cond})) return;\n                ` : ""}com.mojang.blaze3d.vertex.IVertexBuilder buffer = buffers.getBuffer(net.minecraft.client.renderer.RenderType.${type}(this.texture));
+            public void render(${pose} pose, ${buffers} buffers, int light, ${input.entity} entity, float limbSwing, float limbSwingAmount, float partialTicks, float ageInTicks, float netHeadYaw, float headPitch) {
+                ${cond ? `if (!(${cond})) return;\n                ` : ""}${vertices} buffer = buffers.getBuffer(${types}.${type}(this.texture));
                 ${draw}
             }
         });`;

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { buildProject, engineSetup, ownGradleDaemons, type GradleSetup } from "../build/gradle.ts";
 import { resolveModDependencies } from "../build/modDependencies.ts";
 import { listEngines, toolchainNeeds } from "../engines/registry.ts";
+import { activeEngines, requireActive } from "../engines/manager.ts";
 import { ensureToolchain, ensureToolchains } from "../engines/toolchains.ts";
 import { engineBusyMessage, englishText, type ClaimEngine, type EngineRun } from "../build/engineBusy.ts";
 import { generateTarget } from "../generator/generate.ts";
@@ -19,6 +20,7 @@ import { memoryLimits, readPerformancePrefs } from "../performance.ts";
 import { registerAgentTools } from "./agentTools.ts";
 import { explainGradleFailures } from "../build/explain.ts";
 import { buildDiagnostics, registerBuildErrorTools } from "./buildErrors.ts";
+import { registerEngineTools } from "./engines.ts";
 import { registerDependencyTools } from "./dependencies.ts";
 import { registerLockedCodeTools } from "./lockedCode.ts";
 import { registerCreateProjectTool } from "./createProject.ts";
@@ -128,6 +130,7 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
     }
     const engine = listEngines().find((e) => e.id === engineId);
     if (!engine) throw new Error(`engine required; one of: ${listEngines().map((e) => e.id).join(", ")}`);
+    requireActive(engine.id);
     if (!options.claimed) engineFree(engine.id, options.generate !== false);
     await ensureToolchains(toolchainNeeds(engine));
     const outDir = join(root, "out", engine.id);
@@ -141,14 +144,14 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
   };
   const engineArg = { engine: z.string().optional().describe("Engine id; required for MCEdge projects, ignored for Gradle mods") };
 
-  server.registerTool("project_info", { description: "Describe the open mod project: kind, name, build JDK or engines, `activeEngine` (the engine the user last selected in the app, with when and when it last ran there; absent when none was chosen: build and run that one unless told otherwise), and the memory limits (light mode) Gradle and jdtls run with: mode normal or low, jdtlsMb, gradleMb (absent: the project's own setting)." }, () =>
+  server.registerTool("project_info", { description: "Describe the open mod project: kind, name, build JDK or engines, the active engines of this computer (list_engines has all), `activeEngine` (the engine the user last selected in the app, with when and when it last ran there; absent when none was chosen: build and run that one unless told otherwise), and the memory limits (light mode) Gradle and jdtls run with: mode normal or low, jdtlsMb, gradleMb (absent: the project's own setting)." }, () =>
     guard(() => {
       if (kind === "gradle") {
         const project = loadGradleModProject(root);
         return text(JSON.stringify({ kind, dir: root, name: project.name, jdk: project.jdk, memory: memoryLimits(readPerformancePrefs()) }, null, 2));
       }
       const { mod } = loadProject(root);
-      const ids = listEngines().map((e) => e.id);
+      const ids = activeEngines().map((e) => e.id);
       // The app's selection (Q366), left out when it names an engine that no longer exists.
       const choice = readEngineChoice(root);
       const activeEngine = choice && ids.includes(choice.engineId) ? { id: choice.engineId, selectedAt: choice.selectedAt, ...(choice.ranAt ? { lastRunAt: choice.ranAt } : {}) } : undefined;
@@ -288,6 +291,7 @@ function registerProject(server: McpServer, root: string, options: ServeOptions,
   else registerGradleModTools(server, () => setupFor(), guard);
   const runs = registerRunTools(server, setupFor, guard);
   runsOf = runs.running;
+  registerEngineTools(server, guard, (id) => (id ? [id] : [...runsOf(), ...builds].map((run) => run.engine)).forEach((e) => engineFree(e)));
   if (kind === "mcedge") registerScenarioTools(server, root, runs, guard, (engine) => setupFor(engine));
   registerObserveTools(server, root, kind, runs);
   if (kind === "mcedge") registerProfileTools(server, root, runs, guard);

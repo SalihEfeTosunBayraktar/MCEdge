@@ -13,6 +13,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO = resolve(import.meta.dirname, "..");
+// The checks run every engine, whatever this computer has active (src/engines/manager.ts).
+process.env.MCEDGE_ACTIVE_ENGINES ??= "all";
 
 /** Files of each folder that are not Gradle-free checks, with the reason. Everything else in the folder is run. */
 const EXCLUDED: Record<string, Record<string, string>> = {

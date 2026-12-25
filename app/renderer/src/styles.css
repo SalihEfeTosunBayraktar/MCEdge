@@ -1882,7 +1882,7 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .welcome-link { height: var(--h-lg); }
 .dialog { width: min(var(--dlg-s), calc(100vw - 32px)); max-width: calc(100vw - 32px); }
 .dialog:has(.form.setup), .dialog.shortcuts, .dialog.starters, .dialog.datalists, .dialog.commontags, .dialog.exportdlg, .dialog.refdialog, .dialog.quickopen { width: min(var(--dlg-m), calc(100vw - 32px)); }
-.dialog.prefsdialog { width: min(var(--dlg-l), calc(100vw - 32px)); }
+.dialog.prefsdialog, .dialog.enginesdlg { width: min(var(--dlg-l), calc(100vw - 32px)); }
 .refdialog { max-height: calc(100vh - 32px); }
 /* Page tabs with the actions of the selection at their right end (Resources, Settings, Git). */
 .tabsrow > .langtabs.pagetabs { flex: 1 1 auto; width: auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -2022,12 +2022,29 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .split.drawerview { position: relative; grid-template-columns: minmax(0, 1fr); }
 /* The table leaves the drawer's width free, so its last column (an add-on's State, Q455) is not under the drawer. */
 .split.drawerview:has(> .griddrawer) > .scrollarea { padding-right: calc(min(340px, 90%) + 12px); }
-/* An add-on's catalog page (Q455): one readable column. */
+/* The page of an add-on (Q455) or engine: one readable column. */
 .addonpage { max-width: 760px; padding: 8px 4px 24px; }
-.addonpage h2 { margin: 4px 0 2px; font-size: 18px; }
+.addonpage > header { display: flex; align-items: center; gap: 14px; }
+.addonpage > header p { margin: 0; }
+.addonpage h2 { margin: 0 0 2px; font-size: 18px; }
 .addonpage h3 { margin: 18px 0 6px; font-size: 13px; color: var(--fg-2); }
 .addonpage ul { margin: 0; padding-left: 18px; line-height: 1.6; }
 .addonpage .grid { width: auto; min-width: 420px; }
+.addonpage .facts { margin: 0; line-height: 1.7; }
+.addonpage .facts > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 12px; }
+.addonpage .facts dt { color: var(--fg-3); }
+.addonpage .facts dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.enginesdlg .addonpage { padding-bottom: 8px; }
+/* Add-ons and engines in a list: logo, name and a line of text. */
+.listing .grid td { height: 48px; }
+.listing .grid tbody tr { cursor: pointer; }
+.listname { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.listname > span:last-child { min-width: 0; }
+.listname b, .listname small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.listname small { color: var(--fg-3); font-size: 12px; }
+.listlogo { flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--slot); color: var(--fg-3); overflow: hidden; }
+.listlogo img { display: block; object-fit: contain; }
+.listlogo:has(img) { background: none; }
 
 /* ---------- GUI editor, canvas first (Q352 phase 5, concept A): cards and bars float over the canvas ---------- */
 .dk-float { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--bg); }

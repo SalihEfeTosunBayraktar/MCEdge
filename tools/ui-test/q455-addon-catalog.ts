@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { serveCatalog } from "../codegen-test/q455-catalog-fixture.ts";
 import { makeTempDir } from "../test-temp.ts";
 import { assert, evidence, exampleProject, openDetails, run } from "./cdp.ts";
+import { listEngines } from "../../src/engines/registry.ts";
 
 const fixture = await serveCatalog();
 process.env.MCEDGE_PROJECT_ADDON_CATALOG = fixture.url;
@@ -33,13 +34,22 @@ try {
     await app.waitFor(`${cell("Lucky items", 0)}`);
     assert(await app.eval<boolean>(`${cell("Vehicles", 3)}.textContent === "Built in"`), "Vehicles is listed as built in");
     assert(await app.eval<boolean>(`${cell("Future pack", 3)}.textContent === "Needs a newer MCEdge"`), "Future pack needs a newer MCEdge");
+    const logo = (id: string) => `document.querySelector("[data-testid=logo-${id}]")?.dataset.state`;
+    await app.waitFor(`${logo("lucky_items")} === "image" && ${logo("vehicles")} === "image"`);
+    assert(await app.eval<string>(logo("broken_sum")) === "placeholder" && await app.eval<string>(logo("future_pack")) === "placeholder", "a refused or missing logo shows the placeholder");
     await app.shot(`${OUT}/catalog-list-dark.png`);
+
+    await app.click(".view .grid tbody tr", "Vehicles");
+    await app.waitFor(`document.querySelector("[data-testid=addon-page]")`);
+    assert(/MCEdge.*Features.*Towing.*GPL-3.0-or-later/s.test(await app.eval<string>(`document.querySelector("[data-testid=addon-page]").textContent`)), "Vehicles has a complete page");
+    await app.shot(`${OUT}/vehicles-page-dark.png`);
+    await app.click(".view .abtn", "All add-ons");
 
     await app.click(".view .grid tbody tr", "Lucky items");
     await app.waitFor(`document.querySelector("[data-testid=addon-page]")`);
     const page = await app.eval<string>(`document.querySelector("[data-testid=addon-page]").textContent`);
-    assert(page.includes("Test author") && page.includes("A Lucky charm switch on every item"), "the page shows author and features");
-    assert(await app.eval<number>(`document.querySelectorAll("[data-testid=addon-engines] tbody tr").length`) === 5, "the engine table has five rows");
+    assert(page.includes("Test author") && page.includes("A Lucky charm switch on every item") && page.includes("MIT") && page.includes("example.com/lucky") && page.includes("to download"), "the page shows author, features, licence, website and size");
+    assert(await app.eval<number>(`document.querySelectorAll("[data-testid=addon-engines] tbody tr").length`) === listEngines().length, "the engine table has a row per engine");
     await app.shot(`${OUT}/addon-page-dark.png`);
 
     await app.click(".view .abtn", "Install");
@@ -57,8 +67,8 @@ try {
     await app.click(".view .abtn", "Browse catalog");
     await app.click(".view .grid tbody tr", "Lucky items");
     await app.click(".view .abtn", "Uninstall");
-    await app.waitFor(`document.querySelector("[data-testid=addon-note]")`, 10000);
-    assert(/used by open projects/.test(await app.eval<string>(`document.querySelector("[data-testid=addon-note]").textContent`)), "Uninstall is refused while the project has it on");
+    await app.waitFor(`document.querySelector("[data-testid=listing-error]")`, 10000);
+    assert(/used by open projects/.test(await app.eval<string>(`document.querySelector("[data-testid=listing-error]").textContent`)), "Uninstall is refused while the project has it on");
     assert(existsSync(join(userData, "project-addons", "lucky_items", "addon.json")), "still installed");
     await app.shot(`${OUT}/addon-remove-refused-dark.png`);
     console.log("PASS q455 add-on catalog");

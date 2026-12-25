@@ -82,7 +82,7 @@ proc("hud_seat", "string", { block: "logic_ternary_text", inputs: { cond: isDriv
 proc("hud_fuel", "string", join2(text("Fuel "), join2(numText(round(fuel("percent"))), text(" %"))));
 // Test only (the mod itself has no java_code): the tracking range of the vehicle a player rides.
 const tracking = (gen: string) => ({ block: "java_code", fields: { code: "return (double) entity.getVehicle().getType().clientTrackingRange();", deps: "entity", imports: "", gen } });
-write("procedure", "tracking", { title: "tracking", returnType: "number", globalTrigger: "no_ext_trigger", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, ...["1.16.5", "1.21.5", "26.3"].map(tracking), { block: "return_number", inputs: { value: 0 } }] }] } });
+write("procedure", "tracking", { title: "tracking", returnType: "number", globalTrigger: "no_ext_trigger", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, ...["1.16.5", "1.21.1", "1.21.5", "26.3"].map(tracking), { block: "return_number", inputs: { value: 0 } }] }] } });
 write("overlay", "vehicle_hud", {
   overlayTarget: "Ingame", displayCondition: "hud_visible", components: [
     { kind: "label", name: "speed", x: 310, y: 196, text: "", color: "#ffffff", textProcedure: "hud_speed", anchor: "bottom_right", textScale: 1.5 },

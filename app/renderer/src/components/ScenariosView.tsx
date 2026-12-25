@@ -22,7 +22,7 @@ export function ScenariosView({ dir, engineId }: { dir: string; engineId: string
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
 
   const refresh = useCallback(() => api.listScenarios(dir).then(setFiles), [dir]);
-  useEffect(() => void api.listEngines().then((list) => (setEngines(list), setEngine((e) => e || list[0]?.id || ""))), []);
+  useEffect(() => void api.listEngines().then((list) => (setEngines(list.filter((e) => e.active)), setEngine((e) => e || list.find((x) => x.active)?.id || ""))), []);
   useEffect(() => void refresh(), [refresh]);
   useEffect(() => {
     if (!engine) return;

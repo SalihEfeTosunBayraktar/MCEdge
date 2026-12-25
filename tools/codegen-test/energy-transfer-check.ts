@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { engineCoverage } from "../../src/engines/coverage.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { generateTarget } from "../../src/generator/generate.ts";
 import { createProject } from "../../src/ir/createProject.ts";
 import { generatedBlocks } from "../../src/procedures/analyze.ts";
@@ -35,9 +36,10 @@ addElement(dir, "procedure", "mover", { title: "mover", returnType: "none", prog
 const project = loadProject(dir);
 const read = (path: string) => readFileSync(path, "utf8");
 const engines = listEngines();
-assert.equal(engines.length, 5, "five engines");
+assert.equal(engines.length, 6, "six engines");
 const API: Record<string, string> = {
   "forge-1.16.5": "getCapability(net.minecraftforge.energy.CapabilityEnergy.ENERGY, side.getOpposite())",
+  "neoforge-1.21.1": "Capabilities.EnergyStorage.BLOCK, this.worldPosition.relative(side), side.getOpposite()",
   "neoforge-1.21.5": "Capabilities.EnergyStorage.BLOCK, this.worldPosition.relative(side), side.getOpposite()",
   "neoforge-26.3": "Capabilities.Energy.BLOCK, this.worldPosition.relative(side), side.getOpposite()",
   "fabric-1.21.5": "team.reborn.energy.api.EnergyStorage.SIDED.find(this.level, this.worldPosition.relative(side), side.getOpposite())",
@@ -49,7 +51,7 @@ for (const engine of engines) {
   const coverage = engineCoverage(engine);
   // The energy blocks count as generated on every engine (1.16.5 and Fabric had no energyHandler, so the editor and
   // procedure_blocks said they were not, and agents fell back to java_code).
-  const generated = generatedBlocks(legacy ? "1.16.5" : engine.minecraft === "26.3" ? "26.3" : "1.21.5", engine.loader as "forge" | "neoforge" | "fabric");
+  const generated = generatedBlocks(genOf(engine.minecraft), engine.loader as "forge" | "neoforge" | "fabric");
   for (const id of ["block_energy", "block_energy_receive", "block_energy_extract", "block_energy_move"]) assert.ok(generated.has(id), `${engine.id}: ${id} is generated`);
   for (const field of ["energyTransfer", "energyTransferRate", "energyTransferSides"]) assert.ok(coverage.block?.[field], `${engine.id}: block.${field} declared`);
   const out = join(dir, "out", engine.id);

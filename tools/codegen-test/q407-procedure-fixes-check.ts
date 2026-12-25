@@ -47,7 +47,7 @@ write("procedure", "rider_tick", { title: "Rider tick", returnType: "none", prog
 ]) });
 // G32: a client procedure (key press) whose only server block is java_code that reads `entity`.
 const javaLine = (gen: string) => ({ block: "java_code", fields: { code: `System.out.println("seat for " + entity);`, deps: "entity", imports: "", gen, loader: "any" } });
-write("procedure", "seat_switch", { title: "Seat switch", returnType: "none", program: program([{ block: "run_on_server", inputs: { do: ["1.16.5", "1.21.5", "26.3"].map(javaLine) } }]) });
+write("procedure", "seat_switch", { title: "Seat switch", returnType: "none", program: program([{ block: "run_on_server", inputs: { do: ["1.16.5", "1.21.1", "1.21.5", "26.3"].map(javaLine) } }]) });
 write("key_binding", "seat_key", { triggerKey: "G", keyBindingName: "Switch seat", keyBindingCategoryKey: "misc", onKeyPressed: "seat_switch" });
 // G33: a gauge of three pictures driven by one number.
 write("procedure", "gauge_step", { title: "Gauge step", returnType: "number", program: program([

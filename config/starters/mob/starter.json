@@ -45,6 +45,7 @@
         0.5
       ]
     },
+    { "label": "place the ground", "op": "setblock", "pos": [4, 100, 4], "block": "minecraft:stone" },
     {
       "label": "summon the mob",
       "op": "command",
@@ -52,7 +53,7 @@
     },
     {
       "op": "wait",
-      "ticks": 20
+      "ticks": 100
     },
     {
       "label": "the mob is alive",

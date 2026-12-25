@@ -186,7 +186,7 @@ function DependenciesTab({ snapshot, mod, set, tabs }: TabProps) {
   const [resolving, setResolving] = useState(false);
   const [error, setError] = useState<string>();
   const saved = JSON.stringify(snapshot.project.mod.dependencies);
-  useEffect(() => void api.listEngines().then(setEngines), []);
+  useEffect(() => void api.listEngines().then((list) => setEngines(list.filter((e) => e.active))), []);
   useEffect(() => {
     let live = true;
     api.dependencyJars(snapshot.dir).then((next) => live && setJars(next), () => {});

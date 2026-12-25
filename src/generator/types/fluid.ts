@@ -1,9 +1,10 @@
 import type { Element } from "../../elements/model.ts";
-import { derivedConstant, idExpr, jfloat, jstr, pascal, qualify, str, tooltipMethod, vanillaTab1165 } from "../java.ts";
+import { derivedConstant, idExpr, jfloat, jstr, pascal, qualify, str, tooltipMethod, vanillaTab1165, withId, overrideModels } from "../java.ts";
 import { procedureCall, procedureMembers } from "../procedures.ts";
 import { modClassName, registryClassName } from "../registries.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile, TypeModule } from "../typeModule.ts";
 import { MAP_COLORS, TINT_COLORS, terracotta, tintSource } from "./block.ts";
+import { registryGet } from "../../procedures/nbt.ts";
 
 /**
  * Fluids: a source and a flowing fluid, their liquid block and bucket, registered together in <Mod>Fluids.
@@ -74,7 +75,7 @@ function soundExpr(env: GenEnv, sound: string): string {
   const id = idExpr(env, qualify(env, sound));
   return env.mc === "1.16.5"
     ? `net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${id})`
-    : `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getValue(${id})`;
+    : `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.${registryGet(env.mc)}(${id})`;
 }
 
 function element(fluid: Element, env: GenEnv): ElementContext {
@@ -93,7 +94,7 @@ function element(fluid: Element, env: GenEnv): ElementContext {
   ];
   if (bucket) {
     files.push({ path: `assets/${env.modId}/models/item/${id}_bucket.json`, json: JSON.stringify({ parent: "minecraft:item/generated", textures: { layer0: bucketTexture } }, null, 2) });
-    if (env.mc !== "1.16.5") files.push({ path: `assets/${env.modId}/items/${id}_bucket.json`, json: JSON.stringify({ model: { type: "minecraft:model", model: `${env.modId}:item/${id}_bucket` } }, null, 2) });
+    if (!overrideModels(env)) files.push({ path: `assets/${env.modId}/items/${id}_bucket.json`, json: JSON.stringify({ model: { type: "minecraft:model", model: `${env.modId}:item/${id}_bucket` } }, null, 2) });
   }
   const tagged = lava(fluid) ? "minecraft:lava" : env.loader !== "neoforge" ? "minecraft:water" : "";
   const r = refs(env, fluid);
@@ -286,7 +287,7 @@ function fluidClass(env: GenEnv, f: Element): JavaSourceFile {
   if (f.spawnParticles === true && drip) {
     const lookup = legacy
       ? `net.minecraftforge.registries.ForgeRegistries.PARTICLE_TYPES.getValue(${idExpr(env, qualify(env, drip))})`
-      : `net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getValue(${idExpr(env, qualify(env, drip))})`;
+      : `net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.${registryGet(env.mc)}(${idExpr(env, qualify(env, drip))})`;
     const simple = legacy ? "net.minecraft.particles.BasicParticleType" : "net.minecraft.core.particles.SimpleParticleType";
     members.push(`    @Override
     public ${n.particle} getDripParticle() {
@@ -512,7 +513,7 @@ function colorAt(env: GenEnv, tint: string, world: string, pos: string): string 
   if (tint === "Grass") return average("Grass");
   if (tint === "Foliage") return average("Foliage");
   if (tint === "Water") return average("Water");
-  if (tint === "Dry foliage" && !legacy) return average("DryFoliage");
+  if (tint === "Dry foliage" && !legacy && env.mc !== "1.21.1") return average("DryFoliage");
   const getter = { Sky: "Sky", Fog: "Fog", "Water fog": "WaterFog" }[tint];
   if (getter) {
     const level = "net.minecraft.client.Minecraft.getInstance().level";
@@ -658,8 +659,8 @@ function blockClass(env: GenEnv, f: Element): JavaSourceFile {
     const W = legacy ? "net.minecraft.world.World" : "net.minecraft.world.level.Level";
     const signature = legacy ? `public void entityInside(${S} state, ${W} world, ${names(env).pos} pos, net.minecraft.entity.Entity entity)`
       : env.mc === "26.3" ? `protected void entityInside(${S} state, ${W} world, ${names(env).pos} pos, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean intersects)`
-        : `protected void entityInside(${S} state, ${W} world, ${names(env).pos} pos, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects)`;
-    const sup = legacy ? "super.entityInside(state, world, pos, entity);" : env.mc === "26.3" ? "super.entityInside(state, world, pos, entity, effects, intersects);" : "super.entityInside(state, world, pos, entity, effects);";
+        : `protected void entityInside(${S} state, ${W} world, ${names(env).pos} pos, net.minecraft.world.entity.Entity entity${env.mc === "1.21.1" ? "" : ", net.minecraft.world.entity.InsideBlockEffectApplier effects"})`;
+    const sup = legacy || env.mc === "1.21.1" ? "super.entityInside(state, world, pos, entity);" : env.mc === "26.3" ? "super.entityInside(state, world, pos, entity, effects, intersects);" : "super.entityInside(state, world, pos, entity, effects);";
     members.push(`    @Override
     ${signature} {
         ${sup}
@@ -670,12 +671,13 @@ function blockClass(env: GenEnv, f: Element): JavaSourceFile {
   const opacity = Number(f.lightOpacity);
   const getter = legacy ? "net.minecraft.world.IBlockReader" : "net.minecraft.world.level.BlockGetter";
   const posT = names(env).pos;
+  const inWorld = legacy || env.mc === "1.21.1";
   if (opacity === 0) {
-    members.push(legacy
+    members.push(inWorld
       ? `    @Override\n    public boolean propagatesSkylightDown(${S} state, ${getter} world, ${posT} pos) {\n        return true;\n    }`
       : `    @Override\n    protected boolean propagatesSkylightDown(${S} state) {\n        return true;\n    }`);
   } else if (opacity !== 1) {
-    members.push(legacy
+    members.push(inWorld
       ? `    @Override\n    public int getLightBlock(${S} state, ${getter} world, ${posT} pos) {\n        return ${opacity};\n    }`
       : `    @Override\n    protected int ${env.mc === "26.3" ? "getLightDampening" : "getLightBlock"}(${S} state) {\n        return ${opacity};\n    }`);
   }
@@ -783,9 +785,9 @@ ${fluids.map((f) => {
     public static final net.neoforged.neoforge.registries.DeferredHolder<net.minecraft.world.level.material.Fluid, net.minecraft.world.level.material.FlowingFluid> ${C} = FLUIDS.register(${jstr(String(f.id))}, ${fluidClassOf(f)}.Source::new);
     public static final net.neoforged.neoforge.registries.DeferredHolder<net.minecraft.world.level.material.Fluid, net.minecraft.world.level.material.FlowingFluid> FLOWING_${C} = FLUIDS.register(${jstr(`flowing_${f.id}`)}, ${fluidClassOf(f)}.Flowing::new);
     public static final net.neoforged.neoforge.registries.DeferredBlock<net.minecraft.world.level.block.LiquidBlock> ${derivedConstant(C, "Block")} = BLOCKS.register(${jstr(String(f.id))},
-            id -> new ${blockClassOf(f)}(net.minecraft.world.level.block.state.BlockBehaviour.Properties.of().setId(${key("BLOCK", "id")})));${f.generateBucket === true ? `
+            id -> new ${blockClassOf(f)}(net.minecraft.world.level.block.state.BlockBehaviour.Properties.of()${withId(env, key("BLOCK", "id"))}));${f.generateBucket === true ? `
     public static final net.neoforged.neoforge.registries.DeferredItem<net.minecraft.world.item.Item> ${derivedConstant(C, "Bucket")} = ITEMS.register(${jstr(`${f.id}_bucket`)},
-            id -> new ${fluidClassOf(f)}.Bucket(new net.minecraft.world.item.Item.Properties().setId(${key("ITEM", "id")})));` : ""}`;
+            id -> new ${fluidClassOf(f)}.Bucket(new net.minecraft.world.item.Item.Properties()${withId(env, key("ITEM", "id"))}));` : ""}`;
 }).join("\n")}
 
     public static void register(net.neoforged.bus.api.IEventBus modBus) {
@@ -914,10 +916,15 @@ function neoForgeExtensions1215(env: GenEnv, f: Element): string {
   if (f.hasFog === true) {
     if (str(f.fogColor)) {
       const [red, green, blue] = rgb(str(f.fogColor));
-      members.push(`@Override public org.joml.Vector4f modifyFogColor(net.minecraft.client.Camera camera, float partialTick, net.minecraft.client.multiplayer.ClientLevel level, int renderDistance, float darkenWorldAmount, org.joml.Vector4f fluidFogColor) { return new org.joml.Vector4f(${red}F, ${green}F, ${blue}F, fluidFogColor.w); }`);
+      if (env.mc === "1.21.1") members.push(`@Override public org.joml.Vector3f modifyFogColor(net.minecraft.client.Camera camera, float partialTick, net.minecraft.client.multiplayer.ClientLevel level, int renderDistance, float darkenWorldAmount, org.joml.Vector3f fluidFogColor) { return new org.joml.Vector3f(${red}F, ${green}F, ${blue}F); }`);
+      else members.push(`@Override public org.joml.Vector4f modifyFogColor(net.minecraft.client.Camera camera, float partialTick, net.minecraft.client.multiplayer.ClientLevel level, int renderDistance, float darkenWorldAmount, org.joml.Vector4f fluidFogColor) { return new org.joml.Vector4f(${red}F, ${green}F, ${blue}F, fluidFogColor.w); }`);
     }
     const fog = fogCalls(env, f, "camera.getEntity()", "camera.getEntity().level()");
-    members.push(`@Override public net.minecraft.client.renderer.FogParameters modifyFogRender(net.minecraft.client.Camera camera, net.minecraft.client.renderer.FogRenderer.FogMode mode, float renderDistance, float partialTick, net.minecraft.client.renderer.FogParameters fog) {
+    if (env.mc === "1.21.1") members.push(`@Override public void modifyFogRender(net.minecraft.client.Camera camera, net.minecraft.client.renderer.FogRenderer.FogMode mode, float renderDistance, float partialTick, float nearDistance, float farDistance, com.mojang.blaze3d.shaders.FogShape shape) {
+                com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(${fog.start});
+                com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(Math.min(${fog.end}, renderDistance));
+            }`);
+    else members.push(`@Override public net.minecraft.client.renderer.FogParameters modifyFogRender(net.minecraft.client.Camera camera, net.minecraft.client.renderer.FogRenderer.FogMode mode, float renderDistance, float partialTick, net.minecraft.client.renderer.FogParameters fog) {
                 return new net.minecraft.client.renderer.FogParameters(${fog.start}, Math.min(${fog.end}, renderDistance), fog.shape(), fog.red(), fog.green(), fog.blue(), fog.alpha());
             }`);
   }

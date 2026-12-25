@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
-import { assert, connect } from "./client.ts";
+import { assert, connect, ENGINE_COUNT } from "./client.ts";
 
 const project = exampleProject();
 const mcp = await connect(project);
@@ -16,7 +16,7 @@ try {
   await mcp.call("write_procedure", { id: "big_one", program: { format: 1, variables: [], stacks: [{ x: 0, y: 0, blocks: [{ block: "start" }, { block: "return_void" }] }] } }, true);
   const summary = await mcp.call("project_summary");
   assert(summary.elements.byType.item === 2 && summary.elements.total >= 7, `project_summary counts (${JSON.stringify(summary.elements)})`);
-  assert(summary.engines.length === 5 && summary.engines.every((e: any) => typeof e.counts.ignoredFields === "number"), "project_summary has gaps for all 5 engines");
+  assert(summary.engines.length === ENGINE_COUNT && summary.engines.every((e: any) => typeof e.counts.ignoredFields === "number"), "project_summary has gaps for every engine");
   assert(typeof summary.problems.total === "number" && Array.isArray(summary.biggestProcedures), "project_summary problems and biggest procedures");
   const one = await mcp.call("project_summary", { engines: ["forge-1.16.5"] });
   assert(one.engines.length === 1 && one.engines[0].engine === "forge-1.16.5", "project_summary for one engine");

@@ -22,7 +22,8 @@ import type { ElementContext, GenEnv, ResourceFile, TypeModule } from "../typeMo
 
 type Json = Record<string, unknown>;
 type Row = Record<string, unknown>;
-const routers = ROUTERS as Record<string, Record<string, Json>>;
+/** Noise routers per generation; those of 1.21.1 are the same as in 1.21.5. */
+const routers = { ...ROUTERS, "1.21.1": ROUTERS["1.21.5"] } as Record<string, Record<string, Json>>;
 
 const KIND: Record<string, "overworld" | "nether" | "end" | "void"> = {
   "Normal world gen": "overworld", "Nether like gen": "nether", "End like gen": "end", "Void gen": "void",

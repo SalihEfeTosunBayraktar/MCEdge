@@ -17,5 +17,11 @@ export function engineRunStarted(run: EngineRun): () => void {
 export const engineBusyText = (engineId: string, generating = true): string | undefined =>
   engineBusyMessage(engineId, running, buildText, { generating });
 
+/** Why no Gradle process of this app can be stopped now: the first engine that is busy; undefined when all are free. */
+export const anyEngineBusyText = (): string | undefined => {
+  const [first] = running;
+  return first && engineBusyText(first.engine);
+};
+
 /** True while a client, server or debug client of the engine runs here. */
 export const engineGameRunning = (engineId: string): boolean => [...running].some((run) => run.engine === engineId && isGame(run));

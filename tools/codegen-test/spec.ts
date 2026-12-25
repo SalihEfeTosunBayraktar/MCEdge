@@ -177,13 +177,13 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
           else: [{ block: "if", inputs: { cond: { block: "logic_compare", fields: { op: "EQ" }, inputs: { a: { block: "math_arithmetic", fields: { op: "MODULO" }, inputs: { a: { block: "world_time" }, b: 20 } }, b: 0 } }, then: [{ block: "log", inputs: { text: "[nav] walking" } }] } }] } },
       ] } },
     ] }] } },
-    // Q263: entity_saved_*. Once per server tick the nearest entity around 0 100 0 (the pig the runtime script summons): when its
+    // Q263: entity_saved_*. Once per server tick the entity at 0.5 100 0.5 (the pig the runtime script summons; other probes' mobs stay out of reach): when its
     // saved logic "probe_set" is false it gets a number, a text and a logic value and logs "[data] wrote"; afterwards, once a second, it logs
     // "[data] read <number> <text> <logic> missing <number> <text> <logic>" (the last three are keys never written, so the defaults).
     // A second server run on the same world must log "read" with the saved values and never "wrote".
     data_probe: { title: "Entity data probe", returnType: "none", globalTrigger: "server_ticks", program: { format: 1, variables: [{ name: "mob", type: "entity" }], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
-      { block: "local_entity_set", fields: { var: "mob" }, inputs: { value: { block: "world_nearest_entity", inputs: { x: 0.5, y: 100, z: 0.5, range: 40 } } } },
+      { block: "local_entity_set", fields: { var: "mob" }, inputs: { value: { block: "world_nearest_entity", inputs: { x: 0.5, y: 100, z: 0.5, range: 1 } } } },
       { block: "if", inputs: { cond: { block: "entity_exists", inputs: { entity: dataMob }, }, then: [
         { block: "if_else", inputs: { cond: savedGet("logic", "probe_set"),
           then: [{ block: "if", inputs: { cond: { block: "logic_compare", fields: { op: "EQ" }, inputs: { a: { block: "math_arithmetic", fields: { op: "MODULO" }, inputs: { a: { block: "world_time" }, b: 20 } }, b: 0 } }, then: [
@@ -205,7 +205,7 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     hold_probe: { title: "Hold probe", returnType: "none", globalTrigger: "server_ticks", program: { format: 1, variables: [{ name: "mob", type: "entity" }, { name: "cart", type: "entity" }], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
       { block: "if", inputs: { cond: { block: "logic_compare", fields: { op: "EQ" }, inputs: { a: { block: "math_arithmetic", fields: { op: "MODULO" }, inputs: { a: { block: "world_time" }, b: 40 } }, b: 0 } }, then: [
-        { block: "local_entity_set", fields: { var: "mob" }, inputs: { value: { block: "world_spawn_entity_get", fields: { type: "minecraft:pig" }, inputs: { x: 0.5, y: 100, z: 0.5 } } } },
+        { block: "local_entity_set", fields: { var: "mob" }, inputs: { value: { block: "world_spawn_entity_get", fields: { type: "minecraft:pig" }, inputs: { x: 8.5, y: 100, z: 0.5 } } } },
         { block: "local_entity_set", fields: { var: "cart" }, inputs: { value: { block: "world_spawn_entity_get", fields: { type: "minecraft:minecart" }, inputs: { x: 3.5, y: 100, z: 0.5 } } } },
         { block: "player_set_hand_item", fields: { hand: "main" }, inputs: { entity: dataMob, itemstack: { block: "item_stack", fields: { item: "minecraft:diamond_pickaxe" }, inputs: { count: 1 } } } },
         { block: "player_set_hand_item", fields: { hand: "off" }, inputs: { entity: dataMob, itemstack: { block: "item_stack", fields: { item: "minecraft:torch" }, inputs: { count: 1 } } } },

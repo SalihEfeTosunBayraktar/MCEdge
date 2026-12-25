@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-fw$$}
 export RUN_SERVER_PROPERTIES="server-ip=127.0.0.1"
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 status=0
 for e in $E; do
   timeout 600 node tools/codegen-test/run.ts $e runServer tools/codegen-test/commands-firework.txt > /dev/null 2>&1

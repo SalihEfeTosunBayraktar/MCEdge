@@ -104,7 +104,7 @@ for (const lang of ["en", "tr"] as const) {
       await go("settings");
       await check("settings", s["settings.identity.change"]);
       await app.shot(evidence(`${OUT}/settings-${tag}.png`));
-      assert(await app.eval<number>(`document.querySelectorAll(".view [role=tablist] [role=tab]").length`) === 3, `${tag}: settings tabs`);
+      assert(await app.eval<number>(`document.querySelectorAll(".view [role=tablist] [role=tab]").length`) === 4, `${tag}: settings tabs (mod, dependencies, integrations, add-ons: Q454)`);
       await app.eval(`document.querySelectorAll(".view [role=tablist] [role=tab]")[1].click()`);
       await app.sleep(400);
       const dep = await app.eval<Frame>(FRAME);

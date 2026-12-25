@@ -10,6 +10,7 @@ import { str } from "./java.ts";
 import { readPngFile, writePng } from "./png.ts";
 import { fontIdOf, fontStyleJava } from "./fonts.ts";
 import type { GenEnv } from "./typeModule.ts";
+import { registryGet } from "../procedures/nbt.ts";
 
 /**
  * Status bubbles above players (Q206, Q214, Q216), one data-driven path for every engine.
@@ -182,7 +183,7 @@ export function storeNames(env: ProcEnv) {
     : {
       Entity: "net.minecraft.world.entity.Entity", ServerPlayer: "net.minecraft.server.level.ServerPlayer", ServerLevel: "net.minecraft.server.level.ServerLevel", Level: "net.minecraft.world.level.Level",
       server: "player.level().getServer()", level: "player.level()",
-      sound: (expr: string) => `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getValue(${id(expr)})`, SoundEvent: "net.minecraft.sounds.SoundEvent", source: "net.minecraft.sounds.SoundSource.PLAYERS",
+      sound: (expr: string) => `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.${registryGet(env.gen)}(${id(expr)})`, SoundEvent: "net.minecraft.sounds.SoundEvent", source: "net.minecraft.sounds.SoundSource.PLAYERS",
       parse: "com.google.gson.JsonParser.parseReader", logger: "com.mojang.logging.LogUtils.getLogger()",
     };
 }
@@ -504,7 +505,7 @@ export function renderNames(env: ProcEnv) {
   const v26 = env.gen === "26.3";
   return {
     Pose: "com.mojang.blaze3d.vertex.PoseStack", Buffers: v26 ? "net.minecraft.client.renderer.SubmitNodeCollector" : "net.minecraft.client.renderer.MultiBufferSource", Matrix: "org.joml.Matrix4f",
-    Vertex: "com.mojang.blaze3d.vertex.VertexConsumer", partial: "mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)",
+    Vertex: "com.mojang.blaze3d.vertex.VertexConsumer", partial: env.gen === "1.21.1" ? "mc.getTimer().getGameTimeDeltaPartialTick(false)" : "mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)",
     rotate: v26 ? "pose.rotate(mc.getEntityRenderDispatcher().camera.rotation());" : "pose.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());",
     vertex: "b.addVertex(m, x, y, z).setColor(255, 255, 255, alpha).setUv(u, v).setLight(FULL_BRIGHT);",
   };
@@ -563,6 +564,7 @@ ${vertex}
         pose.popPose();
     }`;
   }
+  const behind = env.gen === "1.21.1";
   return `${quadHead}
         ${R.Matrix} m = pose.last().pose();
         ${R.Vertex} b = buffers.getBuffer(net.minecraft.client.renderer.RenderType.text(net.minecraft.resources.ResourceLocation.parse(texture)));
@@ -578,10 +580,24 @@ ${vertex}
         pose.scale(size, size, 1.0F);
         ${F.component} text = ${F.text("raw", "style")};
         net.minecraft.client.gui.Font font = net.minecraft.client.Minecraft.getInstance().font;
-        font.drawInBatch(text, -font.width(text) / 2.0F, 0.0F, color, shadow, pose.last().pose(), buffers, net.minecraft.client.gui.Font.DisplayMode.NORMAL, background, light);
+        ${behind ? "backdrop(pose, buffers, -font.width(text) / 2.0F, font.width(text) / 2.0F, background, light);\n        " : ""}font.drawInBatch(text, -font.width(text) / 2.0F, 0.0F, color, shadow, pose.last().pose(), buffers, net.minecraft.client.gui.Font.DisplayMode.NORMAL, ${behind ? "0" : "background"}, light);
         pose.popPose();
-    }`;
+    }${behind ? backdropMethod(R) : ""}`;
 }
+
+/** 1.21.1: its font draws a text's background nearer than the text, which hides letters, so the background is a quad of its own. */
+const backdropMethod = (R: ReturnType<typeof renderNames>) => `
+
+    /** The background of a line of text from x0 to x1, behind the text and its shadow. */
+    private static void backdrop(${R.Pose} pose, ${R.Buffers} buffers, float x0, float x1, int color, int light) {
+        if (color >>> 24 == 0) return;
+        ${R.Matrix} m = pose.last().pose();
+        ${R.Vertex} b = buffers.getBuffer(net.minecraft.client.renderer.RenderType.textBackground());
+        b.addVertex(m, x0 - 1.0F, 9.0F, -0.01F).setColor(color).setLight(light);
+        b.addVertex(m, x1 + 1.0F, 9.0F, -0.01F).setColor(color).setLight(light);
+        b.addVertex(m, x1 + 1.0F, -1.0F, -0.01F).setColor(color).setLight(light);
+        b.addVertex(m, x0 - 1.0F, -1.0F, -0.01F).setColor(color).setLight(light);
+    }`;
 
 /** Where the renderer hooks into entity drawing, and the entry it calls with the pose at the entity's feet. */
 function hookMethods(env: ProcEnv): string {
@@ -599,6 +615,20 @@ function hookMethods(env: ProcEnv): string {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         boolean nameShown = event.getResult() != net.minecraftforge.eventbus.api.Event.Result.DENY && net.minecraft.client.Minecraft.renderNames() && entity != mc.getCameraEntity() && mc.getEntityRenderDispatcher().distanceToSqr(entity) <= 4096.0D;
         draw(event.getMatrixStack(), event.getRenderTypeBuffer(), entity.getBbHeight(), nameShown, entity.getId(), event.getPackedLight());
+    }`;
+  }
+  if (env.gen === "1.21.1") {
+    return `    public static void register() {
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.client.event.RenderLivingEvent.Post.class, event ->
+            render(event.getEntity(), event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight()));
+    }
+
+    /** After a living entity is drawn, the pose back at its feet: draws a player's bubble. */
+    private static void render(net.minecraft.world.entity.LivingEntity entity, ${R.Pose} pose, ${R.Buffers} buffers, int light) {
+        if (!(entity instanceof net.minecraft.world.entity.player.Player) || entity.isInvisible() || entity.isDiscrete()) return;
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        boolean nameShown = net.minecraft.client.Minecraft.renderNames() && entity != mc.getCameraEntity() && mc.getEntityRenderDispatcher().distanceToSqr(entity) <= 4096.0D;
+        draw(pose, buffers, entity.getBbHeight(), nameShown, entity.getId(), light);
     }`;
   }
   const v26 = env.gen === "26.3";

@@ -501,8 +501,8 @@ ${fabric ? `
         }
 
         @Override
-        public boolean hurtServer(net.minecraft.server.level.ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) {
-            return ${parent}.hurtServer(level, source, amount);
+        public boolean ${env.mc === "1.21.1" ? "hurt(" : "hurtServer(net.minecraft.server.level.ServerLevel level, "}net.minecraft.world.damagesource.DamageSource source, float amount) {
+            return ${parent}.${env.mc === "1.21.1" ? "hurt(" : "hurtServer(level, "}source, amount);
         }
 
 ${interact}

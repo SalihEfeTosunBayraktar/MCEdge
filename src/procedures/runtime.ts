@@ -2,6 +2,7 @@ import type { Loader } from "./blockTypes.ts";
 import { reindent, rlExpr, type CompiledProcedure, type GlobalVar, type ProcEnv, type Segment, type Transfer } from "./compile.ts";
 import { HELPERS, helperCode } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
+import { nbt } from "./nbt.ts";
 
 /**
  * Java sources every mod with procedures gets, per engine: the helper classes, the network packets of side
@@ -432,18 +433,18 @@ function tagRead(v: GlobalVar & { initial: string }, gen: Gen, registries: strin
   const legacy = gen === "1.16.5";
   const k = JSON.stringify(v.name);
   switch (v.type) {
-    case "number": return legacy ? `tag.contains(${k}) ? tag.getDouble(${k}) : ${initial(v, gen)}` : `tag.getDoubleOr(${k}, ${initial(v, gen)})`;
-    case "logic": return legacy ? `tag.contains(${k}) ? tag.getBoolean(${k}) : ${initial(v, gen)}` : `tag.getBooleanOr(${k}, ${initial(v, gen)})`;
+    case "number": return legacy ? `tag.contains(${k}) ? tag.getDouble(${k}) : ${initial(v, gen)}` : `${nbt(gen).double(k, initial(v, gen))}`;
+    case "logic": return legacy ? `tag.contains(${k}) ? tag.getBoolean(${k}) : ${initial(v, gen)}` : `${nbt(gen).boolean(k, initial(v, gen))}`;
     case "direction": return legacy
       ? `tag.contains(${k}) ? net.minecraft.util.Direction.byName(tag.getString(${k})) : ${initial(v, gen)}`
-      : `tag.contains(${k}) ? net.minecraft.core.Direction.byName(tag.getStringOr(${k}, "north")) : ${initial(v, gen)}`;
+      : `tag.contains(${k}) ? net.minecraft.core.Direction.byName(${nbt(gen).string(k, '"north"')}) : ${initial(v, gen)}`;
     case "itemstack": return legacy
       ? `tag.contains(${k}) ? net.minecraft.item.ItemStack.of(tag.getCompound(${k})) : ${initial(v, gen)}`
       : `tag.contains(${k}) ? net.minecraft.world.item.ItemStack.OPTIONAL_CODEC.parse(${registries}.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), tag.get(${k})).result().orElse(net.minecraft.world.item.ItemStack.EMPTY) : ${initial(v, gen)}`;
     case "blockstate": return legacy
       ? `tag.contains(${k}) ? net.minecraft.nbt.NBTUtil.readBlockState(tag.getCompound(${k})) : ${initial(v, gen)}`
-      : `tag.contains(${k}) ? net.minecraft.nbt.NbtUtils.readBlockState(net.minecraft.core.registries.BuiltInRegistries.BLOCK, tag.getCompoundOrEmpty(${k})) : ${initial(v, gen)}`;
-    default: return legacy ? `tag.contains(${k}) ? tag.getString(${k}) : ${initial(v, gen)}` : `tag.getStringOr(${k}, ${initial(v, gen)})`;
+      : `tag.contains(${k}) ? net.minecraft.nbt.NbtUtils.readBlockState(net.minecraft.core.registries.BuiltInRegistries.BLOCK${gen === "1.21.1" ? ".asLookup()" : ""}, ${nbt(gen).compound(k)}) : ${initial(v, gen)}`;
+    default: return legacy ? `tag.contains(${k}) ? tag.getString(${k}) : ${initial(v, gen)}` : `${nbt(gen).string(k, initial(v, gen))}`;
   }
 }
 
@@ -681,6 +682,14 @@ java.nio.file.Path folder = dim == net.minecraft.world.level.Level.OVERWORLD ? r
   const typeArgs = env.gen === "26.3"
     ? `${rlExpr(env, `${env.modId}:variables`)}, Data::create, CODEC, null`
     : `${JSON.stringify(id)}, Data::create, CODEC, null`;
+  const type = env.gen === "1.21.1"
+    ? `@Override
+public net.minecraft.nbt.CompoundTag save(net.minecraft.nbt.CompoundTag to, net.minecraft.core.HolderLookup.Provider registries) {
+return to.merge(tag);
+}
+static final net.minecraft.world.level.saveddata.SavedData.Factory<Data> TYPE = new net.minecraft.world.level.saveddata.SavedData.Factory<>(Data::create, (tag, registries) -> new Data(tag), null);`
+    : `static final com.mojang.serialization.Codec<Data> CODEC = net.minecraft.nbt.CompoundTag.CODEC.xmap(Data::new, data -> data.tag);
+static final net.minecraft.world.level.saveddata.SavedDataType<Data> TYPE = new net.minecraft.world.level.saveddata.SavedDataType<>(${typeArgs});`;
   return `public static final class Data extends net.minecraft.world.level.saveddata.SavedData {
 net.minecraft.nbt.CompoundTag tag;
 net.minecraft.core.RegistryAccess registries = net.minecraft.core.RegistryAccess.EMPTY;
@@ -693,16 +702,15 @@ this.tag = tag;
 static Data create() {
 return new Data();
 }
-static final com.mojang.serialization.Codec<Data> CODEC = net.minecraft.nbt.CompoundTag.CODEC.xmap(Data::new, data -> data.tag);
-static final net.minecraft.world.level.saveddata.SavedDataType<Data> TYPE = new net.minecraft.world.level.saveddata.SavedDataType<>(${typeArgs});
+${type}
 }
 static Data data(net.minecraft.world.level.LevelAccessor world, boolean map) {
 if (world != null && world.isClientSide()) return map ? clientMap : clientWorld;
 if (!(world instanceof net.minecraft.server.level.ServerLevel level)) return null;
 net.minecraft.server.level.ServerLevel target = map ? level.getServer().overworld() : level;
-Data data = target.getDataStorage().computeIfAbsent(Data.TYPE);
+Data data = target.getDataStorage().computeIfAbsent(${env.gen === "1.21.1" ? `Data.TYPE, ${JSON.stringify(id)}` : "Data.TYPE"});
 data.registries = target.registryAccess();
-if (!data.tag.getBooleanOr(LEGACY_FLAG, false)) importLegacy(target, data, map);
+if (!${nbt(env.gen, "data.tag").boolean("LEGACY_FLAG")}) importLegacy(target, data, map);
 return data;
 }
 static final String LEGACY_FLAG = "mcedge_legacy_imported";
@@ -715,8 +723,8 @@ java.nio.file.Path root = level.getServer().getWorldPath(net.minecraft.world.lev
 ${legacyFolder}
 java.nio.file.Path file = folder.resolve("data").resolve(${JSON.stringify(`${env.modId}_`)} + (map ? "mapvars" : "worldvars") + ".dat");
 if (!java.nio.file.Files.isRegularFile(file)) return;
-net.minecraft.nbt.CompoundTag legacy = net.minecraft.nbt.NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.unlimitedHeap()).getCompoundOrEmpty("data");
-for (String key : legacy.keySet()) if (!data.tag.contains(key)) data.tag.put(key, legacy.get(key).copy());
+net.minecraft.nbt.CompoundTag legacy = ${nbt(env.gen, "net.minecraft.nbt.NbtIo.readCompressed(file, net.minecraft.nbt.NbtAccounter.unlimitedHeap())").compound('"data"')};
+for (String key : legacy.${env.gen === "1.21.1" ? "getAllKeys" : "keySet"}()) if (!data.tag.contains(key)) data.tag.put(key, legacy.get(key).copy());
 } catch (java.io.IOException e) {
 // An unreadable old file is skipped; the variables keep their initial values.
 }
@@ -801,13 +809,13 @@ entity.getPersistentData().put(persistent ? ${persistentKey} : ${lifetimeKey}, t
 net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone.class, event -> {
 net.minecraft.nbt.CompoundTag from = event.getOriginal().getPersistentData();
 net.minecraft.nbt.CompoundTag to = event.getEntity().getPersistentData();
-to.put(${persistentKey}, from.getCompoundOrEmpty(${persistentKey}).copy());
-if (!event.isWasDeath()) to.put(${lifetimeKey}, from.getCompoundOrEmpty(${lifetimeKey}).copy());
+to.put(${persistentKey}, ${nbt(env.gen, "from").compound(persistentKey)}.copy());
+if (!event.isWasDeath()) to.put(${lifetimeKey}, ${nbt(env.gen, "from").compound(lifetimeKey)}.copy());
 });
 }
 static net.minecraft.nbt.CompoundTag playerTag(net.minecraft.world.entity.Entity entity, boolean persistent) {
 if (entity.level().isClientSide()) return persistent ? clientPersistent : clientLifetime;
-return entity.getPersistentData().getCompoundOrEmpty(persistent ? ${persistentKey} : ${lifetimeKey});
+return ${nbt(env.gen, "entity.getPersistentData()").compound(`persistent ? ${persistentKey} : ${lifetimeKey}`)};
 }
 static void savePlayerTag(net.minecraft.world.entity.Entity entity, boolean persistent, net.minecraft.nbt.CompoundTag tag) {
 if (entity.level().isClientSide()) return;

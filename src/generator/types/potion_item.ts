@@ -2,6 +2,7 @@ import type { Element } from "../../elements/model.ts";
 import { idExpr, list, qualify, str } from "../java.ts";
 import { registeredHolder, registeredValue, registryClass } from "../registries.ts";
 import type { ElementContext, GenEnv, ResourceFile, TypeModule } from "../typeModule.ts";
+import { registryHolder } from "../../procedures/nbt.ts";
 
 /**
  * Potions: a Potion registered in <Mod>Potions with its effect instances, named for the potion, splash potion,
@@ -17,7 +18,7 @@ function effectRef(env: GenEnv, ref: string): string {
   const own = (env.generated.potion_effect ?? []).some((e) => `${env.modId}:${e.id}` === id);
   const constant = id.slice(id.indexOf(":") + 1).toUpperCase();
   if (env.mc === "1.16.5") return own ? registeredValue(env, "MobEffects", constant) : `net.minecraftforge.registries.ForgeRegistries.POTIONS.getValue(${idExpr(env, id)})`;
-  return own ? registeredHolder(env, "MobEffects", constant) : `net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.get(${idExpr(env, id)}).orElseThrow()`;
+  return own ? registeredHolder(env, "MobEffects", constant) : `net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.${registryHolder(env.mc)}(${idExpr(env, id)}).orElseThrow()`;
 }
 
 function element(potion: Element, env: GenEnv): ElementContext {

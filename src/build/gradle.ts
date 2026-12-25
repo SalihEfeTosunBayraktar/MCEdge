@@ -4,6 +4,7 @@ import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { engineGradleHome, gameFilesMissing, markPrepared } from "../engines/manager.ts";
 import type { Engine } from "../engines/registry.ts";
 import { toolchainPath } from "../engines/toolchains.ts";
 import { memoryLimits, readPerformancePrefs } from "../performance.ts";
@@ -33,17 +34,21 @@ export interface GradleSetup {
   installations: string[];
   /** Ask for Gradle's configuration cache (engines whose plugin supports it, Q467); a build it breaks is run again without. */
   configurationCache?: boolean;
+  /** Gradle home of an engine that keeps its downloads apart (src/engines/manager.ts); the user's own when left out. */
+  gradleUserHome?: string;
 }
 
 /** Gradle setup for a project generated from an engine (managed Gradle and JDKs). */
 export function engineSetup(engine: Engine, projectDir: string): GradleSetup {
   const gradleHome = toolchainPath("gradle", engine.gradle.version);
+  const gradleUserHome = engineGradleHome(engine);
   return {
     projectDir,
     launcher: join(gradleHome, "bin", process.platform === "win32" ? "gradle.bat" : "gradle"),
     javaHome: toolchainPath("jdk", engine.gradle.jdk),
     installations: [toolchainPath("jdk", engine.java)],
     configurationCache: engine.gradle.configurationCache === true,
+    ...(gradleUserHome ? { gradleUserHome } : {}),
   };
 }
 
@@ -72,7 +77,7 @@ const launchersUsed = new Map<string, string>();
  * The app and the MCP server call this once: their daemons go into a registry of this process, stay warm 20 minutes
  * between builds and are stopped when the process ends. Registries of ended processes are removed.
  */
-export function ownGradleDaemons(name: "app" | "mcp"): void {
+export function ownGradleDaemons(name: "app" | "mcp" | "cli"): void {
   if (daemons.owned) return;
   daemons = { registry: join(DAEMON_BASE, `${name}-${process.pid}`), idleMs: 20 * 60_000, owned: true };
   pruneRegistries();
@@ -130,6 +135,19 @@ const noConfigurationCache = new Set<string>();
 const CONFIGURATION_CACHE_FAILED = /Configuration cache problems found|configuration cache (?:state could not be cached|entry)|ConfigurationCacheProblemsException|cannot (?:be )?serialize/i;
 
 /**
+ * ModDevGradle fetches the game's files with a tool that asks for Java 21 whatever the project uses, so an engine on a newer
+ * Java failed its first run on a computer without a Java 21. The tool runs on the project's own newer Java.
+ */
+const GAME_FILES_JAVA = `allprojects {
+  tasks.configureEach { task ->
+    if (task.name != 'downloadAssets' || !task.hasProperty('javaExecutable')) return
+    def toolchain = project.extensions.findByName('java')?.toolchain
+    if (toolchain?.languageVersion?.orNull?.asInt() > 21) task.javaExecutable = project.extensions.getByName('javaToolchains').launcherFor(toolchain).map { it.executablePath.asFile.absolutePath }
+  }
+}
+`;
+
+/**
  * Run tasks (runClient, runServer, ...) get this init script: the game JVM carries -Dmcedge.run=<token> (token from the
  * MCEDGE_RUN environment of the launcher, read when the task runs), so the game of one run can be found among all Java
  * processes. The script's text never changes, so it does not invalidate the configuration cache.
@@ -146,14 +164,26 @@ allprojects {
     if (name.startsWith('run')) jvmArgumentProviders.add(new McedgeRunMarker())
   }
 }
-`;
+${GAME_FILES_JAVA}`;
 const RUN_TASK = /^run[A-Z]\w*$|^run$/;
 
-function markerScript(setup: GradleSetup): string {
-  const file = logPath(setup, "mcedge-run-marker.gradle");
-  if (!existsSync(file) || readFileSync(file, "utf8") !== MARKER_SCRIPT) writeFileSync(file, MARKER_SCRIPT);
+function initScript(setup: GradleSetup, name: string, text: string): string {
+  const file = logPath(setup, name);
+  if (!existsSync(file) || readFileSync(file, "utf8") !== text) writeFileSync(file, text);
   return file;
 }
+
+/** Fetches the libraries only a run puts on the class path (ModDevGradle's launcher): Gradle downloads them when a task reads them. */
+const RUN_LIBRARIES_TASK = "mcedgeRunLibraries";
+const RUN_LIBRARIES_SCRIPT = `// Written by MCEdge: downloads the libraries of a test run together with the first build.
+allprojects {
+  tasks.register('${RUN_LIBRARIES_TASK}') {
+    def libraries = project.files({ project.configurations.findByName('runtimeClasspath') ?: [] })
+    inputs.files(libraries)
+    doLast { libraries.files }
+  }
+}
+${GAME_FILES_JAVA}`;
 
 /** Java processes whose command line carries the marker of one run (asynchronous: the app's main process must not stall). */
 function markedJvms(token: string): Promise<number[]> {
@@ -183,15 +213,22 @@ function killTree(pid: number): void {
   }
 }
 
-/** Builds a project; output streams to `onLine` and mcedge-build.log. */
+/**
+ * Builds a project; output streams to `onLine` and mcedge-build.log. The first build in an engine's own Gradle home also
+ * fetches what only a run needs, above all the game's files: else the first run would start with that download.
+ */
 export async function buildTarget(engine: Engine, projectDir: string, onLine: (line: string) => void = () => {}, onStart?: (run: GradleRun) => void): Promise<BuildResult> {
-  return buildProject(engineSetup(engine, projectDir), onLine, onStart);
+  const setup = engineSetup(engine, projectDir);
+  const tasks = gameFilesMissing(engine) ? ["-I", initScript(setup, "mcedge-run-libraries.gradle", RUN_LIBRARIES_SCRIPT), "build", ...(engine.gradle.runTasks ?? []), RUN_LIBRARIES_TASK] : "build";
+  const result = await buildProject(setup, onLine, onStart, tasks);
+  if (result.ok) markPrepared(engine);
+  return result;
 }
 
 /** `onStart` gets the running Gradle process, so a caller can stop it (Build & run > Cancel task). */
-export async function buildProject(setup: GradleSetup, onLine: (line: string) => void = () => {}, onStart?: (run: GradleRun) => void): Promise<BuildResult> {
+export async function buildProject(setup: GradleSetup, onLine: (line: string) => void = () => {}, onStart?: (run: GradleRun) => void, tasks: string | string[] = "build"): Promise<BuildResult> {
   const logFile = logPath(setup, "mcedge-build.log");
-  const run = runGradle(setup, "build", logFile, onLine);
+  const run = runGradle(setup, tasks, logFile, onLine);
   onStart?.(run);
   const exitCode = await run.done;
   return { ok: exitCode === 0, exitCode, jar: findJar(setup.projectDir), logFile };
@@ -237,7 +274,7 @@ export function runGradle(setup: GradleSetup, task: string | string[], logFile: 
   const tasks = Array.isArray(task) ? task : [task];
   // A run of the game: its JVM is marked, see MARKER_SCRIPT.
   const token = tasks.some((t) => RUN_TASK.test(t)) ? randomBytes(6).toString("hex") : undefined;
-  const baseArgs = [...(token ? ["-I", markerScript(setup)] : []), ...tasks, ...daemonArgs(), "--console=plain", `-Dorg.gradle.java.installations.paths=${setup.installations.join(",")}`,
+  const baseArgs = [...(token ? ["-I", initScript(setup, "mcedge-run-marker.gradle", MARKER_SCRIPT)] : []), ...tasks, ...daemonArgs(), "--console=plain", `-Dorg.gradle.java.installations.paths=${setup.installations.join(",")}`,
     // Light mode (Q250): the heap limit of the Gradle JVM; it replaces the project's org.gradle.jvmargs (no space in the value: the launcher is a .bat run through cmd.exe).
     ...(gradleMb ? [`-Dorg.gradle.jvmargs=-Xmx${gradleMb}m`] : [])];
   const isWindows = process.platform === "win32";
@@ -264,7 +301,7 @@ export function runGradle(setup: GradleSetup, task: string | string[], logFile: 
     // A .bat cannot be spawned directly; run it through cmd.exe instead of shell: true (unescaped args).
     const [command, commandArgs] = isWindows ? ["cmd.exe", ["/d", "/c", setup.launcher, ...args]] : [setup.launcher, args];
     // No stdin: Gradle forwards it to the daemon and complains when the daemon is already gone at the end of input.
-    const proc = spawn(command, commandArgs, { cwd: setup.projectDir, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, JAVA_HOME: setup.javaHome, GRADLE_OPTS: gradleOpts, ...(token ? { MCEDGE_RUN: token } : {}) } });
+    const proc = spawn(command, commandArgs, { cwd: setup.projectDir, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, JAVA_HOME: setup.javaHome, GRADLE_OPTS: gradleOpts, ...(setup.gradleUserHome ? { GRADLE_USER_HOME: setup.gradleUserHome } : {}), ...(token ? { MCEDGE_RUN: token } : {}) } });
     child = proc;
     let daemonLost = false;
     let gameRan = false;

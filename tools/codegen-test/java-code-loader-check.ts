@@ -15,6 +15,7 @@ import { validateProject } from "../../src/ir/validate.ts";
 import { newElement } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { makeTempDir } from "../test-temp.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -24,7 +25,7 @@ writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: 
 const type = typeRegistry().byId.get("procedure")!;
 mkdirSync(join(dir, "elements", type.folder), { recursive: true });
 
-const GENS = ["1.16.5", "1.21.5", "26.3"];
+const GENS = ["1.16.5", "1.21.1", "1.21.5", "26.3"];
 const LOADERS = ["legacy", "any", "neoforge", "forge", "fabric"]; // legacy: no loader field at all
 // Inferred: no loader field or "any", the loader comes from the code (code) or the imports field (imports).
 const INFERRED: { name: string; code: string; imports: string; loader?: string; expect: string }[] = [
@@ -52,8 +53,8 @@ writeFileSync(join(dir, "elements", type.folder, "loader_probe.json"), JSON.stri
   program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" }, ...blocks] }] },
 }, null, 2));
 
-const engines = listEngines().map((e) => ({ id: e.id, loader: e.loader, gen: e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft.startsWith("1.21") ? "1.21.5" : "26.3" }));
-assert.equal(engines.length, 5);
+const engines = listEngines().map((e) => ({ id: e.id, loader: e.loader, gen: genOf(e.minecraft) }));
+assert.equal(engines.length, 6);
 const javaDir = `src/main/java/${pkg.replaceAll(".", "/")}/procedures`;
 for (const e of engines) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });

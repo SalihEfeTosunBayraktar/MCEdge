@@ -68,14 +68,15 @@ for (const e of listEngines()) {
   const carRenderer = read("client/CarLivingEntityRenderer.java");
   const jeepRenderer = read("client/JeepLivingEntityRenderer.java");
   const legacy = e.id === "forge-1.16.5";
+  const old = e.minecraft === "1.21.1";
   const v26 = e.id.endsWith("26.3");
   for (const [name, src] of [["car", car], ["jeep", jeep], ["boat", boat], ["plane", plane], ["old plane", oldPlane]] as const) {
     assert.match(src, /private void mcedgeDrive\(\)/, `${e.id}: ${name} drives`);
     assert.match(src, /public void travel\([\w.]+ direction\) \{[\s\S]*?this\.mcedgeDrive\(\);/, `${e.id}: ${name}: the server drives in travel`);
     // The driver's client moves it too, as the authoritative side for that move, and keeps its own place.
     assert.match(src, /public void aiStep\(\) \{\s*if \(this\.mcedgeDrivenHere\(\)\) \{\s*(\/\/[^\n]*\s*)?this\.mcedgeDrivingHere = true;\s*this\.mcedgeDrive\(\);/, `${e.id}: ${name}: the driver's client drives`);
-    assert.match(src, legacy ? /public boolean isControlledByLocalInstance\(\) \{\s*return this\.mcedgeDrivingHere/ : /protected boolean isLocalClientAuthoritative\(\) \{\s*return this\.mcedgeDrivingHere/, `${e.id}: ${name}: authoritative while it drives`);
-    assert.match(src, v26 ? /createInterpolationHandler\(\)[\s\S]*mcedgeKeepsOwnPlace/ : legacy ? /public void lerpTo\([\s\S]*?mcedgeKeepsOwnPlace/ : /this\.interpolation = new net\.minecraft\.world\.entity\.InterpolationHandler\(this\)[\s\S]*?mcedgeKeepsOwnPlace/, `${e.id}: ${name}: keeps its own place`);
+    assert.match(src, legacy || old ? /public boolean isControlledByLocalInstance\(\) \{\s*return this\.mcedgeDrivingHere/ : /protected boolean isLocalClientAuthoritative\(\) \{\s*return this\.mcedgeDrivingHere/, `${e.id}: ${name}: authoritative while it drives`);
+    assert.match(src, v26 ? /createInterpolationHandler\(\)[\s\S]*mcedgeKeepsOwnPlace/ : legacy || old ? /public void lerpTo\([\s\S]*?mcedgeKeepsOwnPlace/ : /this\.interpolation = new net\.minecraft\.world\.entity\.InterpolationHandler\(this\)[\s\S]*?mcedgeKeepsOwnPlace/, `${e.id}: ${name}: keeps its own place`);
     assert.match(src, /lerpMotion\(/, `${e.id}: ${name}: no server motion while it drives here`);
     assert.ok(!/\bfly\(|planeSpeed|getLastClientInput\(\)\.left\(\) == [^;]*\? 0\.0F : \(passenger/.test(src), `${e.id}: ${name}: no old flight or strafing code`);
   }

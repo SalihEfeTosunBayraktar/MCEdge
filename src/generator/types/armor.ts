@@ -1,5 +1,5 @@
 import type { Element } from "../../elements/model.ts";
-import { attributeMethod1165, idExpr, ingredientExpr, list, modifierRows, qualify, str, SLOT_GROUPS, vanillaTab1165, itemExpr } from "../java.ts";
+import { attributeId, attributeMethod1165, idExpr, ingredientExpr, list, modifierRows, qualify, str, SLOT_GROUPS, vanillaTab1165, itemExpr } from "../java.ts";
 import { itemRows, itemTraits, override } from "../itemTraits.ts";
 import type { Context } from "../render.ts";
 import { modelExists, modelOutputs } from "../mob/models.ts";
@@ -9,6 +9,7 @@ import { hookListeners } from "../../procedures/fabricHooks.ts";
 import { tooltipProcedureMember } from "../tooltips.ts";
 import { boneIndex, legacyWornMembers, wornModelsClass, wornModelsSource, type Slot, type WornPiece } from "../wornModels.ts";
 import type { ElementContext, GenEnv, TagEntry, TypeModule } from "../typeModule.ts";
+import { registryHolder } from "../../procedures/nbt.ts";
 
 /** Armor pieces: field prefix, registry suffix, ArmorType (1.21+), EquipmentSlotType (1.16.5), MCreator base durability. */
 const PIECES = [
@@ -21,6 +22,7 @@ const SUFFIX: Record<string, string> = { helmet: "helmet", body: "chestplate", l
 
 function element(armor: Element, env: GenEnv): ElementContext {
   const legacy = env.mc === "1.16.5";
+  const old = env.mc === "1.21.1";
   const id = armor.id;
   const pieces = PIECES.filter((p) => armor[`enable${p.field}`] === true);
   const repairs = itemRows(armor.repairItems);
@@ -46,13 +48,25 @@ function element(armor: Element, env: GenEnv): ElementContext {
         public float getKnockbackResistance() { return ${Number(armor.knockbackResistance)}F; }
     };`;
     if (layer1) textures.push({ from: layer1, to: `models/armor/${id}_layer_1` }, { from: layer2, to: `models/armor/${id}_layer_2` });
+  } else if (old) {
+    const T = "net.minecraft.world.item.ArmorItem.Type";
+    const defense = PIECES.map((p) => `${T}.${p.type}, ${Number(armor[p.defense])}`).join(", ");
+    material = `public static final net.minecraft.core.Holder<net.minecraft.world.item.ArmorMaterial> MATERIAL = net.minecraft.core.Holder.direct(new net.minecraft.world.item.ArmorMaterial(
+            java.util.Map.of(${defense}, ${T}.BODY, 0),
+            ${armor.enchantability},
+            ${sound ? `net.minecraft.core.Holder.direct(net.minecraft.sounds.SoundEvent.createVariableRangeEvent(${idExpr(env, qualify(env, sound))}))` : "net.minecraft.sounds.SoundEvents.ARMOR_EQUIP_GENERIC"},
+            () -> net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, ${idExpr(env, repairTag)})),
+            java.util.List.of(new net.minecraft.world.item.ArmorMaterial.Layer(${idExpr(env, `${env.modId}:${id}`)})),
+            ${Number(armor.toughness)}F, ${Number(armor.knockbackResistance)}F));`;
+    tags.push({ registry: "item", tag: repairTag, value: "" }, ...repairs.map((r) => ({ registry: "item", tag: repairTag, value: qualify(env, r) })));
+    if (layer1) textures.push({ from: layer1, to: `models/armor/${id}_layer_1` }, { from: layer2, to: `models/armor/${id}_layer_2` });
   } else {
     const eq = "net.minecraft.world.item.equipment";
     const defense = PIECES.map((p) => `${eq}.ArmorType.${p.type}, ${Number(armor[p.defense])}`).join(", ");
     material = `public static final ${eq}.ArmorMaterial MATERIAL = new ${eq}.ArmorMaterial(${Number(armor.maxDamage)},
             java.util.Map.of(${defense}, ${eq}.ArmorType.BODY, 0),
             ${armor.enchantability},
-            ${sound ? `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.get(${idExpr(env, qualify(env, sound))}).orElseThrow()` : "net.minecraft.sounds.SoundEvents.ARMOR_EQUIP_GENERIC"},
+            ${sound ? `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.${registryHolder(env.mc)}(${idExpr(env, qualify(env, sound))}).orElseThrow()` : "net.minecraft.sounds.SoundEvents.ARMOR_EQUIP_GENERIC"},
             ${Number(armor.toughness)}F, ${Number(armor.knockbackResistance)}F,
             net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, ${idExpr(env, repairTag)}),
             net.minecraft.resources.ResourceKey.create(${eq}.EquipmentAssets.ROOT_ID, ${idExpr(env, `${env.modId}:${id}`)}));`;
@@ -87,14 +101,22 @@ function element(armor: Element, env: GenEnv): ElementContext {
         members.push(override("public boolean makesPiglinsNeutral(net.minecraft.item.ItemStack stack, net.minecraft.entity.LivingEntity wearer)", "return true;"));
       }
     } else {
-      props.unshift(`.humanoidArmor(MATERIAL, net.minecraft.world.item.equipment.ArmorType.${p.type})`);
-      if (modifiers.length) {
+      const attrs = "net.minecraft.world.entity.ai.attributes";
+      const added = modifiers.flatMap((m, i) => {
+        const attribute = attributeId(env, pieceId, m.attribute);
+        return attribute ? [`\n                    .withModifierAdded(net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.${registryHolder(env.mc)}(${idExpr(env, attribute)}).orElseThrow(), new ${attrs}.AttributeModifier(${idExpr(env, `${env.modId}:${pieceId}_${i}`)}, ${m.amount}, ${attrs}.AttributeModifier.Operation.${m.operation}), net.minecraft.world.entity.EquipmentSlotGroup.${SLOT_GROUPS[m.slot]})`] : [];
+      });
+      if (old) props.unshift(`.durability(net.minecraft.world.item.ArmorItem.Type.${p.type}.getDurability(${Number(armor.maxDamage)}))`);
+      else props.unshift(`.humanoidArmor(MATERIAL, net.minecraft.world.item.equipment.ArmorType.${p.type})`);
+      if (old && modifiers.length) {
+        members.push(override("public net.minecraft.world.item.component.ItemAttributeModifiers getDefaultAttributeModifiers()", `return super.getDefaultAttributeModifiers()${added.join("")};`));
+      } else if (modifiers.length) {
         // attributes() replaces the armor values humanoidArmor() set, so they are taken from the material first.
-        const attrs = "net.minecraft.world.entity.ai.attributes";
-        const added = modifiers.map((m, i) => `\n                    .withModifierAdded(net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.get(${idExpr(env, qualify(env, m.attribute))}).orElseThrow(), new ${attrs}.AttributeModifier(${idExpr(env, `${env.modId}:${pieceId}_${i}`)}, ${m.amount}, ${attrs}.AttributeModifier.Operation.${m.operation}), net.minecraft.world.entity.EquipmentSlotGroup.${SLOT_GROUPS[m.slot]})`);
         props.push(`.attributes(MATERIAL.createAttributes(net.minecraft.world.item.equipment.ArmorType.${p.type})${added.join("")})`);
       }
-      if (armor[`${p.key}PiglinNeutral`] === true) tags.push({ registry: "item", tag: "minecraft:piglin_safe_armor", value: self });
+      if (old && armor[`${p.key}PiglinNeutral`] === true) {
+        members.push(override("public boolean makesPiglinsNeutral(net.minecraft.world.item.ItemStack stack, net.minecraft.world.entity.LivingEntity wearer)", "return true;"));
+      } else if (armor[`${p.key}PiglinNeutral`] === true) tags.push({ registry: "item", tag: "minecraft:piglin_safe_armor", value: self });
       tags.push({ registry: "item", tag: `minecraft:${{ helmet: "head", body: "chest", leggings: "leg", boots: "foot" }[p.key]}_armor`, value: self });
     }
     tags.push(...traits.tags);
@@ -103,16 +125,16 @@ function element(armor: Element, env: GenEnv): ElementContext {
     if (wornPiece) {
       worn.push(wornPiece.piece);
       textures.push({ from: wornPiece.from, to: wornPiece.piece.texture });
-      if (legacy) members.push(legacyWornMembers(env, wornPiece.piece));
+      if (legacy || old) members.push(legacyWornMembers(env, wornPiece.piece));
     }
     return {
       pieceId,
       pieceConstant: pieceId.toUpperCase(),
       pieceClass: p.field,
-      pieceSuper: legacy ? "net.minecraft.item.ArmorItem" : "net.minecraft.world.item.Item",
+      pieceSuper: legacy ? "net.minecraft.item.ArmorItem" : old ? "net.minecraft.world.item.ArmorItem" : "net.minecraft.world.item.Item",
       pieceArgs: legacy
         ? `MATERIAL, net.minecraft.inventory.EquipmentSlotType.${p.slot}, ${["properties", ...props].join("\n                    ")}`
-        : ["properties", ...props].join("\n                    "),
+        : `${old ? `MATERIAL, net.minecraft.world.item.ArmorItem.Type.${p.type}, ` : ""}${["properties", ...props].join("\n                    ")}`,
       pieceMembers: members.join("").replaceAll("\n    ", "\n        "),
       vanillaTab: vanillaTab1165(env, armor.creativeTabs),
       itemModelJson: JSON.stringify({ parent: itemModel(env, armor, p.key, pieceId), textures: { layer0: `${env.modId}:item/${pieceId}` } }, null, 2),
@@ -149,7 +171,11 @@ function pieceProcedures(env: GenEnv, armor: Element, p: (typeof PIECES)[number]
       ? override(`public void onArmorTick(${stack} itemstack, net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity)`,
         `super.onArmorTick(itemstack, world, entity);
         if (!world.isClientSide()) ${tick};`)
-      : override(`public void inventoryTick(${stack} itemstack, net.minecraft.server.level.ServerLevel world, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot slot)`,
+      : env.mc === "1.21.1"
+        ? override(`public void inventoryTick(${stack} itemstack, net.minecraft.world.level.Level world, net.minecraft.world.entity.Entity entity, int index, boolean selected)`,
+          `super.inventoryTick(itemstack, world, entity, index, selected);
+        if (!world.isClientSide() && entity instanceof net.minecraft.world.entity.LivingEntity living && living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.${p.slot}) == itemstack) ${tick};`)
+        : override(`public void inventoryTick(${stack} itemstack, net.minecraft.server.level.ServerLevel world, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot slot)`,
         `super.inventoryTick(itemstack, world, entity, slot);
         if (slot == net.minecraft.world.entity.EquipmentSlot.${p.slot}) ${tick};`));
   }

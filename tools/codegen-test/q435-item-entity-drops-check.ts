@@ -101,15 +101,18 @@ proc("player_stack_empty", "logic", [{ block: "return_logic", inputs: { value: {
 // ---- Generated code on every engine
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
 // The engine's real item API per engine: what the insert helper must call.
+/** NeoForge's item handler API, the same on 1.21.1 and 1.21.5. */
+const NEOFORGE_121 = [/level\.getCapability\(net\.neoforged\.neoforge\.capabilities\.Capabilities\.ItemHandler\.BLOCK, pos\(x, y, z\), side\)/, /net\.neoforged\.neoforge\.items\.ItemHandlerHelper\.insertItem\(handler, stack\.copy\(\), false\)/];
 const INSERT: Record<string, RegExp[]> = {
   "forge-1.16.5": [/entity\.getCapability\(net\.minecraftforge\.items\.CapabilityItemHandler\.ITEM_HANDLER_CAPABILITY, side\)/, /net\.minecraftforge\.items\.ItemHandlerHelper\.insertItem\(handler, result\[0\], false\)/],
-  "neoforge-1.21.5": [/level\.getCapability\(net\.neoforged\.neoforge\.capabilities\.Capabilities\.ItemHandler\.BLOCK, pos\(x, y, z\), side\)/, /net\.neoforged\.neoforge\.items\.ItemHandlerHelper\.insertItem\(handler, stack\.copy\(\), false\)/],
+  "neoforge-1.21.1": NEOFORGE_121,
+  "neoforge-1.21.5": NEOFORGE_121,
   "neoforge-26.3": [/level\.getCapability\(net\.neoforged\.neoforge\.capabilities\.Capabilities\.Item\.BLOCK, pos\(x, y, z\), side\)/, /net\.neoforged\.neoforge\.transfer\.ResourceHandlerUtil\.insertStacking\(handler, net\.neoforged\.neoforge\.transfer\.item\.ItemResource\.of\(stack\), stack\.getCount\(\), transaction\)/],
   "fabric-1.21.5": [/net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemStorage\.SIDED\.find\(level, pos\(x, y, z\), side\)/, /StorageUtil\.tryInsertStacking\(storage, net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemVariant\.of\(stack\), stack\.getCount\(\), transaction\)/],
   "fabric-26.3": [/net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemStorage\.SIDED\.find\(level, pos\(x, y, z\), side\)/, /StorageUtil\.tryInsertStacking\(storage, net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemVariant\.of\(stack\), stack\.getCount\(\), transaction\)/],
 };
 const engines = listEngines();
-assert.equal(engines.length, 5, "five engines");
+assert.equal(engines.length, 6, "six engines");
 for (const e of engines) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);

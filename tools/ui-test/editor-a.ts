@@ -114,7 +114,7 @@ for (const lang of ["en", "tr"] as const) {
         return { folds: sec.querySelectorAll(".fgp.fold").length, closed: sec.querySelectorAll(".fgp.fold.closed .fgtoggle[aria-expanded=false]").length,
           inner: sec.querySelectorAll(".fgp.fold .fgp").length, heading: head?.textContent ?? "", headingIsButton: !!head?.closest("button"), fields: sec.querySelectorAll(".frow").length };
       })()`);
-      assert(fold.folds === 9 && fold.closed === 9 && fold.inner === 0, `${tag}: nine advanced folds, closed, none nested: ${JSON.stringify(fold)}`);
+      assert(fold.folds === 10 && fold.closed === 10 && fold.inner === 0, `${tag}: ten advanced folds, closed, none nested: ${JSON.stringify(fold)}`);
       assert(fold.heading.length > 0 && !fold.headingIsButton, `${tag}: Block features is a plain heading: ${JSON.stringify(fold)}`);
       assert(fold.fields === 0, `${tag}: folded groups show no fields: ${fold.fields}`);
       await app.click(`.pgsec[data-page=extra] .fgtoggle`);

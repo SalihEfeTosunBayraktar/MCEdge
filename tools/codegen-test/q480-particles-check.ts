@@ -58,7 +58,7 @@ const JAVA: Record<string, { level: string; describe: string }> = {
   },
 };
 const CASES = [["minecraft:dust", "#00FF00", "2", ""], ["minecraft:dust", "", "1", ""], ["minecraft:dust_color_transition", "#FF0000", "1", "#0000FF"], ["minecraft:block", "", "1", "minecraft:gold_block"], ["minecraft:item", "", "1", "minecraft:diamond"], ["minecraft:entity_effect", "#3366FF", "1", ""], ["minecraft:flame", "#123456", "1", ""]];
-for (const gen of ["1.16.5", "1.21.5", "26.3"]) {
+for (const gen of ["1.16.5", "1.21.1", "1.21.5", "26.3"]) {
   const java = JAVA[gen] ?? JAVA.modern;
   const suffix = gen.replaceAll(".", "");
   const code = (body: string) => ({ block: "java_code", fields: { gen, loader: "any", deps: "world", imports: "", code: `${java.level} ${body}` } });
@@ -77,6 +77,7 @@ for (const e of listEngines()) {
   assert.match(read("ShowProcedure"), /"minecraft:flame", [^;]*"", 1\.0, "", false\);/, `${e.id}: defaults`);
   const helpers = read("ProcedureHelpers");
   if (e.id === "forge-1.16.5") assert.match(helpers, /level\.sendParticles\(player, options, true,/, `${e.id}: far goes player by player`);
+  else if (e.id === "neoforge-1.21.1") assert.match(helpers, /level\.sendParticles\(player, options, far,/, `${e.id}: far goes player by player`);
   else assert.match(helpers, /level\.sendParticles\(particleOptions\(id, color, size, option\), far, false,/, `${e.id}: far overrides the limit`);
   console.log(`${e.id}: generated code OK`);
 }
@@ -86,7 +87,7 @@ if (runEngines.length) {
   for (const engine of runEngines) {
     // One server at a time; game mode stops the run before Gradle starts.
     if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting Gradle or a server");
-    const gen = engine === "forge-1.16.5" ? "1165" : engine.endsWith("26.3") ? "263" : "1215";
+    const gen = engine.split("-")[1].replaceAll(".", "");
     const call = (label: string, procedure: string, expect?: unknown) => ({ label, op: "call", procedure, ...(expect === undefined ? {} : { expect }) });
     const steps = [
       // Forge's 1.16.5 FakePlayer says it stands at 0 0 0; a ticking one is a real server player (on a floor, or it falls).

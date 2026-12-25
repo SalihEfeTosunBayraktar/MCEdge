@@ -6,6 +6,7 @@ import type { Engine } from "../engines/registry.ts";
 import type { ModProject } from "../ir/types.ts";
 import type { Remap } from "./png.ts";
 import type { ImageFilter } from "../resources/imageFilter.ts";
+import type { Gen } from "../procedures/javaNames.ts";
 import type { Context } from "./render.ts";
 
 /**
@@ -102,8 +103,8 @@ export interface GenEnv {
   /** Folder of the project; element files (textures) are relative to it. */
   projectDir: string;
   modId: string;
-  /** Minecraft generation: "1.16.5" (Forge, official mappings), "1.21.5" or "26.3". */
-  mc: "1.16.5" | "1.21.5" | "26.3";
+  /** Minecraft generation: "1.16.5" (Forge, official mappings), "1.21.1", "1.21.5" or "26.3". */
+  mc: Gen;
   loader: "forge" | "neoforge" | "fabric";
   /** Generated elements by type id (after coverage filtering). */
   generated: Record<string, Element[]>;

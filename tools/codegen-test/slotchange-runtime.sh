@@ -8,7 +8,7 @@
 # usage: bash tools/codegen-test/slotchange-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-slot$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 EXPECT="[watch] start
 [watch] idle
 [slot] 0 5 changes 1

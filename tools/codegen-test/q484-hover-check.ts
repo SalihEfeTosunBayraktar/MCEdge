@@ -39,7 +39,7 @@ for (const e of listEngines()) {
   const drone = read("entity/DroneLivingEntity.java"), car = read("entity/CarLivingEntity.java"), shared = read("entity/DronesModVehicles.java");
   assert.match(drone, /DronesModVehicles\.Hovering/, `${e.id}: a hover vehicle`);
   assert.match(drone, /float lift = climb \* 0\.4F;/, `${e.id}: 8 blocks a second up and down`);
-  assert.match(drone, e.id === "forge-1.16.5" ? /field_70703_bu[\s\S]*isShiftKeyDown/ : /getLastClientInput\(\)\.jump\(\) \? 1 : 0\) - \(player\.getLastClientInput\(\)\.shift\(\)/, `${e.id}: jump and sneak`);
+  assert.match(drone, e.id === "forge-1.16.5" ? /field_70703_bu[\s\S]*isShiftKeyDown/ : e.minecraft === "1.21.1" ? /player\)\.jumping \? 1 : 0\) - \(player\.isShiftKeyDown/ : /getLastClientInput\(\)\.jump\(\) \? 1 : 0\) - \(player\.getLastClientInput\(\)\.shift\(\)/, `${e.id}: jump and sneak`);
   assert.doesNotMatch(car, /Hovering|mcedgeClimb/, `${e.id}: a car does not fly`);
   assert.match(shared, /interface Hovering/, `${e.id}: the interface`);
   const all = read("DronesMod.java");

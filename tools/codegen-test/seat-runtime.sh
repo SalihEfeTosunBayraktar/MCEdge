@@ -12,7 +12,7 @@
 # usage: bash tools/codegen-test/seat-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-seat$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 EXPECT=(
   "[seat] use a=true b=false f=false"
   "[seat] bench c=true d=true e=false"

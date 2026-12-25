@@ -1,0 +1,127 @@
+{
+  "$comment": "Element types and fields these templates generate; see src/engines/coverage.ts.",
+  "generates": {
+    "item": [
+      "musicDiscLengthInTicks",
+      "attributeModifiers.equipmentSlot=any|mainhand|offhand|hand|feet|legs|chest|head|armor|body",
+      "providedBannerPatterns",
+      "providedBannerPatterns.pattern"
+    ],
+    "block": [
+      "colorOnMap",
+      "ignitedByLava",
+      "tintType=No tint|Grass|Foliage|Birch foliage|Spruce foliage|Default foliage|Water|Sky|Fog|Water fog",
+      "sensitiveToVibration",
+      "vibrationalEvents",
+      "vibrationalEvents.event",
+      "vibrationSensitivityRadius",
+      "vibrationSensitivityRadiusProcedure",
+      "canReceiveVibrationCondition",
+      "onReceivedVibration"
+    ],
+    "tool": [
+      "attributeModifiers.equipmentSlot=any|mainhand|offhand|hand|feet|legs|chest|head|armor|body"
+    ],
+    "recipe": [
+      "craftingBookCategory",
+      "cookingBookCategory",
+      "smithingInputTemplateStack"
+    ],
+    "creative_tab": [
+      "name"
+    ],
+    "armor": [
+      "attributeModifiers.equipmentSlot=any|mainhand|offhand|hand|feet|legs|chest|head|armor|body"
+    ],
+    "loot_table": [
+      "type"
+    ],
+    "enchantment": [
+      "anvilCost"
+    ],
+    "damage_type": [
+      "exhaustion",
+      "effects"
+    ],
+    "painting": [
+      "title",
+      "author"
+    ],
+    "banner_pattern": [
+      "texture",
+      "shieldTexture",
+      "name",
+      "requireItem"
+    ],
+    "armor_trim": [
+      "name",
+      "item",
+      "armorTextureFile"
+    ],
+    "potion_effect": [
+      "particle",
+      "onMobHurt",
+      "onMobRemoved"
+    ],
+    "attribute": [
+      "sentiment"
+    ],
+    "feature": [
+      "featurexml",
+      "skipPlacement",
+      "generationStep",
+      "restrictionBiomes",
+      "restrictionBiomes.biome",
+      "generateCondition"
+    ],
+    "biome": [
+      "genErosion",
+      "genDepth",
+      "spawnInCaves"
+    ],
+    "structure": [
+      "projection",
+      "separation",
+      "terrainAdaptation",
+      "size",
+      "maxDistanceFromCenter",
+      "jigsawPools",
+      "jigsawPools.poolName",
+      "jigsawPools.fallbackPool",
+      "jigsawPools.poolParts"
+    ],
+    "dimension": [
+      "biomesInDimensionCaves",
+      "biomesInDimensionCaves.biome",
+      "generateOreVeins",
+      "generateAquifers",
+      "minMonsterSpawnLightLimit",
+      "maxMonsterSpawnLightLimit",
+      "monsterSpawnBlockLightLimit"
+    ],
+    "special_entity": [
+      "entityType",
+      "name",
+      "entityTexture",
+      "itemTexture",
+      "rarity",
+      "creativeTabs",
+      "onTickUpdate",
+      "onPlayerCollidesWith"
+    ],
+    "plant": [
+      "colorOnMap",
+      "ignitedByLava",
+      "tintType=No tint|Grass|Foliage|Birch foliage|Spruce foliage|Default foliage|Water|Sky|Fog|Water fog"
+    ],
+    "living_entity": [
+      "sensitiveToVibration",
+      "vibrationalEvents",
+      "vibrationalEvents.event",
+      "vibrationSensitivityRadius",
+      "vibrationSensitivityRadiusProcedure",
+      "canReceiveVibrationCondition",
+      "onReceivedVibration"
+    ]
+  }
+}

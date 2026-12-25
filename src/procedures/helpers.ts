@@ -1,4 +1,5 @@
-import type { CodeKey, Loader } from "./blockTypes.ts";
+import { nbt, registryGet, registryHolder } from "./nbt.ts";
+import { codeKeys, type CodeKey, type Loader } from "./blockTypes.ts";
 import { GLYPH_CHARS, GLYPH_ROWS } from "./pixelFont.ts";
 import type { Gen } from "./javaNames.ts";
 import { stackEnergyMethods, type StackEnergyVariant } from "./stackEnergy.ts";
@@ -14,30 +15,34 @@ export interface HelperDef {
   client?: boolean;
   /** Other helpers this one calls. */
   uses?: string[];
-  code: Partial<Record<CodeKey, ((j: Record<string, string>) => string) | null>>;
+  code: Partial<Record<CodeKey, HelperFn | null>>;
 }
 
-type HelperFn = (j: Record<string, string>) => string;
+type HelperFn = (j: Record<string, string>, gen: Gen) => string;
 /** 1.16.5 and 1.21.5+ variants; a third one overrides 26.3 (null: not available there). */
 const legacyModern = (legacy: HelperFn, modern: HelperFn, v26?: HelperFn | null): HelperDef["code"] =>
   ({ "1.16.5": legacy, modern, ...(v26 !== undefined ? { "26.3": v26 } : {}) });
 const all = (fn: (j: Record<string, string>) => string): HelperDef["code"] => ({ all: fn });
 
-const modernParticleOptions = (j: Record<string, string>, v26: boolean) => {
+const modernParticleOptions = (j: Record<string, string>, gen: Gen) => {
+  const v26 = gen === "26.3";
+  const old = gen === "1.21.1";
   const types = "net.minecraft.core.particles";
-  const colored = ["ENTITY_EFFECT", "TINTED_LEAVES", ...(v26 ? ["FLASH"] : [])].map((t) => `type == ${types}.ParticleTypes.${t}`).join(" || ");
-  const blocks = ["BLOCK", "BLOCK_MARKER", "FALLING_DUST", "DUST_PILLAR", "BLOCK_CRUMBLE"].map((t) => `type == ${types}.ParticleTypes.${t}`).join(" || ");
+  const colored = ["ENTITY_EFFECT", ...(old ? [] : ["TINTED_LEAVES"]), ...(v26 ? ["FLASH"] : [])].map((t) => `type == ${types}.ParticleTypes.${t}`).join(" || ");
+  const blocks = ["BLOCK", "BLOCK_MARKER", "FALLING_DUST", "DUST_PILLAR", ...(old ? [] : ["BLOCK_CRUMBLE"])].map((t) => `type == ${types}.ParticleTypes.${t}`).join(" || ");
   const typed = (of: string) => `(${types}.ParticleType<${types}.${of}>) type`;
+  // Dust colours are vectors on 1.21.1.
+  const dust = (color: string) => (old ? `${j.Vec3}.fromRGB24(${color}).toVector3f()` : color);
   // 26.3 gave these a colour or a strength of their own; before it they are plain particles.
   const powered = !v26 ? "" : `
 if (type == ${types}.ParticleTypes.EFFECT || type == ${types}.ParticleTypes.INSTANT_EFFECT) return ${types}.SpellParticleOption.create(${typed("SpellParticleOption")}, particleColor(color, 0xFFFFFF), (float) size);
 if (type == ${types}.ParticleTypes.DRAGON_BREATH) return ${types}.PowerParticleOption.create(${typed("PowerParticleOption")}, (float) size);`;
   return `@SuppressWarnings("unchecked")
 static ${j.ParticleOptions} particleOptions(String id, String color, double size, String option) {
-Object type = ${j.BuiltInRegistries}.PARTICLE_TYPE.getValue(rl(id));
+Object type = ${j.BuiltInRegistries}.PARTICLE_TYPE.${registryGet(gen)}(rl(id));
 String extra = option == null ? "" : option.trim();
-if (type == ${types}.ParticleTypes.DUST) return new ${types}.DustParticleOptions(particleColor(color, 0xFF0000), (float) size);
-if (type == ${types}.ParticleTypes.DUST_COLOR_TRANSITION) return new ${types}.DustColorTransitionOptions(particleColor(color, 0xFF0000), particleColor(extra, particleColor(color, 0xFF0000)), (float) size);
+if (type == ${types}.ParticleTypes.DUST) return new ${types}.DustParticleOptions(${dust("particleColor(color, 0xFF0000)")}, (float) size);
+if (type == ${types}.ParticleTypes.DUST_COLOR_TRANSITION) return new ${types}.DustColorTransitionOptions(${dust("particleColor(color, 0xFF0000)")}, ${dust("particleColor(extra, particleColor(color, 0xFF0000))")}, (float) size);
 if (${colored}) return ${types}.ColorParticleOption.create(${typed("ColorParticleOption")}, 0xFF000000 | particleColor(color, 0xFFFFFF));${powered}
 if (${blocks}) return new ${types}.BlockParticleOption(${typed("BlockParticleOption")}, block(extra.isEmpty() ? "minecraft:stone" : extra).defaultBlockState());
 if (type == ${types}.ParticleTypes.ITEM) {
@@ -111,8 +116,10 @@ const BLOCK_DATA = {
 };
 
 export function helperCode(def: HelperDef, gen: Gen, loader: Loader): ((j: Record<string, string>) => string) | undefined {
-  const keys: CodeKey[] = [`${loader}-${gen}`, loader, gen, ...(gen === "1.16.5" ? [] : ["modern" as const]), "all"];
-  for (const key of keys) if (key in def.code) return def.code[key] ?? undefined;
+  for (const key of codeKeys(gen, loader)) if (key in def.code) {
+    const code = def.code[key];
+    return code ? (j) => code(j, gen) : undefined;
+  }
   return undefined;
 }
 
@@ -386,8 +393,8 @@ return min + Math.random() * (max - min);
 ${j.Item} item = net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(rl(id));
 return item == null ? ${j.Items}.AIR : item;
 }`,
-      (j) => `static ${j.Item} item(String id) {
-return ${j.BuiltInRegistries}.ITEM.getValue(rl(id));
+      (j, gen) => `static ${j.Item} item(String id) {
+return ${j.BuiltInRegistries}.ITEM.${registryGet(gen)}(rl(id));
 }`),
   },
   block: {
@@ -397,8 +404,8 @@ return ${j.BuiltInRegistries}.ITEM.getValue(rl(id));
 ${j.Block} block = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(rl(id));
 return block == null ? ${j.Blocks}.AIR : block;
 }`,
-      (j) => `static ${j.Block} block(String id) {
-return ${j.BuiltInRegistries}.BLOCK.getValue(rl(id));
+      (j, gen) => `static ${j.Block} block(String id) {
+return ${j.BuiltInRegistries}.BLOCK.${registryGet(gen)}(rl(id));
 }`),
   },
   entityType: {
@@ -407,8 +414,8 @@ return ${j.BuiltInRegistries}.BLOCK.getValue(rl(id));
       (j) => `static ${j.EntityType}<?> entityType(String id) {
 return net.minecraftforge.registries.ForgeRegistries.ENTITIES.getValue(rl(id));
 }`,
-      (j) => `static ${j.EntityType}<?> entityType(String id) {
-return ${j.BuiltInRegistries}.ENTITY_TYPE.getValue(rl(id));
+      (j, gen) => `static ${j.EntityType}<?> entityType(String id) {
+return ${j.BuiltInRegistries}.ENTITY_TYPE.${registryGet(gen)}(rl(id));
 }`),
   },
   sound: {
@@ -417,8 +424,8 @@ return ${j.BuiltInRegistries}.ENTITY_TYPE.getValue(rl(id));
       (j) => `static ${j.SoundEvent} sound(String id) {
 return net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(rl(id));
 }`,
-      (j) => `static ${j.SoundEvent} sound(String id) {
-return ${j.BuiltInRegistries}.SOUND_EVENT.getValue(rl(id));
+      (j, gen) => `static ${j.SoundEvent} sound(String id) {
+return ${j.BuiltInRegistries}.SOUND_EVENT.${registryGet(gen)}(rl(id));
 }`),
   },
   particle: {
@@ -428,8 +435,8 @@ return ${j.BuiltInRegistries}.SOUND_EVENT.getValue(rl(id));
 Object type = net.minecraftforge.registries.ForgeRegistries.PARTICLE_TYPES.getValue(rl(id));
 return type instanceof ${j.ParticleOptions} ? (${j.ParticleOptions}) type : net.minecraft.particles.ParticleTypes.POOF;
 }`,
-      (j) => `static ${j.ParticleOptions} particle(String id) {
-Object type = ${j.BuiltInRegistries}.PARTICLE_TYPE.getValue(rl(id));
+      (j, gen) => `static ${j.ParticleOptions} particle(String id) {
+Object type = ${j.BuiltInRegistries}.PARTICLE_TYPE.${registryGet(gen)}(rl(id));
 return type instanceof ${j.ParticleOptions} options ? options : net.minecraft.core.particles.ParticleTypes.POOF;
 }`),
   },
@@ -560,11 +567,11 @@ if (level == null || stack.isEmpty()) return ${j.ItemStack}.EMPTY;
 net.minecraft.inventory.IInventory input = new net.minecraft.inventory.Inventory(stack);
 return level.getRecipeManager().getRecipeFor(net.minecraft.item.crafting.IRecipeType.SMELTING, input, level).map(recipe -> recipe.assemble(input)).orElse(${j.ItemStack}.EMPTY);
 }`,
-      "1.21.5": (j) => `static ${j.ItemStack} smeltingResult(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+      "1.21.5": (j, gen) => `static ${j.ItemStack} smeltingResult(${j.LevelAccessor} world, ${j.ItemStack} stack) {
 ${j.ServerLevel} level = serverLevel(world);
 if (level == null || stack.isEmpty()) return ${j.ItemStack}.EMPTY;
 net.minecraft.world.item.crafting.SingleRecipeInput input = new net.minecraft.world.item.crafting.SingleRecipeInput(stack);
-return level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.SMELTING, input, level).map(holder -> holder.value().assemble(input, level.registryAccess())).orElse(${j.ItemStack}.EMPTY);
+return level.${gen === "1.21.1" ? "getRecipeManager" : "recipeAccess"}().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.SMELTING, input, level).map(holder -> holder.value().assemble(input, level.registryAccess())).orElse(${j.ItemStack}.EMPTY);
 }`,
       "26.3": (j) => `static ${j.ItemStack} smeltingResult(${j.LevelAccessor} world, ${j.ItemStack} stack) {
 ${j.ServerLevel} level = serverLevel(world);
@@ -582,9 +589,9 @@ return level.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.Recip
       "1.16.5": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
 return stack.isEmpty() ? 0 : Math.max(0, net.minecraftforge.common.ForgeHooks.getBurnTime(stack, net.minecraft.item.crafting.IRecipeType.SMELTING));
 }`,
-      "neoforge-1.21.5": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
+      "neoforge-1.21.5": (j, gen) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
 ${j.ServerLevel} level = serverLevel(world);
-return level == null || stack.isEmpty() ? 0 : Math.max(0, stack.getBurnTime(net.minecraft.world.item.crafting.RecipeType.SMELTING, level.fuelValues()));
+return level == null || stack.isEmpty() ? 0 : Math.max(0, stack.getBurnTime(net.minecraft.world.item.crafting.RecipeType.SMELTING${gen === "1.21.1" ? "" : ", level.fuelValues()"}));
 }`,
       "fabric-1.21.5": (j) => `static double itemBurnTime(${j.LevelAccessor} world, ${j.ItemStack} stack) {
 ${j.ServerLevel} level = serverLevel(world);
@@ -726,9 +733,9 @@ level.getServer().getCommands().performPrefixedCommand(source, command);
 if (entity == null || entity.level.isClientSide() || entity.getServer() == null) return;
 entity.getServer().getCommands().performCommand(entity.createCommandSourceStack().withSuppressedOutput().withPermission(4), command);
 }`,
-      (j) => `static void runCommandAs(${j.Entity} entity, String command) {
+      (j, gen) => `static void runCommandAs(${j.Entity} entity, String command) {
 if (entity == null || !(entity.level() instanceof ${j.ServerLevel} level)) return;
-level.getServer().getCommands().performPrefixedCommand(entity.createCommandSourceStackForNameResolution(level).withSuppressedOutput().withPermission(4), command);
+level.getServer().getCommands().performPrefixedCommand(entity.${gen === "1.21.1" ? "createCommandSourceStack()" : "createCommandSourceStackForNameResolution(level)"}.withSuppressedOutput().withPermission(4), command);
 }`, (j) => `static void runCommandAs(${j.Entity} entity, String command) {
 if (entity == null || !(entity.level() instanceof ${j.ServerLevel} level)) return;
 level.getServer().getCommands().performPrefixedCommand(entity.createCommandSourceStackForNameResolution(level).withSuppressedOutput().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER), command);
@@ -785,9 +792,9 @@ return level == null ? 0 : level.getOverworldClockTime() % 24000L;
 ${j.Level} level = level(world);
 return level != null && level.isDay();
 }`,
-      (j) => `static boolean isDay(${j.LevelAccessor} world) {
+      (j, gen) => `static boolean isDay(${j.LevelAccessor} world) {
 ${j.Level} level = level(world);
-return level != null && level.isBrightOutside();
+return level != null && level.${gen === "1.21.1" ? "isDay" : "isBrightOutside"}();
 }`),
   },
   setWeather: {
@@ -837,12 +844,12 @@ bolt.moveTo(x, y, z);
 bolt.setVisualOnly(visualOnly);
 level.addFreshEntity(bolt);
 }`,
-      (j) => `static void lightning(${j.LevelAccessor} world, double x, double y, double z, boolean visualOnly) {
+      (j, gen) => `static void lightning(${j.LevelAccessor} world, double x, double y, double z, boolean visualOnly) {
 ${j.ServerLevel} level = serverLevel(world);
 if (level == null) return;
-${j.LightningBolt} bolt = ${j.EntityType}.LIGHTNING_BOLT.create(level, ${j.EntitySpawnReason}.TRIGGERED);
+${j.LightningBolt} bolt = ${j.EntityType}.LIGHTNING_BOLT.create(level${gen === "1.21.1" ? "" : `, ${j.EntitySpawnReason}.TRIGGERED`});
 if (bolt == null) return;
-bolt.snapTo(x, y, z);
+bolt.${gen === "1.21.1" ? "moveTo" : "snapTo"}(x, y, z);
 bolt.setVisualOnly(visualOnly);
 level.addFreshEntity(bolt);
 }`,
@@ -871,13 +878,13 @@ if (entity instanceof ${j.Mob}) ((${j.Mob}) entity).finalizeSpawn(level, level.g
 level.addFreshEntity(entity);
 return entity;
 }`,
-      (j) => `static ${j.Entity} spawnEntity(${j.LevelAccessor} world, String type, double x, double y, double z, double yaw) {
+      (j, gen) => `static ${j.Entity} spawnEntity(${j.LevelAccessor} world, String type, double x, double y, double z, double yaw) {
 ${j.ServerLevel} level = serverLevel(world);
 ${j.EntityType}<?> entityType = entityType(type);
 if (level == null || entityType == null) return null;
-${j.Entity} entity = entityType.create(level, ${j.EntitySpawnReason}.MOB_SUMMONED);
+${j.Entity} entity = entityType.create(level${gen === "1.21.1" ? "" : `, ${j.EntitySpawnReason}.MOB_SUMMONED`});
 if (entity == null) return null;
-entity.snapTo(x, y, z, (float) yaw, 0);
+entity.${gen === "1.21.1" ? "moveTo" : "snapTo"}(x, y, z, (float) yaw, 0);
 entity.setYHeadRot((float) yaw);
 if (entity instanceof ${j.Mob} mob) mob.finalizeSpawn(level, level.getCurrentDifficultyAt(entity.blockPosition()), ${j.EntitySpawnReason}.MOB_SUMMONED, null);
 level.addFreshEntity(entity);
@@ -1228,8 +1235,8 @@ if (entity != null) entity.igniteForSeconds((float) seconds);
       (j) => `static void kill(${j.Entity} entity) {
 if (entity != null && !entity.level.isClientSide()) entity.kill();
 }`,
-      (j) => `static void kill(${j.Entity} entity) {
-if (entity != null && entity.level() instanceof ${j.ServerLevel} level) entity.kill(level);
+      (j, gen) => `static void kill(${j.Entity} entity) {
+if (entity != null && entity.level() instanceof ${j.ServerLevel} level) entity.kill(${gen === "1.21.1" ? "" : "level"});
 }`),
   },
   despawn: {
@@ -1279,8 +1286,8 @@ entityItemSetStack(entity, stack);
       (j) => `static void hurt(${j.Entity} entity, String type, double amount) {
 if (entity != null && !entity.level.isClientSide()) entity.hurt(damageSource(entity.level, type), (float) amount);
 }`,
-      (j) => `static void hurt(${j.Entity} entity, String type, double amount) {
-if (entity != null && entity.level() instanceof ${j.ServerLevel} level) entity.hurtServer(level, damageSource(level, type), (float) amount);
+      (j, gen) => `static void hurt(${j.Entity} entity, String type, double amount) {
+if (entity != null && entity.level() instanceof ${j.ServerLevel} level) entity.${gen === "1.21.1" ? "hurt(" : "hurtServer(level, "}damageSource(level, type), (float) amount);
 }`),
   },
   hurtWith: {
@@ -1288,8 +1295,8 @@ if (entity != null && entity.level() instanceof ${j.ServerLevel} level) entity.h
       (j) => `static void hurtWith(${j.Entity} entity, ${j.DamageSource} source, double amount) {
 if (entity != null && source != null && !entity.level.isClientSide()) entity.hurt(source, (float) amount);
 }`,
-      (j) => `static void hurtWith(${j.Entity} entity, ${j.DamageSource} source, double amount) {
-if (entity != null && source != null && entity.level() instanceof ${j.ServerLevel} level) entity.hurtServer(level, source, (float) amount);
+      (j, gen) => `static void hurtWith(${j.Entity} entity, ${j.DamageSource} source, double amount) {
+if (entity != null && source != null && entity.level() instanceof ${j.ServerLevel} level) entity.${gen === "1.21.1" ? "hurt(" : "hurtServer(level, "}source, (float) amount);
 }`),
   },
   damageSource: {
@@ -1442,8 +1449,8 @@ if (entity != null) entity.teleportTo(x, y, z);
 net.minecraft.potion.Effect effect = net.minecraftforge.registries.ForgeRegistries.POTIONS.getValue(rl(id));
 if (effect != null && entity instanceof ${j.LivingEntity} && !entity.level.isClientSide()) ((${j.LivingEntity}) entity).addEffect(new ${j.MobEffectInstance}(effect, (int) (seconds * 20), Math.max(0, (int) level - 1), ambient, particles));
 }`,
-      (j) => `static void addEffect(${j.Entity} entity, String id, double seconds, double level, boolean ambient, boolean particles) {
-if (entity instanceof ${j.LivingEntity} living && !entity.level().isClientSide()) ${j.BuiltInRegistries}.MOB_EFFECT.get(rl(id)).ifPresent(effect -> living.addEffect(new ${j.MobEffectInstance}(effect, (int) (seconds * 20), Math.max(0, (int) level - 1), ambient, particles)));
+      (j, gen) => `static void addEffect(${j.Entity} entity, String id, double seconds, double level, boolean ambient, boolean particles) {
+if (entity instanceof ${j.LivingEntity} living && !entity.level().isClientSide()) ${j.BuiltInRegistries}.MOB_EFFECT.${registryHolder(gen)}(rl(id)).ifPresent(effect -> living.addEffect(new ${j.MobEffectInstance}(effect, (int) (seconds * 20), Math.max(0, (int) level - 1), ambient, particles)));
 }`),
   },
   removeEffect: {
@@ -1453,8 +1460,8 @@ if (entity instanceof ${j.LivingEntity} living && !entity.level().isClientSide()
 net.minecraft.potion.Effect effect = net.minecraftforge.registries.ForgeRegistries.POTIONS.getValue(rl(id));
 if (effect != null && entity instanceof ${j.LivingEntity}) ((${j.LivingEntity}) entity).removeEffect(effect);
 }`,
-      (j) => `static void removeEffect(${j.Entity} entity, String id) {
-if (entity instanceof ${j.LivingEntity} living) ${j.BuiltInRegistries}.MOB_EFFECT.get(rl(id)).ifPresent(living::removeEffect);
+      (j, gen) => `static void removeEffect(${j.Entity} entity, String id) {
+if (entity instanceof ${j.LivingEntity} living) ${j.BuiltInRegistries}.MOB_EFFECT.${registryHolder(gen)}(rl(id)).ifPresent(living::removeEffect);
 }`),
   },
   clearEffects: {
@@ -1469,9 +1476,9 @@ if (entity instanceof ${j.LivingEntity}) ((${j.LivingEntity}) entity).removeAllE
 net.minecraft.potion.Effect effect = net.minecraftforge.registries.ForgeRegistries.POTIONS.getValue(rl(id));
 return effect != null && entity instanceof ${j.LivingEntity} ? ((${j.LivingEntity}) entity).getEffect(effect) : null;
 }`,
-      (j) => `static ${j.MobEffectInstance} effectInstance(${j.Entity} entity, String id) {
+      (j, gen) => `static ${j.MobEffectInstance} effectInstance(${j.Entity} entity, String id) {
 if (!(entity instanceof ${j.LivingEntity} living)) return null;
-return ${j.BuiltInRegistries}.MOB_EFFECT.get(rl(id)).map(living::getEffect).orElse(null);
+return ${j.BuiltInRegistries}.MOB_EFFECT.${registryHolder(gen)}(rl(id)).map(living::getEffect).orElse(null);
 }`),
   },
   hasEffect: {
@@ -1582,10 +1589,10 @@ projectile.shootFromRotation(shooter, shooter.xRot, shooter.yRot, 0, (float) pow
 if (projectile instanceof ${j.AbstractArrow}) ((${j.AbstractArrow}) projectile).pickup = ${j.AbstractArrow}.PickupStatus.CREATIVE_ONLY;
 shooter.level.addFreshEntity(projectile);
 }`,
-      (j) => `static void shoot(${j.Entity} shooter, String type, double power, double inaccuracy) {
+      (j, gen) => `static void shoot(${j.Entity} shooter, String type, double power, double inaccuracy) {
 if (shooter == null || !(shooter.level() instanceof ${j.ServerLevel} level)) return;
 ${j.EntityType}<?> entityType = entityType(type);
-${j.Entity} entity = entityType == null ? null : entityType.create(level, ${j.EntitySpawnReason}.TRIGGERED);
+${j.Entity} entity = entityType == null ? null : entityType.create(level${gen === "1.21.1" ? "" : `, ${j.EntitySpawnReason}.TRIGGERED`});
 if (!(entity instanceof ${j.Projectile} projectile)) return;
 projectile.setOwner(shooter);
 projectile.setPos(shooter.getX(), shooter.getEyeY() - 0.1, shooter.getZ());
@@ -1973,8 +1980,8 @@ return enchantment == null ? 0 : ${j.EnchantmentHelper}.getItemEnchantmentLevel(
       (j) => `static void cooldown(${j.Entity} entity, ${j.ItemStack} stack, double ticks) {
 if (entity instanceof ${j.Player}) ((${j.Player}) entity).getCooldowns().addCooldown(stack.getItem(), (int) ticks);
 }`,
-      (j) => `static void cooldown(${j.Entity} entity, ${j.ItemStack} stack, double ticks) {
-if (entity instanceof ${j.Player} player) player.getCooldowns().addCooldown(stack, (int) ticks);
+      (j, gen) => `static void cooldown(${j.Entity} entity, ${j.ItemStack} stack, double ticks) {
+if (entity instanceof ${j.Player} player) player.getCooldowns().addCooldown(stack${gen === "1.21.1" ? ".getItem()" : ""}, (int) ticks);
 }`),
   },
   onCooldown: {
@@ -1982,8 +1989,8 @@ if (entity instanceof ${j.Player} player) player.getCooldowns().addCooldown(stac
       (j) => `static boolean onCooldown(${j.Entity} entity, ${j.ItemStack} stack) {
 return entity instanceof ${j.Player} && ((${j.Player}) entity).getCooldowns().isOnCooldown(stack.getItem());
 }`,
-      (j) => `static boolean onCooldown(${j.Entity} entity, ${j.ItemStack} stack) {
-return entity instanceof ${j.Player} player && player.getCooldowns().isOnCooldown(stack);
+      (j, gen) => `static boolean onCooldown(${j.Entity} entity, ${j.ItemStack} stack) {
+return entity instanceof ${j.Player} player && player.getCooldowns().isOnCooldown(stack${gen === "1.21.1" ? ".getItem()" : ""});
 }`),
   },
   stackData: {
@@ -2001,8 +2008,8 @@ return stack.getOrDefault(${j.DataComponents}.CUSTOM_DATA, ${j.CustomData}.EMPTY
       (j) => `static double stackDataNumber(${j.ItemStack} stack, String key) {
 return stackData(stack).getDouble(key);
 }`,
-      (j) => `static double stackDataNumber(${j.ItemStack} stack, String key) {
-return stackData(stack).getDoubleOr(key, 0);
+      (j, gen) => `static double stackDataNumber(${j.ItemStack} stack, String key) {
+return ${nbt(gen, "stackData(stack)").double("key")};
 }`),
   },
   stackDataText: {
@@ -2011,8 +2018,8 @@ return stackData(stack).getDoubleOr(key, 0);
       (j) => `static String stackDataText(${j.ItemStack} stack, String key) {
 return stackData(stack).getString(key);
 }`,
-      (j) => `static String stackDataText(${j.ItemStack} stack, String key) {
-return stackData(stack).getStringOr(key, "");
+      (j, gen) => `static String stackDataText(${j.ItemStack} stack, String key) {
+return ${nbt(gen, "stackData(stack)").string("key")};
 }`),
   },
   stackDataLogic: {
@@ -2021,8 +2028,8 @@ return stackData(stack).getStringOr(key, "");
       (j) => `static boolean stackDataLogic(${j.ItemStack} stack, String key) {
 return stackData(stack).getBoolean(key);
 }`,
-      (j) => `static boolean stackDataLogic(${j.ItemStack} stack, String key) {
-return stackData(stack).getBooleanOr(key, false);
+      (j, gen) => `static boolean stackDataLogic(${j.ItemStack} stack, String key) {
+return ${nbt(gen, "stackData(stack)").boolean("key")};
 }`),
   },
   setStackData: {
@@ -2076,8 +2083,7 @@ return new net.minecraft.particles.ItemParticleData(net.minecraft.particles.Part
 }
 return particle(id);
 }`,
-      (j) => modernParticleOptions(j, false),
-      (j) => modernParticleOptions(j, true)),
+      modernParticleOptions),
   },
   serverParticles: {
     uses: ["serverLevel", "particleOptions"],
@@ -2095,10 +2101,15 @@ if (level.sendParticles(player, options, true, x, y, z, (int) count, dx, dy, dz,
 return sent;
 }`,
       // Without "far" the game reaches players within 32 blocks, with it within 512. Returns how many players got them.
-      (j) => `static int serverParticles(${j.LevelAccessor} world, String id, double x, double y, double z, double count, double dx, double dy, double dz, double speed, String color, double size, String option, boolean far) {
+      (j, gen) => `static int serverParticles(${j.LevelAccessor} world, String id, double x, double y, double z, double count, double dx, double dy, double dz, double speed, String color, double size, String option, boolean far) {
 ${j.ServerLevel} level = serverLevel(world);
 if (level == null) return 0;
-return level.sendParticles(particleOptions(id, color, size, option), far, false, x, y, z, (int) count, dx, dy, dz, speed);
+${gen === "1.21.1" ? `${j.ParticleOptions} options = particleOptions(id, color, size, option);
+int sent = 0;
+for (${j.ServerPlayer} player : level.players()) {
+if (level.sendParticles(player, options, far, x, y, z, (int) count, dx, dy, dz, speed)) sent++;
+}
+return sent;` : `return level.sendParticles(particleOptions(id, color, size, option), far, false, x, y, z, (int) count, dx, dy, dz, speed);`}
 }`),
   },
   // Q482: text or a bitmap drawn as one particle per dot, standing upright and centred at the position.
@@ -2357,8 +2368,8 @@ return ${j.Component}.translatable(key).getString();
 ${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
 return entity != null ? entity.getTileData().get${d.api}(key) : ${d.missing};
 }`,
-        (j) => `static ${d.java} blockData${d.name}(${j.LevelAccessor} world, double x, double y, double z, String key) {
-return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? holder.blockData().get${d.api}Or(key, ${d.empty}) : ${d.missing};
+        (j, gen) => `static ${d.java} blockData${d.name}(${j.LevelAccessor} world, double x, double y, double z, String key) {
+return world.getBlockEntity(pos(x, y, z)) instanceof BlockDataHolder holder ? ${gen === "1.21.1" ? `holder.blockData().get${d.api}(key)` : `holder.blockData().get${d.api}Or(key, ${d.empty})`} : ${d.missing};
 }`),
     }],
     [`setBlockData${d.name}`, {
@@ -2398,9 +2409,9 @@ return entity.getPersistentData().getCompound(ENTITY_STORE);
 static void saveEntityStore(${j.Entity} entity, ${j.CompoundTag} tag) {
 entity.getPersistentData().put(ENTITY_STORE, tag);
 }`,
-      neoforge: (j) => `private static final String ENTITY_STORE = ProcedureHelpers.class.getName();
+      neoforge: (j, gen) => `private static final String ENTITY_STORE = ProcedureHelpers.class.getName();
 static ${j.CompoundTag} entityStore(${j.Entity} entity) {
-return entity.getPersistentData().getCompoundOrEmpty(ENTITY_STORE);
+return ${nbt(gen, "entity.getPersistentData()").compound("ENTITY_STORE")};
 }
 static void saveEntityStore(${j.Entity} entity, ${j.CompoundTag} tag) {
 entity.getPersistentData().put(ENTITY_STORE, tag);
@@ -2417,9 +2428,9 @@ entity.getPersistentData().put(ENTITY_STORE, tag);
 if (entity == null || entityLevel(entity).isClientSide()) return ${d.empty};
 return entityStore(entity).get${d.api}(key);
 }`,
-        (j) => `static ${d.java} entitySaved${d.name}(${j.Entity} entity, String key) {
+        (j, gen) => `static ${d.java} entitySaved${d.name}(${j.Entity} entity, String key) {
 if (entity == null || entityLevel(entity).isClientSide()) return ${d.empty};
-return entityStore(entity).get${d.api}Or(key, ${d.empty});
+return ${gen === "1.21.1" ? `entityStore(entity).get${d.api}(key)` : `entityStore(entity).get${d.api}Or(key, ${d.empty})`};
 }`),
     }],
     [`setEntitySaved${d.name}`, {
@@ -2850,8 +2861,8 @@ else level.playLocalSound(x, y, z, sound, source, (float) volume, (float) pitch,
 net.minecraft.potion.Effect effect = net.minecraftforge.registries.ForgeRegistries.POTIONS.getValue(rl(id));
 if (effect != null && entity instanceof ${j.LivingEntity}) ((${j.LivingEntity}) entity).addEffect(new ${j.MobEffectInstance}(effect, (int) ticks, (int) amplifier, ambient, particles));
 }`,
-      (j) => `static void addEffectTicks(${j.Entity} entity, String id, double ticks, double amplifier, boolean ambient, boolean particles) {
-if (entity instanceof ${j.LivingEntity} living) ${j.BuiltInRegistries}.MOB_EFFECT.get(rl(id)).ifPresent(effect -> living.addEffect(new ${j.MobEffectInstance}(effect, (int) ticks, (int) amplifier, ambient, particles)));
+      (j, gen) => `static void addEffectTicks(${j.Entity} entity, String id, double ticks, double amplifier, boolean ambient, boolean particles) {
+if (entity instanceof ${j.LivingEntity} living) ${j.BuiltInRegistries}.MOB_EFFECT.${registryHolder(gen)}(rl(id)).ifPresent(effect -> living.addEffect(new ${j.MobEffectInstance}(effect, (int) ticks, (int) amplifier, ambient, particles)));
 }`),
   },
   // An item entity in the world with a pickup delay.
@@ -3138,23 +3149,23 @@ return "";
 ${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
 if (entity != null) entity.getCapability(net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, null).ifPresent(tank -> tank.fill(new net.minecraftforge.fluids.FluidStack(net.minecraftforge.registries.ForgeRegistries.FLUIDS.getValue(rl(id)), (int) amount), net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE));
 }`,
-      "neoforge-1.21.5": (j) => `static void fillFluid(${j.LevelAccessor} world, double x, double y, double z, String id, double amount) {
+      "neoforge-1.21.5": (j, gen) => `static void fillFluid(${j.LevelAccessor} world, double x, double y, double z, String id, double amount) {
 var tank = fluidHandler(world, x, y, z);
-if (tank != null) tank.fill(new net.neoforged.neoforge.fluids.FluidStack(${j.BuiltInRegistries}.FLUID.getValue(rl(id)), (int) amount), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+if (tank != null) tank.fill(new net.neoforged.neoforge.fluids.FluidStack(${j.BuiltInRegistries}.FLUID.${registryGet(gen)}(rl(id)), (int) amount), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
 }`,
-      "neoforge-26.3": (j) => `static void fillFluid(${j.LevelAccessor} world, double x, double y, double z, String id, double amount) {
+      "neoforge-26.3": (j, gen) => `static void fillFluid(${j.LevelAccessor} world, double x, double y, double z, String id, double amount) {
 var tank = fluidHandler(world, x, y, z);
 if (tank == null) return;
 try (var transaction = net.neoforged.neoforge.transfer.transaction.Transaction.openRoot()) {
-tank.insert(net.neoforged.neoforge.transfer.fluid.FluidResource.of(${j.BuiltInRegistries}.FLUID.getValue(rl(id))), (int) amount, transaction);
+tank.insert(net.neoforged.neoforge.transfer.fluid.FluidResource.of(${j.BuiltInRegistries}.FLUID.${registryGet(gen)}(rl(id))), (int) amount, transaction);
 transaction.commit();
 }
 }`,
-      fabric: (j) => `static void fillFluid(${j.LevelAccessor} world, double x, double y, double z, String id, double amount) {
+      fabric: (j, gen) => `static void fillFluid(${j.LevelAccessor} world, double x, double y, double z, String id, double amount) {
 var tank = fluidHandler(world, x, y, z);
 if (tank == null) return;
 try (var transaction = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
-tank.insert(net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(${j.BuiltInRegistries}.FLUID.getValue(rl(id))), (long) amount * 81L, transaction);
+tank.insert(net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(${j.BuiltInRegistries}.FLUID.${registryGet(gen)}(rl(id))), (long) amount * 81L, transaction);
 transaction.commit();
 }
 }`,
@@ -3257,9 +3268,9 @@ if (active.getEffect() == net.minecraftforge.registries.ForgeRegistries.POTIONS.
 }
 return 0;
 }`,
-      (j) => `static double effectTicksLeft(${j.Entity} entity, String id) {
+      (j, gen) => `static double effectTicksLeft(${j.Entity} entity, String id) {
 if (!(entity instanceof ${j.LivingEntity} living)) return 0;
-return ${j.BuiltInRegistries}.MOB_EFFECT.get(rl(id)).map(effect -> living.getEffect(effect)).map(active -> active.getDuration()).orElse(0);
+return ${j.BuiltInRegistries}.MOB_EFFECT.${registryHolder(gen)}(rl(id)).map(effect -> living.getEffect(effect)).map(active -> active.getDuration()).orElse(0);
 }`),
   },
   commandEntity: {

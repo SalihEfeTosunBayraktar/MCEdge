@@ -2,8 +2,8 @@ package {{mod.package}};
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.item.BlockItem;
+{{#if propertyIds}}import net.minecraft.resources.ResourceKey;
+{{/if}}import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -29,21 +29,21 @@ public final class {{modClass}} {
     private static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);
 {{#each items}}
     public static final DeferredItem<Item> {{constant}} = ITEMS.register("{{id}}",
-            id -> new {{mod.package}}.item.{{className}}(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id))));
+            id -> new {{mod.package}}.item.{{className}}(new Item.Properties(){{#if propertyIds}}.setId(ResourceKey.create(Registries.ITEM, id)){{/if}}));
 {{/each}}{{#each blocks}}
     public static final DeferredBlock<Block> {{constant}} = BLOCKS.register("{{id}}",
-            id -> new {{mod.package}}.block.{{className}}(BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, id))));
+            id -> new {{mod.package}}.block.{{className}}(BlockBehaviour.Properties.of(){{#if propertyIds}}.setId(ResourceKey.create(Registries.BLOCK, id)){{/if}}));
 {{#if hasWall}}    public static final DeferredBlock<Block> {{wallConstant}} = BLOCKS.register("{{id}}_wall",
-            id -> new {{mod.package}}.block.{{className}}.Wall(BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, id))));
+            id -> new {{mod.package}}.block.{{className}}.Wall(BlockBehaviour.Properties.of(){{#if propertyIds}}.setId(ResourceKey.create(Registries.BLOCK, id)){{/if}}));
 {{/if}}{{#if hasItem}}    public static final DeferredItem<BlockItem> {{itemConstant}} = ITEMS.register("{{id}}",
-            id -> new {{mod.package}}.block.{{className}}.BlockItemForm({{constant}}.get(), new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id)).useBlockDescriptionPrefix()));
+            id -> new {{mod.package}}.block.{{className}}.BlockItemForm({{constant}}.get(), new Item.Properties(){{#if propertyIds}}.setId(ResourceKey.create(Registries.ITEM, id)).useBlockDescriptionPrefix(){{/if}}));
 {{/if}}
 {{/each}}{{#each tools}}
     public static final DeferredItem<Item> {{constant}} = ITEMS.register("{{id}}",
-            id -> new {{mod.package}}.item.{{className}}(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id))));
+            id -> new {{mod.package}}.item.{{className}}(new Item.Properties(){{#if propertyIds}}.setId(ResourceKey.create(Registries.ITEM, id)){{/if}}));
 {{/each}}{{#each armors}}{{#each pieces}}
     public static final DeferredItem<Item> {{pieceConstant}} = ITEMS.register("{{pieceId}}",
-            id -> new {{mod.package}}.item.{{className}}.{{pieceClass}}(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id))));
+            id -> new {{mod.package}}.item.{{className}}.{{pieceClass}}(new Item.Properties(){{#if propertyIds}}.setId(ResourceKey.create(Registries.ITEM, id)){{/if}}));
 {{/each}}{{/each}}{{#each tabs}}
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> {{constant}} = TABS.register("{{id}}",
             () -> CreativeModeTab.builder()

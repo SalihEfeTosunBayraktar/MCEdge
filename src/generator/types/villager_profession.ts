@@ -2,6 +2,7 @@ import type { Element } from "../../elements/model.ts";
 import { derivedConstant, blockExpr, idExpr, jstr, qualify, str } from "../java.ts";
 import { modClassName } from "../registries.ts";
 import type { ElementContext, GenEnv, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
+import { registryGet } from "../../procedures/nbt.ts";
 
 /**
  * Villager professions: a point of interest type for the job block (states another POI already claims are left
@@ -45,7 +46,7 @@ function source(env: GenEnv, profs: ElementContext[]): { code: string; init: str
     `com.google.common.collect.ImmutableSet.copyOf(${blockExpr(env, str(prof.pointOfInterest))}.getStateDefinition().getPossibleStates().stream().filter(state -> !${forState}(state).isPresent()).iterator())`.replace("state ->", `(${state} state) ->`);
   const sound = (prof: ElementContext) => legacy
     ? `net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${idExpr(env, qualify(env, str(prof.actionSound)))})`
-    : `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getValue(${idExpr(env, qualify(env, str(prof.actionSound)))})`;
+    : `net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.${registryGet(env.mc)}(${idExpr(env, qualify(env, str(prof.actionSound)))})`;
   let body: string;
   let init: string;
   if (legacy) {
@@ -69,7 +70,7 @@ ${profs.map((p) => `    public static final net.minecraftforge.fml.RegistryObjec
     const tradeSets = (p: ElementContext) => env.mc === "26.3"
       ? `, it.unimi.dsi.fastutil.ints.Int2ObjectMap.ofEntries(${LEVELS.map((l) => `it.unimi.dsi.fastutil.ints.Int2ObjectMap.entry(${l}, net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.TRADE_SET, ${idExpr(env, `${env.modId}:${p.id}/level_${l}`)}))`).join(", ")})`
       : "";
-    const profession = (p: ElementContext) => `new ${VP}(net.minecraft.network.chat.Component.translatable(${jstr(`entity.${env.modId}.villager.${p.id}`)}), holder -> holder.is(${derivedConstant(String(p.constant), "Poi")}), holder -> holder.is(${derivedConstant(String(p.constant), "Poi")}), com.google.common.collect.ImmutableSet.of(), com.google.common.collect.ImmutableSet.of(), ${sound(p)}${tradeSets(p)})`;
+    const profession = (p: ElementContext) => `new ${VP}(${env.mc === "1.21.1" ? jstr(`${env.modId}:${p.id}`) : `net.minecraft.network.chat.Component.translatable(${jstr(`entity.${env.modId}.villager.${p.id}`)})`}, holder -> holder.is(${derivedConstant(String(p.constant), "Poi")}), holder -> holder.is(${derivedConstant(String(p.constant), "Poi")}), com.google.common.collect.ImmutableSet.of(), com.google.common.collect.ImmutableSet.of(), ${sound(p)}${tradeSets(p)})`;
     const keys = profs.map((p) => `    public static final net.minecraft.resources.ResourceKey<${POI}> ${derivedConstant(String(p.constant), "Poi")} = ${poiKey(p)};
     public static final net.minecraft.resources.ResourceKey<${VP}> ${derivedConstant(String(p.constant), "Key")} = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.VILLAGER_PROFESSION, ${idExpr(env, `${env.modId}:${p.id}`)});`).join("\n");
     if (env.loader === "neoforge") {

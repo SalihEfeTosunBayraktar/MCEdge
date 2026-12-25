@@ -94,6 +94,8 @@ ${table}
                         });
                         if (outcome[1] != null) throw (Throwable) outcome[1];
                         value = (JsonElement) outcome[0];
+                        // Until then no search finds an entity that joins there: how long it takes depends on how far the world's spawn is.
+                        if ("setblock".equals(text(step, "op", ""))) session.waitForEntities(step);
                         // Q489: a new player is safe from damage for 60 ticks (1.16.5 spawn protection).
                         if ("player".equals(text(step, "op", "")) && flag(step, "damageable")) session.waitTicks(65);
                     }
@@ -197,6 +199,17 @@ ${table}
                 }
                 seen = now;
                 Thread.sleep(2);
+            }
+        }
+
+        /** Waits until entities at a step's position are found and tick. */
+        void waitForEntities(JsonObject step) throws Exception {
+            double[] at = position(step, null);
+            Object level = level(step);
+            int last = ${mod}ProbeGame.tick(server) + 1200;
+            while (!onServerThread(server, () -> ${mod}ProbeGame.entitiesReady(level, (int) Math.floor(at[0]), (int) Math.floor(at[2])))) {
+                if (${mod}ProbeGame.tick(server) > last) throw new IllegalStateException("the chunk did not start ticking within a minute");
+                waitTicks(1);
             }
         }
 

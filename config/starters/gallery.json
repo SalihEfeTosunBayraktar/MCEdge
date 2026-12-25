@@ -4,6 +4,7 @@
     "fabric-1.21.5",
     "fabric-26.3",
     "forge-1.16.5",
+    "neoforge-1.21.1",
     "neoforge-1.21.5",
     "neoforge-26.3"
   ],
@@ -36,6 +37,11 @@
           "build": "pass",
           "server": "pass",
           "date": "2026-11-16"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-24"
         }
       }
     },
@@ -67,6 +73,11 @@
           "build": "pass",
           "server": "pass",
           "date": "2026-11-16"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-24"
         }
       }
     },
@@ -98,6 +109,11 @@
           "build": "pass",
           "server": "pass",
           "date": "2026-11-16"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-24"
         }
       }
     },
@@ -129,6 +145,11 @@
           "build": "pass",
           "server": "pass",
           "date": "2026-11-16"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-24"
         }
       }
     },
@@ -160,6 +181,11 @@
           "build": "pass",
           "server": "pass",
           "date": "2026-11-16"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-24"
         }
       }
     },
@@ -191,6 +217,11 @@
           "build": "pass",
           "server": "pass",
           "date": "2026-11-16"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-24"
         }
       }
     }

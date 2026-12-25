@@ -2,6 +2,7 @@ import type { Element } from "../../elements/model.ts";
 import { idExpr, jstr, list, qualify, str } from "../java.ts";
 import { registeredHolder, registeredValue, registryClass } from "../registries.ts";
 import type { ElementContext, GenEnv, TypeModule } from "../typeModule.ts";
+import { registryGet } from "../../procedures/nbt.ts";
 
 /**
  * Attributes: a RangedAttribute per element in <Mod>Attributes (synced to clients, with its sentiment on 1.21.5+),
@@ -30,7 +31,7 @@ function additions(env: GenEnv, contexts: ElementContext[]): string[] {
   const out: string[] = [];
   const type = (id: string) => legacy
     ? `net.minecraftforge.registries.ForgeRegistries.ENTITIES.getValue(${idExpr(env, id)})`
-    : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(${idExpr(env, id)})`;
+    : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.${registryGet(env.mc)}(${idExpr(env, id)})`;
   const living = legacy ? "net.minecraft.entity.LivingEntity" : "net.minecraft.world.entity.LivingEntity";
   const entityType = legacy ? "net.minecraft.entity.EntityType" : "net.minecraft.world.entity.EntityType";
   const cast = (expr: string) => `(${entityType}<? extends ${living}>) ${expr}`;

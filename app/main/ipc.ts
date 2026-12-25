@@ -7,8 +7,11 @@ import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from "el
 import { explainBuild } from "../../src/mcp/buildErrors.ts";
 import { explainGradleFailures, explainJavac } from "../../src/build/explain.ts";
 import { parseJavacDiagnostics } from "../../src/build/javacErrors.ts";
-import { buildTarget, engineSetup, logPath, runGradle, type GradleRun } from "../../src/build/gradle.ts";
+import { buildTarget, engineSetup, logPath, runGradle, type GradleRun, stopGradleDaemons } from "../../src/build/gradle.ts";
 import { listEngines, toolchainNeeds } from "../../src/engines/registry.ts";
+import { isBuiltinEngine } from "../../src/engines/about.ts";
+import { activeEngines, deactivateEngine, engineStatuses, removeEngine, requireActive } from "../../src/engines/manager.ts";
+import { prepareEngine } from "../../src/build/prepareEngine.ts";
 import { ensureToolchains } from "../../src/engines/toolchains.ts";
 import { codeEditElements, type CodeEdit } from "../../src/generator/codeEdits.ts";
 import { lockedElements } from "../../src/generator/lockedCode.ts";
@@ -18,7 +21,7 @@ import { clientLogName, DEFAULT_PLAYER, isPlayerName } from "../../src/build/pla
 import { texturesInUse } from "../../src/ir/textureUse.ts";
 import { integrationInfo, loadIntegrations } from "../../src/elements/integrations.ts";
 import { enableUsedAddons, projectAddons } from "../../src/ir/addons.ts";
-import { catalogState, installCatalogAddon, removeCatalogAddon, updateCatalogAddon } from "../../src/ir/addonCatalog.ts";
+import { addonLogo, catalogState, installCatalogAddon, removeCatalogAddon, updateCatalogAddon } from "../../src/ir/addonCatalog.ts";
 import { localizeTypes, typeLabels, typeRegistry } from "../../src/elements/registry.ts";
 import { engineCoverage, versionUnavailable } from "../../src/engines/coverage.ts";
 import type { ProjectFolders } from "../../src/ir/folders.ts";
@@ -35,12 +38,13 @@ import { generatedLangKeys } from "../../src/generator/langKeys.ts";
 import { applyDelete, planDelete, type DeletePlan, type DeleteSelection } from "../../src/ir/deleteCascade.ts";
 import { projectUnusedTranslations, removeUnusedTranslations } from "../../src/ir/unusedTranslations.ts";
 import { unusedIssues } from "../../src/ir/translationUse.ts";
-import { isProjectDir, loadElement, loadLocalization, loadModInfo, loadProject, loadProjectIncremental, loadVariables, needsMigration, refreshSchemas, saveElement, saveFolders, saveLocalization, saveModInfo, saveTextureFolders, saveVariables, TEXTURE_FOLDERS_FILE, loadProblemSettings, saveProblemSettings, PROBLEMS_FILE } from "../../src/ir/storage.ts";
+import { isProjectDir, loadElement, loadLocalization, loadModInfo, loadProject, loadProjectIncremental, loadVariables, needsMigration, refreshSchemas, saveElementAsync, saveFolders, saveLocalization, saveModInfo, saveTextureFolders, saveVariables, TEXTURE_FOLDERS_FILE, loadProblemSettings, saveProblemSettings, PROBLEMS_FILE } from "../../src/ir/storage.ts";
 import { applyProblemAction, classify, type ProblemAction } from "../../src/ir/problems.ts";
 import type { ModProject } from "../../src/ir/types.ts";
 import { newElementIssueMemo, validateProject, type ElementIssueMemo } from "../../src/ir/validate.ts";
 import { buildEvents, buildText, checkProject, errorMessage } from "./buildGuard.ts";
-import { engineBusyText, engineGameRunning, engineRunStarted } from "./engineRuns.ts";
+import { anyEngineBusyText, engineBusyText, engineGameRunning, engineRunStarted } from "./engineRuns.ts";
+import { builtinLogo } from "../../src/logo.ts";
 import { ROOT } from "../../src/paths.ts";
 import { merge3, mergeKeyed, same, type MergeResult } from "../renderer/src/live/merge.ts";
 import { importMcreatorWorkspace } from "../../src/import/mcreator.ts";
@@ -60,6 +64,7 @@ import { codeProjectInfo } from "./codeProject.ts";
 import { generateInChild, generator, generatorSession, type GeneratorSession } from "./generatorProcess.ts";
 import { diffPatches, type SnapshotReply } from "../shared/snapshotPatch.ts";
 import type { ValidationReply, ValidationRequest } from "./validationWorker.ts";
+import { whilePending } from "./pendingWrite.ts";
 import { isEditorSave, markEditorSave, markOwn, ownWrite, watchedDir, watchedDirs, watchProject } from "./watch.ts";
 import { machineInfo, suggestLight } from "../../src/performance.ts";
 import { UserError } from "../../src/userError.ts";
@@ -144,7 +149,7 @@ export function registerIpc(): void {
     return { snapshot: snapshot(dir), first: { typeId, id: rest.join("/") } };
   });
   // File > Import project from ZIP (KUYRUK 135): the zip extracted into a new folder under `parent`, then opened.
-  ipcMain.handle("project:importZip", (event, zip: string, parent: string) => opened(event.sender, importWorkspace(zip, parent)));
+  ipcMain.handle("project:importZip", async (event, zip: string, parent: string) => opened(event.sender, await importWorkspace(zip, parent)));
   // File > Import MCreator workspace (Q313): the new project is opened after its report was read.
   ipcMain.handle("project:importMcreator", (_e, file: string, parent: string, language: string) =>
     importMcreatorWorkspace(file, parent, language, localizeTypes(typeRegistry().types, typeLabels(language))));
@@ -173,6 +178,12 @@ export function registerIpc(): void {
     }
   };
   ipcMain.handle("addonCatalog:state", (_e, language: string, refresh?: boolean) => catalogState(language, refresh));
+  // Pictures reach the page as data URLs of PNG files; one that is missing or refused is null and shows the placeholder.
+  ipcMain.handle("logo:get", async (_e, kind: "addon" | "engine", id: string): Promise<string | null> => {
+    const engineFile = kind === "engine" && listEngines().some((e) => e.id === id && isBuiltinEngine(e)) ? builtinLogo("engines", id) : undefined;
+    const bytes = kind === "addon" ? await addonLogo(id).catch(() => undefined) : engineFile && readFileSync(join(ROOT, engineFile));
+    return bytes ? `data:image/png;base64,${bytes.toString("base64")}` : null;
+  });
   ipcMain.handle("addonCatalog:install", (_e, id: string) => catalogResult(() => installCatalogAddon(id)));
   ipcMain.handle("addonCatalog:update", (_e, id: string) => catalogResult(() => updateCatalogAddon(id)));
   ipcMain.handle("addonCatalog:remove", (_e, id: string) => catalogResult(() => removeCatalogAddon(id, watchedDirs())));
@@ -187,7 +198,7 @@ export function registerIpc(): void {
     updateAppState((state) => (state.recent = state.recent.filter((r) => r.dir !== dir)));
     return recentProjects();
   });
-  ipcMain.handle("element:save", (event, dir: string, typeId: string, element: Element, restore = false, base?: Element) => {
+  ipcMain.handle("element:save", async (event, dir: string, typeId: string, element: Element, restore = false, base?: Element) => {
     const file = elementFile(dir, typeId, element.id);
     // A save that was already on its way when the element was deleted outside must not bring it back; the editor
     // asks the user, and a restore they chose passes `restore`.
@@ -205,7 +216,7 @@ export function registerIpc(): void {
         merged = { taken: result.taken, conflicts: result.conflicts };
       }
     }
-    saveElement(dir, typeId, element);
+    await whilePending(saveElementAsync(dir, typeId, element));
     markEditorSave(file);
     // The reply carries the saved element at once; the problems follow from the validation worker (Q469).
     const reply = saveReply(dir, () => snapshotWithElement(dir, typeId, element.id, true));
@@ -305,9 +316,46 @@ export function registerIpc(): void {
   ipcMain.handle("drafts:list", (_e, dir: string) => listDrafts(dir));
   ipcMain.handle("drafts:save", (_e, dir: string, path: string, text: string) => saveDraft(dir, path, text));
   ipcMain.handle("drafts:drop", (_e, dir: string, path: string) => saveDraft(dir, path, undefined));
-  ipcMain.handle("engines:list", (): EngineInfo[] =>
-    listEngines().map((engine) => ({ id: engine.id, name: engine.name, minecraft: engine.minecraft, loader: engine.loader, coverage: engineCoverage(engine), unavailable: versionUnavailable(engine) })),
-  );
+  ipcMain.handle("engines:list", (): EngineInfo[] => {
+    const active = new Set(activeEngines().map((e) => e.id));
+    return listEngines().map((engine) => ({ id: engine.id, name: engine.name, minecraft: engine.minecraft, loader: engine.loader, active: active.has(engine.id), coverage: engineCoverage(engine), unavailable: versionUnavailable(engine) }));
+  });
+  ipcMain.handle("engines:status", (_e, language: string) => engineStatuses(language));
+  const downloads = new Map<string, AbortController>();
+  ipcMain.handle("engines:cancelDownload", (_e, engineId: string) => downloads.get(engineId)?.abort());
+  ipcMain.handle("engines:download", async (event, engineId: string) => {
+    const busy = engineBusyText(engineId);
+    if (busy) throw new Error(busy);
+    const release = engineRunStarted({ engine: engineId, kind: "build" });
+    const cancel = new AbortController();
+    downloads.set(engineId, cancel);
+    try {
+      let last = 0;
+      await prepareEngine(engineId, (progress) => {
+        // A download reports every chunk; four updates a second are enough to read.
+        if (progress.step === "toolchain" && Date.now() - last < 250) return;
+        last = Date.now();
+        if (!event.sender.isDestroyed()) event.sender.send("engines:progress", { ...progress, engineId } satisfies import("../shared/api.ts").EngineProgress);
+      }, undefined, cancel.signal);
+    } catch (error) {
+      if (!cancel.signal.aborted) throw error;
+    } finally {
+      downloads.delete(engineId);
+      release();
+    }
+  });
+  ipcMain.handle("engines:deactivate", (_e, engineId: string) => {
+    const busy = engineBusyText(engineId);
+    if (busy) throw new Error(busy);
+    deactivateEngine(engineId);
+  });
+  ipcMain.handle("engines:remove", async (_e, engineId: string) => {
+    // Idle Gradle processes keep files open; stopping them would end any build or game that runs now.
+    const busy = anyEngineBusyText();
+    if (busy) throw new Error(busy);
+    await stopGradleDaemons();
+    await removeEngine(engineId);
+  });
   ipcMain.handle("build:run", (event, dir: string, engineIds: string[]) => build(event.sender, dir, engineIds));
   // Q246: the errors of a failed build in plain words; an engine maps them back to elements (a code project has none).
   ipcMain.handle("build:explain", (_e, dir: string, engineId: string | undefined, lines: string[]): BuildExplained => {
@@ -331,7 +379,7 @@ export function registerIpc(): void {
   ipcMain.handle("deps:jars", async (_e, dir: string, options?: { resolve?: boolean; refresh?: boolean }) => {
     const deps = loadProject(dir).mod.dependencies;
     const out: Record<string, DependencyResolution[]> = {};
-    for (const engine of listEngines()) out[engine.id] = options?.resolve ? await resolveModDependencies(deps, engine, { refresh: options.refresh }) : cachedModDependencies(deps, engine);
+    for (const engine of activeEngines()) out[engine.id] = options?.resolve ? await resolveModDependencies(deps, engine, { refresh: options.refresh }) : cachedModDependencies(deps, engine);
     return out;
   });
   ipcMain.handle("client:run", (event, dir: string, engineId: string, options?: ClientRunOptions) => run(event.sender, dir, engineId, options));
@@ -721,6 +769,7 @@ async function build(sender: WebContents, dir: string, engineIds: string[]): Pro
           send({ type: "done", engineId: engine.id, ok: false });
           continue;
         }
+        requireActive(engine.id);
         await ensureToolchains(toolchainNeeds(engine), (p) => line(`[mcedge] downloading ${p.kind} ${p.version}: ${Math.round(p.received / 1e6)} MB`));
         await resolveModDependencies(mod.dependencies, engine, { onLine: line });
         const outDir = join(dir, "out", engine.id);
@@ -793,6 +842,7 @@ async function exportJars(sender: WebContents, dir: string, engineIds: string[],
           send({ type: "done", engineId: engine.id, ok: false });
           continue;
         }
+        requireActive(engine.id);
         await ensureToolchains(toolchainNeeds(engine), (p) => line(`[mcedge] downloading ${p.kind} ${p.version}: ${Math.round(p.received / 1e6)} MB`));
         await resolveModDependencies(mod.dependencies, engine, { onLine: line });
         const outDir = join(dir, "out", engine.id);
@@ -878,6 +928,7 @@ async function run(sender: WebContents, dir: string, engineId: string, options: 
   const release = engineRunStarted({ engine: engineId, kind: "client", player });
   send({ type: "start", engineId: key });
   try {
+    requireActive(engine.id);
     await ensureToolchains(toolchainNeeds(engine));
     const outDir = join(dir, "out", engine.id);
     if (first) {

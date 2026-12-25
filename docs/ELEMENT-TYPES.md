@@ -88,7 +88,7 @@ labels under items). Overlays (HUD) draw in z order too; a `state_image` takes p
 `image_button`, `toggle_button` and `state_image` (Q273) fade or colour the picture: opacity scales the alpha of its
 visible pixels, the tint is multiplied into their colour (shading kept, white changes nothing). Fully transparent
 pixels stay empty. The filter is baked into the generated texture; 1.16.5 turns blending on for a see-through image.
-Q275: on 1.21.5 and 26.3 an `image_button` looks hovered only under the mouse or with keyboard focus (vanilla also
+Q275: on 1.21.1 and later an `image_button` looks hovered only under the mouse or with keyboard focus (vanilla also
 lit it after a click, which leaves the button focused). `pressedImage` (`image_button`, `toggle_button` off) and
 `onPressedImage` (`toggle_button` on, default `pressedImage`) show for 120 ms after a click; 1.16.5 ignores them. The
 Problems panel warns when an image is drawn at a size that is not 1:1 or a whole multiple of one frame
@@ -165,8 +165,8 @@ that id replaces it) become an entry of `assets/<modid>/bubbles.json` (`styles`)
 
 <Mod>Bubbles reads `bubbles.json` from the mod jar on both sides, keeps one bubble per player (bubble, icon, caption) and
 drops it when its time runs out, it is cleared, the player logs out or dies; each dimension's clients get the bubbles
-of its players when they change and once a second. <Mod>BubbleRender draws any bubble from that data on all five
-engines: a camera-facing background (one quad or nine), icon and caption, the bubble's bottom 0.47 blocks over the
+of its players when they change and once a second. <Mod>BubbleRender draws any bubble from that data on every
+engine: a camera-facing background (one quad or nine), icon and caption, the bubble's bottom 0.47 blocks over the
 player's height when the name tag shows, else 0.05 (Q217), plus `offset`; hidden while the player sneaks or is
 invisible; show and hide animations by client game time. Hooks: forge-1.16.5 RenderNameplateEvent, NeoForge
 RenderLivingEvent.Post, Fabric a client mixin at the end of LivingEntityRenderer.render (1.21.5) / submit (26.3).
@@ -602,7 +602,7 @@ An engine generates a type when two things exist:
 
 1. **A context module** `src/generator/types/<typeId>.ts` default-exporting a `TypeModule`
    (`src/generator/typeModule.ts`). `element(element, env)` returns the template context of one element:
-   Java expressions, enum constants and JSON fragments, computed per engine from `env.mc` ("1.16.5", "1.21.5",
+   Java expressions, enum constants and JSON fragments, computed per engine from `env.mc` ("1.16.5", "1.21.1", "1.21.5",
    "26.3") and `env.loader`. It can also contribute lang entries (`lang`), texture copies (`textures`), tag
    memberships (`tags`, merged into `data/<ns>/tags/...` files) and creative tab members (`tabItems`).
    `global(contexts, env)` adds root context built from all elements of the type. The generator discovers
@@ -650,7 +650,7 @@ against what the trigger or calling field provides, and missing ones are warned 
   reads, sent server-to-client (to the players in the dimension, or one player) or client-to-server, with
   registration for every loader and version.
 - **Triggers.** A procedure with `globalTrigger` is registered on that game event in `<Mod>Procedures.init`
-  (`src/procedures/triggers.ts`). Every trigger the editor offers is generated on all five engines; client
+  (`src/procedures/triggers.ts`). Every trigger the editor offers is generated on every engine; client
   triggers (world loaded/unloaded, client load, left click air, right click empty hand) are registered in the
   `<Mod>Client` class instead. Where Fabric API has no event, MCEdge generates its own hook
   (`src/procedures/fabricHooks.ts`): a `procedures/<Id>Events` listener list fired by a `<Id>HookMixin`.

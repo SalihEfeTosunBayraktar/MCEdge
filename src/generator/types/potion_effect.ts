@@ -1,9 +1,10 @@
 import type { Element } from "../../elements/model.ts";
-import { attributeExpr1165, idExpr, jstr, list, OPERATIONS_1165, pascal, qualify, str } from "../java.ts";
+import { attributeExpr1165, attributeId, idExpr, jstr, list, OPERATIONS_1165, pascal, qualify, str } from "../java.ts";
 import { override } from "../itemTraits.ts";
 import { procedureCall, procedureMembers } from "../procedures.ts";
 import { registeredHolder, registeredValue, registryClass } from "../registries.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
+import { registryGet, registryHolder } from "../../procedures/nbt.ts";
 
 /**
  * Potion effects: a MobEffect (1.16.5: Effect) subclass per element, registered in <Mod>MobEffects, with its icon
@@ -21,7 +22,9 @@ function attributeRef(env: GenEnv, effect: Element, ref: string): string | undef
   const own = id.startsWith(`${env.modId}:`) && (env.generated.attribute ?? []).some((a) => `${env.modId}:${a.id}` === id);
   const constant = id.slice(id.indexOf(":") + 1).toUpperCase();
   if (env.mc === "1.16.5") return own ? registeredValue(env, "Attributes", constant) : attributeExpr1165(env, `potion_effect/${effect.id}`, ref);
-  return own ? registeredHolder(env, "Attributes", constant) : `net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.get(${idExpr(env, id)}).orElseThrow()`;
+  if (own) return registeredHolder(env, "Attributes", constant);
+  const known = attributeId(env, `potion_effect/${effect.id}`, ref);
+  return known && `net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.${registryHolder(env.mc)}(${idExpr(env, known)}).orElseThrow()`;
 }
 
 const color = (value: unknown) => `0x${(str(value).replace("#", "") || "ffffff").padStart(6, "0")}`;
@@ -93,11 +96,11 @@ function element(effect: Element, env: GenEnv): ElementContext {
     const ownParticle = (env.generated.particle ?? []).some((p) => `${env.modId}:${p.id}` === particleId);
     const particleExpr = `(net.minecraft.core.particles.SimpleParticleType) ${ownParticle && env.loader === "fabric"
       ? registeredValue(env, "ParticleTypes", particleId.slice(particleId.indexOf(":") + 1).toUpperCase())
-      : `net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getValue(${idExpr(env, particleId)})`}`;
+      : `net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.${registryGet(env.mc)}(${idExpr(env, particleId)})`}`;
     const particleArg = !particle || instant ? "" : env.loader === "fabric" ? `, ${particleExpr}` : `, instance -> ${particleExpr}`;
     ctor = [
       `super(net.minecraft.world.effect.MobEffectCategory.${str(effect.mobEffectCategory)}, ${color(effect.color)}${particleArg});`,
-      ...(sound ? [`this.withSoundOnAdded(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.getValue(${idExpr(env, qualify(env, sound))}));`] : []),
+      ...(sound ? [`this.withSoundOnAdded(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.${registryGet(env.mc)}(${idExpr(env, qualify(env, sound))}));`] : []),
       ...modifiers.map((m, i) => `this.addAttributeModifier(${m.attribute}, ${idExpr(env, `${env.modId}:effect.${effect.id}_${i}`)}, ${Number(m.amount)}, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.${str(m.operation)});`),
     ];
     const holder = registeredHolder(env, REG, effect.id.toUpperCase());
@@ -129,7 +132,15 @@ function element(effect: Element, env: GenEnv): ElementContext {
             public boolean isVisibleInGui(net.minecraft.world.effect.MobEffectInstance instance) { return false; }` : ""}
         }, ${self}));`);
       }
-      if (effect.isCuredbyHoney === true) {
+      if (effect.isCuredbyHoney === true && env.mc === "1.21.1") {
+        members.push(`
+    @Override
+    public void fillEffectCures(java.util.Set<net.neoforged.neoforge.common.EffectCure> cures, net.minecraft.world.effect.MobEffectInstance instance) {
+        super.fillEffectCures(cures, instance);
+        cures.add(net.neoforged.neoforge.common.EffectCures.HONEY);
+    }
+`);
+      } else if (effect.isCuredbyHoney === true) {
         const c = "net.minecraft.world.item.component";
         const original = env.mc === "26.3" ? `${c}.Consumables.HONEY_BOTTLE` : `net.minecraft.world.item.Items.HONEY_BOTTLE.components().get(net.minecraft.core.component.DataComponents.CONSUMABLE)`;
         const modify = env.mc === "26.3" ? "(builder, registries, item) ->" : "builder ->";

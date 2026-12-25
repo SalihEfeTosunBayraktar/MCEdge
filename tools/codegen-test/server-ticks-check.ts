@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { GLOBAL_TRIGGERS_BY_ID, triggerCode } from "../../src/procedures/triggers.ts";
 
 const T = import.meta.dirname;
@@ -17,10 +18,10 @@ assert.ok(trigger, "server_ticks is a global trigger");
 assert.equal(trigger.side, "server");
 assert.deepEqual(trigger.deps, ["world"]);
 const engines = listEngines();
-assert.equal(engines.length, 5);
+assert.equal(engines.length, 6);
 for (const e of engines) {
   // The same generation/loader mapping as MCP procedure_triggers (src/mcp/procedures.ts engineTargets).
-  const gen = e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft.startsWith("1.21") ? "1.21.5" : "26.3";
+  const gen = genOf(e.minecraft);
   assert.ok(triggerCode(trigger.code, gen, e.loader as "forge" | "neoforge" | "fabric"), `${e.id}: listed by procedure_triggers`);
   const out = spawnSync("node", ["src/cli.ts", "build", join(T, "project"), "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);

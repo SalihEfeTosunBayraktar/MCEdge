@@ -2,7 +2,7 @@ import { typeFields } from "../../../../src/elements/model.ts";
 import { blockHidden } from "../../../../src/elements/projectAddons.ts";
 import { analyzeProcedure } from "../../../../src/procedures/analyze.ts";
 import { compileProcedure, type CompiledProcedure, type ProcEnv } from "../../../../src/procedures/compile.ts";
-import type { Gen } from "../../../../src/procedures/javaNames.ts";
+import { genOf } from "../../../../src/procedures/javaNames.ts";
 import type { Dependency, ProcedureIR } from "../../../../src/procedures/model.ts";
 import { compileScope, globalVars, pascal, procedureFieldUses, procedureLookup, providedDependencies, PROGRAM_FIELD } from "../../../../src/procedures/project.ts";
 import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
@@ -16,9 +16,8 @@ import type { BlockWarning } from "./ProcedureWorkspace.tsx";
 
 export function procEnvOf(engine: EngineInfo | undefined, snapshot: ProjectSnapshot): ProcEnv | undefined {
   if (!engine) return undefined;
-  const gen: Gen = engine.minecraft === "1.16.5" ? "1.16.5" : engine.minecraft.startsWith("1.21") ? "1.21.5" : "26.3";
   const { mod } = snapshot.project;
-  return { gen, loader: engine.loader as ProcEnv["loader"], modId: mod.id, pkg: mod.package, modClass: `${pascal(mod.id)}Mod` };
+  return { gen: genOf(engine.minecraft), loader: engine.loader as ProcEnv["loader"], modId: mod.id, pkg: mod.package, modClass: `${pascal(mod.id)}Mod` };
 }
 
 /** The project with the edited procedure's program replaced by the editor's current one. */

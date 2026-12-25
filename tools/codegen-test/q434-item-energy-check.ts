@@ -87,6 +87,7 @@ proc("put_cells", "none", [
 // The bar as the game asks for it: the item class itself answers (java_code, written for one generation).
 const barCode: Record<string, [string, string]> = {
   "1.16.5": ["(int) Math.round(1000 * stack.getItem().getDurabilityForDisplay(stack))", "stack.getItem().getRGBDurabilityForDisplay(stack)"],
+  "1.21.1": ["stack.getItem().getBarWidth(stack)", "stack.getItem().getBarColor(stack)"],
   "1.21.5": ["stack.getItem().getBarWidth(stack)", "stack.getItem().getBarColor(stack)"],
   "26.3": ["stack.getItem().getBarWidth(stack)", "stack.getItem().getBarColor(stack)"],
 };
@@ -163,7 +164,7 @@ if (runEngines.length) {
   const { connect } = await import("../mcp-test/client.ts");
   for (const engine of runEngines) {
     const legacy = engine === "forge-1.16.5";
-    const gen = legacy ? "1165" : engine.endsWith("26.3") ? "263" : "1215";
+    const gen = engine.split("-")[1].replaceAll(".", "");
     const command = (label: string, text: string, expect?: unknown) => ({ label, op: "command", command: text, ...(expect === undefined ? {} : { expect }) });
     const wait = (ticks: number) => ({ op: "wait", ticks });
     const call = (label: string, procedure: string, expect?: unknown) => ({ label, op: "call", procedure, player: "Dev", args: { entity: "Dev" }, ...(expect === undefined ? {} : { expect }) });

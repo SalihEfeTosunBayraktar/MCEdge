@@ -31,7 +31,7 @@ for (const engine of runEngines) {
   // One server at a time; game mode stops the run before Gradle starts.
   if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting Gradle or a server");
   const minecraft = listEngines().find((e) => e.id === engine)!.minecraft;
-  const gen = minecraft === "1.16.5" ? "1.16.5" : minecraft === "26.3" ? "26.3" : "1.21.5"; // a java_code block of another gen is not generated
+  const gen = minecraft; // a java_code block of another gen is not generated
   // Throws an Error (not an Exception), the way a missing method does; the `if (true)` keeps the return reachable.
   write("boom", [{ block: "java_code", fields: { gen, deps: "", imports: "", code: 'if (true) throw new NoSuchMethodError("q444 boom");\nreturn "never";' } }]);
   const steps = [

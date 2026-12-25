@@ -9,7 +9,8 @@
 # Images: logs/bubble-<engine>[-<bubble>].png. usage: [BUBBLE=trade_offer] bash bubble-client-check.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-bsh$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+export RUN_SERVER_PROPERTIES="level-type=flat;generate-structures=false"  # nothing may stand between the camera and the player
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 logs=tools/codegen-test/logs
 printf '@wait 3\nstop\n@wait 15\n@kill\n' > $logs/bubble-world.txt
 printf '@wait 100\n@shot bubble\n@wait 2\n@kill\n' > $logs/bubble-client.txt

@@ -1,4 +1,5 @@
 import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /**
@@ -20,6 +21,31 @@ export function writeFileAtomic(path: string, data: string | Uint8Array, options
     throw error;
   }
   closeSync(fd);
+  replace(tmp, path, options);
+}
+
+/**
+ * writeFileAtomic without holding this process while the drive flushes, which takes 40 ms to seconds on a USB disk (Q506).
+ * The file has its new content when the promise ends; until then it has the old one.
+ */
+export async function writeFileAtomicAsync(path: string, data: string | Uint8Array): Promise<void> {
+  mkdirSync(dirname(path), { recursive: true });
+  // Not the name writeFileAtomic uses: that one could write the same file meanwhile.
+  const tmp = `${path}.flush.${process.pid}.tmp`;
+  const file = await open(tmp, "w");
+  try {
+    await file.writeFile(data);
+    await file.sync();
+  } catch (error) {
+    await file.close();
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+  await file.close();
+  replace(tmp, path);
+}
+
+function replace(tmp: string, path: string, options: { backup?: boolean } = {}): void {
   try {
     if (options.backup && existsSync(path) && isJson(path)) copyFileSync(path, `${path}.bak`);
     renameWithRetry(tmp, path);

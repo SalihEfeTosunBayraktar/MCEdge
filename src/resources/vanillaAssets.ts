@@ -1,8 +1,8 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import vanillaIds from "../../config/vanilla-ids.json" with { type: "json" };
+import { gradleHomes } from "../engines/manager.ts";
 import { VANILLA_POTIONS } from "../elements/itemData.ts";
 
 /**
@@ -29,11 +29,10 @@ export interface VanillaCatalog {
   potionNames?: Record<string, string>;
 }
 
-const gradleHome = () => process.env.GRADLE_USER_HOME ?? join(homedir(), ".gradle");
-
 /** Client jars on this machine, by Minecraft version: Loom, NeoForm and ForgeGradle cache them. */
-export function clientJars(): { minecraft: string; file: string }[] {
-  const caches = join(gradleHome(), "caches");
+export const clientJars = (): { minecraft: string; file: string }[] => gradleHomes().flatMap((home) => clientJarsIn(join(home, "caches")));
+
+function clientJarsIn(caches: string): { minecraft: string; file: string }[] {
   const out: { minecraft: string; file: string }[] = [];
   const list = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
   for (const version of list(join(caches, "fabric-loom"))) {
@@ -175,7 +174,7 @@ function langFile(jar: { minecraft: string; file: string }, language: string): R
     return en ? JSON.parse(readEntry(jar.file, en).toString("utf8")) : {};
   };
   if (language === "en_us") return read();
-  for (const base of [join(gradleHome(), "caches", "fabric-loom", "assets"), join(gradleHome(), "caches", "minecraft", "assets")]) {
+  for (const base of gradleHomes().flatMap((home) => [join(home, "caches", "fabric-loom", "assets"), join(home, "caches", "minecraft", "assets")])) {
     const indexes = join(base, "indexes");
     if (!existsSync(indexes)) continue;
     const files = readdirSync(indexes).filter((f) => f.endsWith(".json")).sort((a, b) => Number(b.startsWith(`${jar.minecraft}-`)) - Number(a.startsWith(`${jar.minecraft}-`)));

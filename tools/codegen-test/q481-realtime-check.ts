@@ -27,7 +27,7 @@ try {
   const blocks = await call("procedure_blocks", { category: "world", query: "real" });
   const list = (blocks.blocks ?? blocks).filter((b: { id: string }) => b.id.startsWith("real_"));
   assert.deepEqual(list.map((b: { id: string }) => b.id), ["real_time", "real_seconds_until"]);
-  for (const b of list) assert.equal(b.engines.length, 5, `${b.id} on all engines`);
+  for (const b of list) assert.equal(b.engines.length, 6, `${b.id} on all engines`);
   assert.deepEqual(list[1].inputs.map((i: { name: string }) => i.name), ["year", "month", "day", "hour", "minute", "second"]);
 
   const saved = await call("write_procedure", { id: "countdown_text", returnType: "string", program: { format: 1, variables: [], stacks: [{ x: 0, y: 0, blocks: [
@@ -37,7 +37,7 @@ try {
   ] }] } });
   assert.doesNotMatch(JSON.stringify(saved.warnings ?? []), /not_generated|unknown|not generated/, JSON.stringify(saved));
 
-  const engines = ["forge-1.16.5", "neoforge-1.21.5", "neoforge-26.3", "fabric-1.21.5", "fabric-26.3"];
+  const engines = ["forge-1.16.5", "neoforge-1.21.1", "neoforge-1.21.5", "neoforge-26.3", "fabric-1.21.5", "fabric-26.3"];
   await call("regenerate_code", { engines });
   for (const engine of engines) {
     const src = join(dir, "out", engine, "src/main/java/dev/mcedge/wavethree/procedures");

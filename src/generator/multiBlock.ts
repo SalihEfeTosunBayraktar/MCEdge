@@ -155,9 +155,11 @@ function overrides(env: GenEnv): string {
     }
 
     @Override
-    protected ${S} updateShape(${S} state, ${N.Reader} level, net.minecraft.world.level.ScheduledTickAccess ticks, ${N.Pos} pos, ${N.Direction} facing, ${N.Pos} facingPos, ${S} facingState, net.minecraft.util.RandomSource random) {
+${env.mc === "1.21.1" ? `    protected ${S} updateShape(${S} state, ${N.Direction} facing, ${S} facingState, net.minecraft.world.level.LevelAccessor level, ${N.Pos} pos, ${N.Pos} facingPos) {
+        return intact(level, origin(state, pos), quarters(state)) ? super.updateShape(state, facing, facingState, level, pos, facingPos) : ${N.Blocks}.AIR.defaultBlockState();
+    }` : `    protected ${S} updateShape(${S} state, ${N.Reader} level, net.minecraft.world.level.ScheduledTickAccess ticks, ${N.Pos} pos, ${N.Direction} facing, ${N.Pos} facingPos, ${S} facingState, net.minecraft.util.RandomSource random) {
         return intact(level, origin(state, pos), quarters(state)) ? super.updateShape(state, level, ticks, pos, facing, facingPos, facingState, random) : ${N.Blocks}.AIR.defaultBlockState();
-    }
+    }`}
 
     @Override
     protected void onPlace(${S} state, ${N.Level} level, ${N.Pos} pos, ${S} oldState, boolean moving) {

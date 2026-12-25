@@ -144,6 +144,8 @@ export function worldOverlayOutputs(env: GenEnv, overlays: ElementContext[]): { 
   const font = legacy ? "net.minecraft.client.gui.FontRenderer" : "net.minecraft.client.gui.Font";
   const drawText = legacy ? "font.drawInBatch(text, 0.0F, 0.0F, color, false, pose.last().pose(), buffers, false, background, FULL_BRIGHT);"
     : v26 ? `buffers.submitText(pose, 0.0F, 0.0F, text.getVisualOrderText(), false, ${font}.DisplayMode.NORMAL, FULL_BRIGHT, color, background, 0);`
+      : env.mc === "1.21.1" ? `backdrop(pose, buffers, 0.0F, font.width(text), background, FULL_BRIGHT);
+        font.drawInBatch(text, 0.0F, 0.0F, color, false, pose.last().pose(), buffers, ${font}.DisplayMode.NORMAL, 0, FULL_BRIGHT);`
       : `font.drawInBatch(text, 0.0F, 0.0F, color, false, pose.last().pose(), buffers, ${font}.DisplayMode.NORMAL, background, FULL_BRIGHT);`;
   const code = `package ${pkg};
 

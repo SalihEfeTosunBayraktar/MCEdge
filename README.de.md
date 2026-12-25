@@ -6,13 +6,13 @@
 
 <p>
   <strong>Blockbasierter, KI-kollaborativer Desktop-Editor für Minecraft-Mods ohne Java-Code.</strong><br />
-  Ein Projekt für 5 Engines (Forge, NeoForge, Fabric) mit JSON-Ordnern, Git-Integration und eingebautem <code>MCP</code>-Server.
+  Ein Projekt für 6 Engines (Forge, NeoForge, Fabric) mit JSON-Ordnern, Git-Integration und eingebautem <code>MCP</code>-Server.
 </p>
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.5-4CC2FF?style=flat-square" alt="Release v0.1.5" /></a>
   <img src="https://img.shields.io/badge/Plattform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
-  <a href="#unterst%C3%BCtzte-engines"><img src="https://img.shields.io/badge/Engines-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 Engines: Forge, NeoForge, Fabric" /></a>
+  <a href="#unterst%C3%BCtzte-engines"><img src="https://img.shields.io/badge/Engines-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Engines: Forge, NeoForge, Fabric" /></a>
   <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20Tools-E5942C?style=flat-square" alt="MCP 183 Tools" /></a>
   <img src="https://img.shields.io/badge/gebaut%20mit-TypeScript-3178C6?style=flat-square" alt="Gebaut mit TypeScript" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 Lizenz" /></a>
@@ -101,7 +101,7 @@
 
 **Bauen und starten**
 
-- Ein Projekt, fünf Engines (siehe unten). JDK und Gradle jeder Engine werden bei der ersten Nutzung
+- Ein Projekt, sechs Engines (siehe unten). JDK und Gradle jeder Engine werden bei der ersten Nutzung
   heruntergeladen.
 - Eine Engine oder alle bauen, Client und dedizierten Server starten, mehrere Clients mit verschiedenen
   Spielernamen für Multiplayer-Tests, Debug-Client.
@@ -134,6 +134,7 @@
 | Engine | Loader | Minecraft | Mod-Java | Gradle (läuft auf JDK) |
 | --- | --- | --- | --- | --- |
 | `forge-1.16.5` | Forge 36.2.39 | 1.16.5 | 8 | 7.6.4 (JDK 8) |
+| `neoforge-1.21.1` | NeoForge 21.1.268 | 1.21.1 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-1.21.5` | NeoForge 21.5.101 | 1.21.5 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-26.3` | NeoForge 26.3.0.99 | 26.3 | 25 | 9.8.2 (JDK 25) |
 | `fabric-1.21.5` | Fabric Loader 0.20.1, Fabric API 0.128.2 | 1.21.5 | 21 | 9.8.2 (JDK 25) |

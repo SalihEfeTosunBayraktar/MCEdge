@@ -34,7 +34,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const json = (path: string) => JSON.parse(read(path)) as Record<string, any>;
 const FIELDS = ["sensitiveToVibration", "vibrationalEvents", "vibrationalEvents.event", "vibrationSensitivityRadius", "vibrationSensitivityRadiusProcedure", "canReceiveVibrationCondition", "onReceivedVibration"];
 const engines = listEngines();
-assert.equal(engines.length, 5, "five engines");
+assert.equal(engines.length, 6, "six engines");
 
 for (const engine of engines) {
   const legacy = engine.minecraft === "1.16.5";
@@ -63,7 +63,9 @@ for (const engine of engines) {
   assert.ok(code.includes("return (int) (dev.mcedge.bv.procedures.RadiusOfProcedure.execute("), `${engine.id}: radius procedure`);
   assert.ok(code.includes("return dev.mcedge.bv.procedures.AcceptProcedure.execute("), `${engine.id}: filter procedure`);
   assert.ok(code.includes("dev.mcedge.bv.procedures.NotedProcedure.execute("), `${engine.id}: received procedure`);
-  assert.ok(v26
+  assert.ok(engine.minecraft === "1.21.1"
+    ? code.includes(`tag.put("listener", ${V}.Data.CODEC.encodeStart(`) && code.includes(`tag.get("listener")`)
+    : v26
     ? code.includes(`output.store("listener", ${V}.Data.CODEC, this.vibrationData);`) && code.includes(`input.read("listener", ${V}.Data.CODEC)`)
     : code.includes(`tag.store("listener", ${V}.Data.CODEC, registries.createSerializationContext(`) && code.includes(`tag.read("listener", ${V}.Data.CODEC, registries.createSerializationContext(`), `${engine.id}: saved under "listener"`);
   const quiet = read(be("Quiet"));

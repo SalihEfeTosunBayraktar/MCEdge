@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { activeEngines } from "../engines/manager.ts";
 import { listEngines } from "../engines/registry.ts";
 import { ROOT } from "../paths.ts";
 import { changeModIdentity } from "./modIdentity.ts";
@@ -59,6 +60,9 @@ export function newProjectProblem(options: NewProject): UserError | undefined {
   const known = listEngines().map((e) => e.id);
   const unknown = (options.engines ?? []).filter((e) => !known.includes(e));
   if (unknown.length) return new UserError("error.project.engineUnknown", { engines: unknown.join(", "), known: known.join(", ") });
+  const active = activeEngines().map((e) => e.id);
+  const inactive = options.engines?.find((e) => !active.includes(e));
+  if (inactive) return new UserError("error.engine.inactive", { engine: inactive });
   if (options.engines && !options.engines.length) return new UserError("error.project.noEngine");
   if (!isAbsolute(options.parent)) return new UserError("error.project.parentRelative");
   const folder = options.folder ?? options.modId;

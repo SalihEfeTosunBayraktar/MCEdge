@@ -24,7 +24,7 @@ const widget = z.object({
   hoverImage: z.string().optional().describe("image_button: project PNG of the hover state; set it for new buttons (two files, like MCreator). toggle_button: off with the mouse over it"),
   onImage: z.string().optional().describe("toggle_button: project PNG of the on state (default: image)"),
   onHoverImage: z.string().optional().describe("toggle_button: project PNG of on with the mouse over it (default: onImage)"),
-  pressedImage: z.string().optional().describe("image_button, toggle_button (off state) (Q275): project PNG shown for about 120 ms after a click, as click feedback; 1.21.5 and 26.3 only (1.16.5 ignores it). The hover look shows only under the mouse or with keyboard focus, not after a click"),
+  pressedImage: z.string().optional().describe("image_button, toggle_button (off state) (Q275): project PNG shown for about 120 ms after a click, as click feedback; 1.21.1 and later (1.16.5 ignores it). The hover look shows only under the mouse or with keyboard focus, not after a click"),
   onPressedImage: z.string().optional().describe("toggle_button: project PNG shown for about 120 ms after a click while on (default: pressedImage)"),
   stateProcedure: z.string().optional().describe("toggle_button: logic procedure read every frame on the client; the button is on (draws onImage / onHoverImage) while it is true. The click procedure usually flips what it reads. "
     + "state_image: number procedure read on the client that picks the state shown (see stateValue); without it the first state whose condition holds"),

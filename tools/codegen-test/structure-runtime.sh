@@ -7,7 +7,7 @@
 # Needs the test project built on the engines (build.sh). usage: bash tools/codegen-test/structure-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-struct$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 status=0
 need() { grep -qF "$2" "$1" || { echo "FAIL: missing '$2'"; status=1; }; }
 for e in $E; do

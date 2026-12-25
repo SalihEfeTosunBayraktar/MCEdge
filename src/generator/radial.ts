@@ -10,6 +10,8 @@ import { list, str } from "./java.ts";
 import { writePng } from "./png.ts";
 import { keyCode, keyMappingRegister } from "./types/key_binding.ts";
 import type { GenEnv } from "./typeModule.ts";
+import { nbt, registryGet } from "../procedures/nbt.ts";
+import { blit } from "../procedures/draw.ts";
 
 /**
  * Radial menus (Q227), one data-driven runtime for every engine.
@@ -208,7 +210,7 @@ function names(env: ProcEnv) {
       Level: "net.minecraft.world.level.Level", Tag: "net.minecraft.nbt.CompoundTag", server: "player.level().getServer()", Server: "net.minecraft.server.MinecraftServer",
       parse: "com.google.gson.JsonParser.parseReader", logger: "com.mojang.logging.LogUtils.getLogger()",
       command: "server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), command);",
-      getString: (k: string) => `tag.getStringOr(${k}, "")`, getInt: (k: string) => `tag.getIntOr(${k}, 0)`, getBool: (k: string) => `tag.getBooleanOr(${k}, false)`, getBytes: (k: string) => `tag.getByteArray(${k}).orElse(new byte[0])`,
+      getString: (k: string) => nbt(env.gen).string(k), getInt: (k: string) => nbt(env.gen).int(k), getBool: (k: string) => nbt(env.gen).boolean(k), getBytes: (k: string) => nbt(env.gen).bytes(k),
       ResourceLocation: v26 ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation",
     };
 }
@@ -869,7 +871,7 @@ ${keyMappingRegister(env, keys.map((_, i) => `KEY_${i}`))}
 
 function imagesClientSource(penv: ProcEnv): JavaSource {
   const N = names(penv);
-  const texture = N.legacy ? "new net.minecraft.client.renderer.texture.DynamicTexture(image)" : "new net.minecraft.client.renderer.texture.DynamicTexture(() -> name, image)";
+  const texture = N.legacy || penv.gen === "1.21.1" ? "new net.minecraft.client.renderer.texture.DynamicTexture(image)" : "new net.minecraft.client.renderer.texture.DynamicTexture(() -> name, image)";
   const NativeImage = N.legacy ? "net.minecraft.client.renderer.texture.NativeImage" : "com.mojang.blaze3d.platform.NativeImage";
   return {
     path: `${penv.pkg.replaceAll(".", "/")}/procedures/client/RuntimeImagesClient.java`,
@@ -995,10 +997,10 @@ function screenParts(penv: ProcEnv) {
       : "g.pose().translate(0.0F, dy, 0.0F);\n        g.pose().translate(cx, cy, 0.0F);\n        g.pose().scale(s, s, 1.0F);\n        g.pose().translate(-cx, -cy, 0.0F);",
     rotate: v26 ? "g.pose().translate(cx, cy);\n        g.pose().rotate(angle);\n        g.pose().translate(-cx, -cy);"
       : "g.pose().translate(cx, cy, 0.0F);\n        g.pose().mulPose(com.mojang.math.Axis.ZP.rotation(angle));\n        g.pose().translate(-cx, -cy, 0.0F);",
-    blit: `g.blit(${v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured"}, ${N.id("texture")}, x, y, u, v, w, h, uw, vh, tw, th, color);`,
+    blit: blit(penv.gen, { texture: N.id("texture"), x: "x", y: "y", u: "u", v: "v", width: "w", height: "h", region: ["uw", "vh"], sheet: ["tw", "th"], color: "color" }),
     text: v26 ? "g.centeredText(this.font, text, x, y, color);" : "g.drawCenteredString(this.font, text, x, y, color);",
     item: v26 ? "g.item(stack, x, y);" : "g.renderItem(stack, x, y);",
-    stack: `new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(${N.id("id")}))`,
+    stack: `new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.${registryGet(penv.gen)}(${N.id("id")}))`,
     Stack: "net.minecraft.world.item.ItemStack",
     render: v26
       ? `    @Override

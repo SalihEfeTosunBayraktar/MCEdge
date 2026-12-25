@@ -3,16 +3,17 @@
 // listed and its field shows once the project turns it on; remove refused while the project has it on, allowed after;
 // update to a newer catalog version. Codegen only (no Gradle, no app).
 // usage: node tools/codegen-test/q455-addon-catalog-check.ts
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { typeFields, typeForProject } from "../../src/elements/model.ts";
 import { resetTypeRegistry, typeRegistry } from "../../src/elements/registry.ts";
-import { catalogState, installCatalogAddon } from "../../src/ir/addonCatalog.ts";
+import { addonLogo, catalogState, installCatalogAddon } from "../../src/ir/addonCatalog.ts";
 import { loadProject } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
 import { connect } from "../mcp-test/client.ts";
 import { makeTempDir } from "../test-temp.ts";
-import { LUCKY_FIELD, serveCatalog } from "./q455-catalog-fixture.ts";
+import { logoProblem } from "../../src/logo.ts";
+import { LOGOS, LUCKY_FIELD, serveCatalog } from "./q455-catalog-fixture.ts";
 
 let failed = false;
 const check = (ok: boolean, what: string) => {
@@ -47,6 +48,41 @@ try {
   const tooNew = await refused(() => installCatalogAddon("future_pack"));
   check(/needs MCEdge 99\.0\.0/.test(tooNew), `install refused for a newer MCEdge: ${tooNew}`);
   check(/built into MCEdge/.test(await refused(() => installCatalogAddon("vehicles"))), "install refused for a built-in add-on");
+
+  // ---- optional fields and logos
+  const lucky = byId("lucky_items")!;
+  check(lucky.homepage === "https://example.com/lucky" && lucky.license === "MIT" && lucky.updated === "2026-12-01" && lucky.downloadSize! > 100 && lucky.logo?.startsWith("http") === true, "catalog: homepage, licence, date, size and logo listed");
+  const vehicles = byId("vehicles")!;
+  check(vehicles.features.length === 5 && !!vehicles.homepage && !!vehicles.license && vehicles.logo === "config/logos/addons/vehicles.png", "built-in Vehicles: features, website, licence and logo");
+  check((await catalogState("tr")).addons.find((a) => a.id === "vehicles")!.features[0].startsWith("Hız"), "built-in Vehicles: Turkish features");
+  check(logoProblem((await addonLogo("vehicles"))!) === undefined, "logo: the built-in one meets the catalog's own rules");
+  check((await addonLogo("lucky_items"))!.equals(LOGOS.good) && (await addonLogo("future_pack")) === undefined, "logo: fetched; none without the field");
+  const asked = fixture.logoRequests();
+  await addonLogo("lucky_items");
+  check(fixture.logoRequests() === asked, "logo: the second time from the cache");
+  check(/SHA-256/.test(await refused(() => addonLogo("broken_sum"))), "logo: wrong checksum refused");
+  const cached = () => readdirSync(join(userData, "addon-logos"));
+  check(cached().length === 1, "logo: a refused one is not kept");
+  writeFileSync(join(userData, "addon-logos", cached()[0]), "changed");
+  check((await addonLogo("lucky_items"))!.equals(LOGOS.good), "logo: a changed cache file is fetched again");
+  const withLogo = async (logo: object) => {
+    fixture.setExtra({ logo });
+    await catalogState("en", true);
+    return refused(() => addonLogo("lucky_items"));
+  };
+  for (const [name, why] of [["svg", "not a PNG"], ["html", "damaged"], ["wide", "square"], ["huge", "square"], ["animated", "still image"], ["cut", "damaged"], ["heavy", "larger than 256 KB"]] as const) {
+    const reason = await withLogo(fixture.logo(name));
+    check(reason.includes(why), `logo ${name} refused: ${reason}`);
+  }
+  check(cached().length === 0, "logo: ones the catalog no longer names leave the cache");
+  const good = fixture.logo("good");
+  check((await withLogo({ ...good, url: good.url.replace("good", "moved") })) === "", "logo: a redirect is followed");
+  check(/only https/.test(await withLogo({ ...fixture.logo("wide"), url: good.url.replace("good", "insecure") })), "logo: a redirect to plain http on another computer refused");
+  check(/only https/.test(await withLogo({ ...fixture.logo("wide"), url: "http://logos.invalid/x.png" })), "logo: plain http refused");
+  fixture.setExtra({ logo: "x.png", homepage: "javascript:alert(1)", license: "<b>", updated: "yesterday", size: -1 });
+  const bad = await catalogState("en", true);
+  const kept = bad.addons.find((a) => a.id === "lucky_items")!;
+  check(bad.problems.length === 5 && !kept.logo && !kept.homepage && !kept.license && !kept.updated && !kept.downloadSize, `unusable optional fields are left out, the entry stays: ${bad.problems.join("; ")}`);
 
   // ---- MCP: install, turn on, field shows, remove refused while on, allowed after
   const project = makeTempDir("mcedge-q455-");

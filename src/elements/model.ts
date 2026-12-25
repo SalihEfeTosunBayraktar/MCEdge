@@ -305,6 +305,9 @@ export function displayNameField(type: ElementType | undefined): FieldDef | unde
   return text.find((f) => f.key === "name") ?? text.find((f) => f.required && /name$/i.test(f.key));
 }
 
+/** The type has a "title" of its own, which the game shows (toast, radial menu, painting): it is not only MCEdge's name for the element. */
+export const hasTitleField = (type: ElementType | undefined): boolean => !!type && typeFields(type).some((f) => f.key === "title");
+
 /** Name shown for an element: its display name field when the type is translated, else its title or id. */
 export function displayName(type: ElementType | undefined, element: Element): string {
   const field = displayNameField(type);

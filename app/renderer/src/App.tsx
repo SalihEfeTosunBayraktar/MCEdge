@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { forgetFonts } from "./fonts/textFont.ts";
 import {
   clientRunKey, clientRunPlayer, codeRunKey, isRunKey, runKey, type AgentTask, type ApprovalRequest, type ClientRunOptions, type CodeProjectInfo, type ApprovalChoice, type EngineInfo, type GradleMode, type LiveState, type TaskSource, type Opened, type Preferences, type ProjectSnapshot, type ResourceKind, type StarterCard,
@@ -34,12 +34,13 @@ import { TourPanel } from "./components/TourPanel.tsx";
 import { hidden } from "./experience.ts";
 import { NewProjectDialog } from "./components/NewProjectDialog.tsx";
 import { StarterDialog } from "./components/StarterGallery.tsx";
-import { NamedByBar, PanelGrip, SectionName } from "./components/ui.tsx";
+import { Dialog, NamedByBar, PanelGrip, SectionName } from "./components/ui.tsx";
 import { setTypeCatalog } from "./types.ts";
 import { hasDraft, hasUnsaved, mountedSaver, restoreDrafts } from "./textures/drafts.ts";
 import { t } from "./strings.ts";
 import { NewTextureDialog } from "./textures/NewTextureDialog.tsx";
 import { CreatePackDialog } from "./components/CreatePackDialog.tsx";
+import { EnginesDialog } from "./components/EnginesDialog.tsx";
 import { DataListsDialog, GradleTaskDialog, ImportMcreatorDialog, ImportZipDialog, RunClientDialog } from "./components/ToolDialogs.tsx";
 import { nextPlayer } from "../../../src/build/players.ts";
 import { TextureEditor } from "./textures/TextureEditor.tsx";
@@ -74,6 +75,10 @@ export function App() {
   const takeSnapshot = useCallback((next: ProjectSnapshot) => setSnapshot((current) => (current?.dir === next.dir ? next : current)), []);
   const [openError, setOpenError] = useState(false);
   const [engines, setEngines] = useState<EngineInfo[]>([]);
+  /** An engine the open project targets that is not active: offered once per project. */
+  const [engineOffer, setEngineOffer] = useState<string>();
+  /** The engine whose download the Engines dialog starts with. */
+  const [engineStart, setEngineStart] = useState<string>();
   const [engineId, setEngineId] = useState("");
   const [open, setOpen] = useState<ElementRef>();
   /** Elements an editor opened another one from (a procedure from its field): Back returns to them in turn. */
@@ -108,7 +113,7 @@ export function App() {
   const [resourceTab, setResourceTab] = useState<ResourceTab>("textures");
   // The starter of the template gallery the New project dialog starts from (Q252).
   const [starter, setStarter] = useState<StarterCard>();
-  const [dialog, setDialog] = useState<"about" | "docs" | "preferences" | "shortcuts" | "updates" | "connectAgent" | "reportBug" | "newProject" | "starters" | "dataLists" | "gradleTask" | "importZip" | "importMcreator" | "quickOpen" | "runClient">();
+  const [dialog, setDialog] = useState<"about" | "docs" | "preferences" | "shortcuts" | "updates" | "connectAgent" | "reportBug" | "newProject" | "starters" | "dataLists" | "engines" | "gradleTask" | "importZip" | "importMcreator" | "quickOpen" | "runClient">();
   const [prefsSection, setPrefsSection] = useState<"ai">();
   /** Ctrl+N asked for the New popup; the element list opens it once and clears this. */
   const [newRequest, setNewRequest] = useState(false);
@@ -175,7 +180,7 @@ export function App() {
     });
     api.listEngines().then((list) => {
       setEngines(list);
-      setEngineId((current) => current || list[0]?.id || "");
+      setEngineId((current) => current || list.find((e) => e.active)?.id || "");
     });
     return api.onBuildEvent((event) => {
       // Lines go to the log store (batched, capped); only a start or an end changes the root state.
@@ -247,10 +252,12 @@ export function App() {
   };
   // The engines the open project targets (mod.engines, KUYRUK 126); all when it names none.
   const targets = snapshot?.project.mod.engines;
-  const projectEngines = targets?.length ? engines.filter((e) => targets.includes(e.id)) : engines;
+  const active = useMemo(() => engines.filter((e) => e.active), [engines]);
+  const projectEngines = targets?.length ? active.filter((e) => targets.includes(e.id)) : active;
   useEffect(() => {
-    if (projectEngines.length && !projectEngines.some((e) => e.id === engineId)) setEngineId(projectEngines[0].id);
-  }, [projectEngines, engineId]);
+    // None of the project's engines is active: no engine is selected, and nothing builds until one is.
+    if (engines.length && !projectEngines.some((e) => e.id === engineId) && engineId !== (projectEngines[0]?.id ?? "")) setEngineId(projectEngines[0]?.id ?? "");
+  }, [projectEngines, engineId, engines]);
   // The engine last selected and run in the project (Q366) comes back when it opens, also after switching projects; a
   // project with none saved keeps the current one. A saved engine the project no longer targets is ignored.
   const savedDir = snapshot?.dir;
@@ -259,11 +266,27 @@ export function App() {
     if (!savedDir || !engines.length) return;
     let current = true;
     void api.getEngine(savedDir).then((saved) => {
-      if (current && saved && engines.some((e) => e.id === saved) && (!targets?.length || targets.includes(saved))) setEngineId(saved);
+      if (current && saved && active.some((e) => e.id === saved) && (!targets?.length || targets.includes(saved))) setEngineId(saved);
     });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedDir, engines, targetsKey]);
+  // A project made for engines that are not active here offers to activate them, until the user says not now.
+  const missing = targets?.filter((id) => engines.some((e) => e.id === id && !e.active)) ?? [];
+  const missingKey = missing.join(",");
+  useEffect(() => {
+    setEngineOffer(undefined);
+    if (!savedDir || !missingKey) return;
+    let current = true;
+    void api.uiState(`engineOffer:${savedDir}`).then((declined) => current && setEngineOffer(missingKey.split(",").find((id) => !(declined as string[] | undefined)?.includes(id))));
+    return () => { current = false; };
+  }, [savedDir, missingKey]);
+  const declineEngine = async (id: string) => {
+    setEngineOffer(undefined);
+    const key = `engineOffer:${savedDir}`;
+    await api.setUiState(key, [...(((await api.uiState(key)) as string[] | undefined) ?? []), id]);
+  };
+  const refreshEngines = () => void api.listEngines().then(setEngines);
   /** The user's own choice in the engine menu: remembered for the project. */
   const chooseEngine = (id: string) => {
     setEngineId(id);
@@ -421,8 +444,8 @@ export function App() {
     codeMode: !!code,
     building,
     running,
-    canBuild: (!!snapshot || !!code?.wrapper) && !building,
-    canRun: (!!snapshot || !!code?.wrapper) && !building && !running,
+    canBuild: ((!!snapshot && !!engineId) || !!code?.wrapper) && !building,
+    canRun: ((!!snapshot && !!engineId) || !!code?.wrapper) && !building && !running,
     theme,
     // Leaving the open project first writes what is waiting and asks about unsaved code files (Q333).
     openProject: async () => {
@@ -513,6 +536,7 @@ export function App() {
     importMcreator: async () => void (await mayLeave() && setDialog("importMcreator")),
     importProjectZip: async () => void (await mayLeave() && setDialog("importZip")),
     showDataLists: () => setDialog("dataLists"),
+    showEngines: () => setDialog("engines"),
     cancelTask: () => void api.cancelGradle(),
     clearGradleCaches: async () => {
       if (!snapshot) return;
@@ -801,7 +825,7 @@ export function App() {
             onAsk: (text) => (setAiDraft({ text, n: Date.now() }), cmd.openAiPanel()) }} />
       )}
       {dialog === "starters" && <StarterDialog onPick={(card) => (setStarter(card), setDialog("newProject"))} onClose={() => setDialog(undefined)} />}
-      {dialog === "newProject" && <NewProjectDialog engines={engines} starter={starter} onCreated={(opened) => (setDialog(undefined), setStarter(undefined), load(opened))} onClose={() => (setDialog(undefined), setStarter(undefined))} />}
+      {dialog === "newProject" && <NewProjectDialog engines={active} starter={starter} onCreated={(opened) => (setDialog(undefined), setStarter(undefined), load(opened))} onClose={() => (setDialog(undefined), setStarter(undefined))} />}
       {snapshot && preferences?.tour?.status === "active" && <TourPanel snapshot={snapshot} engineId={engineId} tour={preferences.tour} onChange={(tour) => setPreferences({ ...preferences, tour })} />}
       {preferences && !preferences.level && <SetupDialog preferences={preferences} onDone={setPreferences} />}
       {dialog === "preferences" && preferences && <PreferencesDialog openSection={prefsSection} preferences={preferences} onChange={setPreferences} onClose={() => setDialog(undefined)} />}
@@ -813,6 +837,13 @@ export function App() {
       {dialog === "connectAgent" && <ConnectAgentDialog dir={snapshot?.dir ?? code?.dir} onClose={() => setDialog(undefined)} />}
       {dialog === "reportBug" && <ReportBugDialog engineName={engine?.name ?? ""} buildLines={getBuildLines(Object.entries(builds).findLast(([, b]) => b.status === "failed")?.[0] ?? engineId)} onClose={() => setDialog(undefined)} />}
       {dialog === "dataLists" && <DataListsDialog onClose={() => setDialog(undefined)} />}
+      {dialog === "engines" && <EnginesDialog start={engineStart} onChanged={refreshEngines} onClose={() => (setDialog(undefined), setEngineStart(undefined), refreshEngines())} />}
+      {engineOffer && !dialog && (
+        <Dialog title={t("engines.offerTitle", { engine: engines.find((e) => e.id === engineOffer)!.name })} okLabel={t("engines.activate")} cancelLabel={t("engines.offerLater")} canOk
+          onOk={() => (setEngineStart(engineOffer), setEngineOffer(undefined), setDialog("engines"))} onCancel={() => void declineEngine(engineOffer)}>
+          <p data-testid="engine-offer">{t("engines.offerText", { engine: engines.find((e) => e.id === engineOffer)!.name })}</p>
+        </Dialog>
+      )}
       {dialog === "importMcreator" && <ImportMcreatorDialog language={languageCode ?? "en"} onOpen={async (dir) => (setDialog(undefined), load(await api.openProject(dir)))} onClose={() => setDialog(undefined)} />}
       {dialog === "importZip" && <ImportZipDialog onImported={(opened) => (setDialog(undefined), load(opened))} onClose={() => setDialog(undefined)} />}
       {dialog === "gradleTask" && (

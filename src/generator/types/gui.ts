@@ -15,6 +15,7 @@ import { widgetSchedule } from "../../resources/widgetAnimation.ts";
 import { imageFilterOf, type ImageFilter } from "../../resources/imageFilter.ts";
 import { guiSessionsClass, guiSessionsSource, isSessionGui, sessionSize } from "../guiSessions.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
+import { blit } from "../../procedures/draw.ts";
 
 /**
  * GUIs: every GUI is a container menu (<Gui>Menu, common) with a screen (<Gui>Screen, client), registered in
@@ -386,8 +387,7 @@ export function stateDraw(env: GenEnv, w: GuiWidget, drawn: (StateTexture | unde
     const v = tex.still !== undefined ? `${tex.still}.0F`
       : tex.animation ? `(float) (${frameIndexExpr(env, tex.animation, clock)} * ${tex.fh})` : "0.0F";
     if (legacy) return `${bind(id)}\n                net.minecraft.client.gui.AbstractGui.blit(g, ${x}, ${y}, ${width}, ${height}, 0.0F, ${v}, ${tex.fw}, ${tex.fh}, ${tex.tw}, ${tex.th});`;
-    const pipeline = env.mc === "26.3" ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured";
-    return `g.blit(${pipeline}, ${id}, ${x}, ${y}, 0.0F, ${v}, ${width}, ${height}, ${tex.fw}, ${tex.fh}, ${tex.tw}, ${tex.th});`;
+    return blit(env.mc, { texture: id, x, y, v, width, height, region: [tex.fw, tex.fh], sheet: [tex.tw, tex.th] });
   };
   const cases = drawn.flatMap((tex, k) => (tex ? [`if (state == ${k}) {\n                ${draw(tex)}\n            }`] : []));
   if (!cases.length) return "";
@@ -857,7 +857,8 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
   const focus: string[] = [];
   /** Extra screen methods (a toggle button's state). */
   const members: string[] = [];
-  const at = (w: Widget) => `this.leftPos + ${int(w.x, 0)}, this.topPos + ${int(w.y, 0)}`;
+  const atXY = (w: Widget) => [`this.leftPos + ${int(w.x, 0)}`, `this.topPos + ${int(w.y, 0)}`];
+  const at = (w: Widget) => atXY(w).join(", ");
   const clientDeps = { x: "this.menu.x", y: "this.menu.y", z: "this.menu.z", world: "this.menu.world", entity: "this.menu.entity" };
   const condition = (w: Widget) => (str(w.condition) ? procedureCallById(env, w.condition, clientDeps, `gui/${gui.id}`, "logic") : undefined);
   const conditional = (w: Widget, line: string) => {
@@ -924,10 +925,11 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
       const onPress = pressed ? `button -> { this.${name}Pressed = System.currentTimeMillis() + ${PRESSED_MS}L; this.press(${w.index}); }` : `button -> this.press(${w.index})`;
       const spriteRender = v26 ? "public void extractContents(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial)"
         : "public void renderWidget(net.minecraft.client.gui.GuiGraphics graphics, int mouseX, int mouseY, float partial)";
-      const spritePipeline = v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured";
+      const spritePipeline = env.mc === "1.21.1" ? "" : v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, " : "net.minecraft.client.renderer.RenderType::guiTextured, ";
+      const spriteBlend = env.mc === "1.21.1" ? "com.mojang.blaze3d.systems.RenderSystem.enableBlend();\n                " : "";
       const shown = `this.sprites.get(this.isActive(), ${LIT})`;
       const pick = pressed ? `System.currentTimeMillis() < ${cls}.this.${name}Pressed ? ${pressed} : ${shown}` : shown;
-      const spriteBody = ` {\n            @Override\n            ${spriteRender} {\n                graphics.blitSprite(${spritePipeline}, ${pick}, this.getX(), this.getY(), this.width, this.height);\n            }\n        }`;
+      const spriteBody = ` {\n            @Override\n            ${spriteRender} {\n                ${spriteBlend}graphics.blitSprite(${spritePipeline}${pick}, this.getX(), this.getY(), this.width, this.height);\n            }\n        }`;
       init.push(legacy
         ? `this.${name} = this.${add(w)}(new ${type}(${at(w)}, ${width}, ${height}, 0, 0, ${height}, ${id}, ${width}, ${height * 2}, button -> this.press(${w.index}))${blendButton});`
         : `this.${name} = this.${add(w)}(new ${type}(${at(w)}, ${width}, ${height}, new net.minecraft.client.gui.components.WidgetSprites(${sprite}, ${highlighted}), ${onPress})${spriteBody});`);
@@ -946,8 +948,7 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
         if (legacy) return `net.minecraft.client.Minecraft.getInstance().getTextureManager().bind(${id});
                 com.mojang.blaze3d.systems.RenderSystem.enableBlend();
                 blit(matrix, this.x, this.y, ${width}, ${height}, 0.0F, ${v}, ${tex.fw}, ${tex.fh}, ${tex.tw}, ${tex.th});`;
-        const pipeline = v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured";
-        return `graphics.blit(${pipeline}, ${id}, this.getX(), this.getY(), 0.0F, ${v}, ${width}, ${height}, ${tex.fw}, ${tex.fh}, ${tex.tw}, ${tex.th});`;
+        return blit(env.mc, { graphics: "graphics", texture: id, x: "this.getX()", y: "this.getY()", v, width, height, region: [tex.fw, tex.fh], sheet: [tex.tw, tex.th] });
       };
       // Q275: with pressed textures, the pressed one of the current state shows for PRESSED_MS after a click.
       const pressedTex = w.toggle.length > 4;
@@ -998,10 +999,9 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
     const tw = iw;
     const th = anim ? ih * anim.frameCount : ih;
     const vOffset = anim ? `(float) (${frameIndexExpr(env, anim, imageClock(w))} * ${ih})` : "0.0F";
-    const pos = rel ? `${int(w.x, 0)}, ${int(w.y, 0)}` : at(w);
-    if (legacy) return conditional(w, `${blend}this.minecraft.getTextureManager().bind(${id});\n        blit(g, ${pos}, 0.0F, ${vOffset}, ${iw}, ${ih}, ${tw}, ${th});`);
-    const pipeline = v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured";
-    return conditional(w, `g.blit(${pipeline}, ${id}, ${pos}, 0.0F, ${vOffset}, ${iw}, ${ih}, ${tw}, ${th});`);
+    const pos = rel ? [int(w.x, 0), int(w.y, 0)] : atXY(w);
+    if (legacy) return conditional(w, `${blend}this.minecraft.getTextureManager().bind(${id});\n        blit(g, ${pos.join(", ")}, 0.0F, ${vOffset}, ${iw}, ${ih}, ${tw}, ${th});`);
+    return conditional(w, blit(env.mc, { texture: id, x: pos[0], y: pos[1], v: vOffset, width: iw, height: ih, sheet: [tw, th] }));
   };
   const serverTexts = new Set(guiServerTexts(gui as unknown as Element, procedureBuild(env).scope).map((t) => t.index));
   const drawLabel = (w: Widget) => {

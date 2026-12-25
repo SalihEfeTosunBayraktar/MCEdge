@@ -43,7 +43,7 @@ const TEXTS = ["2027", "ÇĞİÖŞÜ", "MUTLU|YILLAR"];
 const code = (gen: string, body: string) => ({ block: "java_code", fields: { gen, loader: "any", deps: "world", imports: "", code: body } });
 /** "count minX maxX minY maxY minZ maxZ" of the dots at scale 1 around 0 0 0. */
 const box = (content: string, bitmap: boolean, yaw: number) => `{ java.util.List<double[]> cells = ProcedureHelpers.patternCells("${content}", ${bitmap}); double[] low = {1e9, 1e9, 1e9}; double[] high = {-1e9, -1e9, -1e9}; for (double[] c : cells) { double[] p = {c[0] * Math.cos(Math.toRadians(${yaw})), -c[1], c[0] * Math.sin(Math.toRadians(${yaw}))}; for (int i = 0; i < 3; i++) { low[i] = Math.min(low[i], p[i]); high[i] = Math.max(high[i], p[i]); } } text.append(cells.size()); for (int i = 0; i < 3; i++) text.append(' ').append(Math.round(low[i] * 10) / 10.0).append(' ').append(Math.round(high[i] * 10) / 10.0); text.append(';'); }`;
-for (const gen of ["1.16.5", "1.21.5", "26.3"]) {
+for (const gen of ["1.16.5", "1.21.1", "1.21.5", "26.3"]) {
   const suffix = gen.replaceAll(".", "");
   write(`cells_${suffix}`, "string", [code(gen, `StringBuilder text = new StringBuilder(); ${TEXTS.map((t) => box(t, false, 0)).join(" ")} ${box("#.#/.#./#.#", true, 0)} ${box("###", true, 90)} if (true) return text.toString();`)]);
   write(`send_${suffix}`, "number", [code(gen, `if (true) return (double) ProcedureHelpers.particlePattern(world, "minecraft:dust", 0.5, 100, 0.5, "2027", false, 0, 0.5, "#FFD700", 1, "", true);`)]);
@@ -67,7 +67,7 @@ if (runEngines.length) {
   for (const engine of runEngines) {
     // One server at a time; game mode stops the run before Gradle starts.
     if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting Gradle or a server");
-    const gen = engine === "forge-1.16.5" ? "1165" : engine.endsWith("26.3") ? "263" : "1215";
+    const gen = engine.split("-")[1].replaceAll(".", "");
     const call = (label: string, procedure: string, expect?: unknown) => ({ label, op: "call", procedure, ...(expect === undefined ? {} : { expect }) });
     const steps = [
       { op: "command", command: "forceload add 0 0 110 0" },

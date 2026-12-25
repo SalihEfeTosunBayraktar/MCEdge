@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildTarget } from "./build/gradle.ts";
+import { buildTarget, ownGradleDaemons, stopGradleDaemons } from "./build/gradle.ts";
 import { resolveModDependencies } from "./build/modDependencies.ts";
 import { generateTarget } from "./generator/generate.ts";
 import { openPngCache } from "./generator/png.ts";
 import { listEngines, toolchainNeeds } from "./engines/registry.ts";
+import { activeEngines, activateEngine, deactivateEngine, engineStatuses, projectEngines, removeEngine, requireActive } from "./engines/manager.ts";
+import { prepareEngine } from "./build/prepareEngine.ts";
 import { ensureToolchains } from "./engines/toolchains.ts";
 import EXECUTION from "../config/agent-execution.json" with { type: "json" };
 import { ROOT } from "./paths.ts";
@@ -33,7 +35,39 @@ async function main(args: string[]): Promise<number> {
     return 0;
   }
   if (command === "engines") {
-    listEngines().forEach((engine) => say("engineLine", { id: engine.id, name: engine.name, dir: engine.dir }));
+    const id = args[2];
+    const actions: Record<string, () => unknown> = {
+      activate: async () => {
+        if (args.includes("--no-download")) return activateEngine(id);
+        // A Gradle process of this command alone, ended with it: one that idles on keeps the engine's files open, and Remove is refused.
+        ownGradleDaemons("cli");
+        try {
+          await prepareEngine(id, undefined, (line) => process.stderr.write(`${line}\n`));
+        } finally {
+          await stopGradleDaemons();
+        }
+      },
+      deactivate: () => deactivateEngine(id),
+      remove: async () => {
+        const { freed } = await removeEngine(id);
+        say("engineRemoved", { id, mb: Math.round(freed / 1e6) });
+      },
+    };
+    if (projectArg) {
+      if (!id || !actions[projectArg]) {
+        say("usage");
+        return 2;
+      }
+      try {
+        await actions[projectArg]();
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        return 1;
+      }
+    }
+    for (const engine of await engineStatuses()) {
+      say("engineLine", { id: engine.id, name: engine.name, state: messages[engine.active ? "engineActive" : "engineInactive"], mb: Math.round((engine.size + engine.sharedSize) / 1e6) });
+    }
     return 0;
   }
   if (command !== "build" || !projectArg) {
@@ -63,11 +97,13 @@ async function main(args: string[]): Promise<number> {
   }
 
   const all = listEngines();
-  // Without --target: the engines the project chose (mod.engines), all of them when none is chosen (Q338).
-  const chosen = project.mod.engines?.length ? all.filter((t) => project.mod.engines!.includes(t.id)) : all;
+  // Without --target: the active engines the project chose (mod.engines), all of them when none is chosen (Q338).
+  // Generating only (--no-gradle) downloads nothing, so it is not limited to active engines.
+  const named = project.mod.engines;
+  const chosen = runGradle ? projectEngines(named) : named?.length ? all.filter((t) => named.includes(t.id)) : all;
   const targets = args.includes("--target") && targetArg !== "all" ? all.filter((t) => t.id === targetArg) : chosen;
   if (!targets.length) {
-    say("unknownTarget", { target: targetArg, available: all.map((t) => t.id).join(", ") });
+    say("unknownTarget", { target: targetArg, available: (runGradle ? activeEngines() : all).map((t) => t.id).join(", ") });
     return 2;
   }
 
@@ -78,6 +114,7 @@ async function main(args: string[]): Promise<number> {
   for (const target of targets) {
     // One engine failing (offline dependency lookup, a generator exception, Gradle) does not stop the others.
     try {
+      if (runGradle) requireActive(target.id);
       const outDir = join(projectDir, "out", target.id);
       // Jars of the mods the project depends on, for the build's dev runs (KUYRUK 152).
       if (runGradle) await resolveModDependencies(project.mod.dependencies, target, { onLine: (line) => process.stderr.write(`${line}

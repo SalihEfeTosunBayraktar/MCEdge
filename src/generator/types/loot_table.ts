@@ -85,7 +85,7 @@ export default {
   // NeoForge 1.21.5 only loads loot modifiers listed in its global list; 26.x loads every file in the folder.
   files: (tables: ElementContext[], env: GenEnv): ResourceFile[] => {
     const entries = tables.filter((t) => t.lootModifier).map((t) => `${env.modId}:${t.id}`);
-    if (env.loader !== "neoforge" || env.mc !== "1.21.5" || !entries.length) return [];
+    if (env.loader !== "neoforge" || !env.mc.startsWith("1.21") || !entries.length) return [];
     return [{ path: "data/neoforge/loot_modifiers/global_loot_modifiers.json", json: JSON.stringify({ replace: false, entries }, null, 2) }];
   },
 } satisfies TypeModule;

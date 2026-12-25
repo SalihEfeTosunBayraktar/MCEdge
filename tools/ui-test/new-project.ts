@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, REPO, run, type App, evidence } from "./cdp.ts";
+import { listEngines } from "../../src/engines/registry.ts";
 import { makeTempDir } from "../test-temp.ts";
 
 const lang = (process.argv[2] ?? "en") as "en" | "tr";
@@ -33,7 +34,7 @@ await run(async (app) => {
   assert(await value(app, "package") === "com.salih.gem_works", "the package follows the author");
   // Target two engines.
   const engines = await app.eval<string[]>(`[...document.querySelectorAll('[data-testid="new-project"] input[name="engine"]')].map((i) => i.value)`);
-  assert(engines.length === 5, "all 5 engines offered");
+  assert(engines.length === listEngines().length, "every active engine is offered");
   for (const id of engines.filter((e) => !["neoforge-1.21.5", "fabric-1.21.5"].includes(e))) {
     await app.eval(`document.querySelector('[data-testid="new-project"] input[name="engine"][value="${id}"]').click()`);
   }
@@ -48,7 +49,7 @@ await run(async (app) => {
   assert(JSON.stringify([...mod.engines].sort()) === JSON.stringify(["fabric-1.21.5", "neoforge-1.21.5"]), `target engines saved (${JSON.stringify(mod.engines)})`);
   assert((await app.eval<string>(`document.querySelector(".wsname").textContent`)).includes("Gem Works"), "the new project is open");
   await app.click(".enginebtn");
-  const menu = await app.eval<string[]>(`[...document.querySelectorAll(".menulist button")].map((b) => b.textContent)`);
+  const menu = await app.eval<string[]>(`[...document.querySelectorAll(".menulist button:not([data-testid=engine-manage])")].map((b) => b.textContent)`);
   assert(menu.length === 2, `the engine menu lists the project's 2 engines (${menu.join(", ")})`);
   await app.key("Escape");
   await shot(app, "opened");

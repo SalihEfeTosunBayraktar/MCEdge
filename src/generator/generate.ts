@@ -14,6 +14,7 @@ import type { Dependency, ModProject } from "../ir/types.ts";
 import { commonTag } from "./commonTags.ts";
 import { copyDatapack, ownTags } from "./datapack.ts";
 import { list, pascal, tagFolder } from "./java.ts";
+import { genOf } from "../procedures/javaNames.ts";
 import { procedureBuild } from "./procedures.ts";
 import { javaModelOutputs } from "./javaModels.ts";
 import { copyLockedModelTextures, projectModelOutputs, type ModelOutputs } from "./models.ts";
@@ -145,8 +146,7 @@ function generateInto(project: ModProject, projectDir: string, engine: Engine, o
 }
 
 export function genEnv(project: ModProject, projectDir: string, engine: Engine, generated: Record<string, Element[]>, probe?: ProbeOptions): GenEnv {
-  const mc = engine.minecraft === "1.16.5" ? "1.16.5" : engine.minecraft.startsWith("1.21") ? "1.21.5" : "26.3";
-  return { engine, project, projectDir, modId: project.mod.id, mc, loader: engine.loader as GenEnv["loader"], generated, ownTags: ownTags(projectDir), ...(probe ? { probe } : {}) };
+  return { engine, project, projectDir, modId: project.mod.id, mc: genOf(engine.minecraft), loader: engine.loader as GenEnv["loader"], generated, ownTags: ownTags(projectDir), ...(probe ? { probe } : {}) };
 }
 
 /** Elements this engine generates, by type id; the rest are reported instead of producing broken code. */
@@ -310,6 +310,9 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
 
   const clientCode = (kind: "colors" | "itemColors" | "setup") =>
     Object.values(elementContexts).flat().flatMap((ctx) => ctx.client?.[kind] ?? []).map((code) => ({ code }));
+  // 1.21.1 tints items by code; its client class template has no part for it.
+  const itemColors = env.mc === "1.21.1" ? clientCode("itemColors") : [];
+  if (itemColors.length) clientInit.push(`modBus.addListener(net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Item.class, event -> {\n${itemColors.map((c) => `            ${c.code}`).join("\n")}\n        });`);
   const tabMembers = Object.entries(elementContexts).flatMap(([type, contexts]) => contexts.flatMap((ctx) =>
     list<string>(ctx.tabItems).map((ref) => ({ ref, type, id: ctx.id as string, tabs: list<string>(ctx.creativeTabs) }))));
   /**
@@ -360,6 +363,8 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
       minecraft: engine.minecraft,
       java: engine.java,
       versions: engine.versions,
+      // Items and blocks learn their id from their properties since 1.21.2.
+      propertyIds: env.mc !== "1.21.1",
       api: withSimpleNames(engine.api),
       ...perType,
       tagFiles: buildTags(env, elementContexts),

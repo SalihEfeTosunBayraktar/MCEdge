@@ -46,8 +46,8 @@ for (const engine of listEngines()) {
     `${e}: a number procedure picks the state by index, kept inside the 3 states, read every frame`);
   const draw0 = drawing(screen, "this.widget0State");
   const blit = legacy ? "net.minecraft.client.gui.AbstractGui.blit(g, " : "g.blit(";
-  /** A blit's position, drawn size and v, in the order of the engine's method (1.16.5: size before u, v). */
-  const blitArgs = (x: string, y: string, w: number, h: number, v: string) => (legacy ? `${x}, ${y}, ${w}, ${h}, 0.0F, ${v}` : `${x}, ${y}, 0.0F, ${v}, ${w}, ${h}`);
+  /** A blit's position, drawn size and v, in the order of the engine's method (1.16.5 and 1.21.1: size before u, v). */
+  const blitArgs = (x: string, y: string, w: number, h: number, v: string) => (legacy || e.endsWith("1.21.1") ? `${x}, ${y}, ${w}, ${h}, 0.0F, ${v}` : `${x}, ${y}, 0.0F, ${v}, ${w}, ${h}`);
   check(draw0.includes(`${blit}`) && draw0.includes("state_gui_0_s0.png") && draw0.includes("if (state == 2)")
     && draw0.includes(`state_gui_0_s1.png")${legacy ? "); net.minecraft.client.gui.AbstractGui.blit(g" : ""}, ${blitArgs("this.leftPos + 8", "this.topPos + 8", 16, 16, "(float) (((System.currentTimeMillis() / 200L) % 3L) * 16)")}, 16, 16, 16, 48);`)
     && draw0.includes(`, ${blitArgs("this.leftPos + 8", "this.topPos + 8", 16, 16, "32.0F")}, 16, 16, 16, 48);`), `${e}: states drawn by number; the .mcmeta one plays, the fixed frame 2 is still at v 32`);

@@ -1,6 +1,6 @@
 import type { Element } from "../../elements/model.ts";
 import { entityTypeClass, entityTypeValue, rendererRegistration } from "../entities.ts";
-import { derivedConstant, idExpr, jstr, list, pascal, qualify, str, vanillaTab1165 } from "../java.ts";
+import { derivedConstant, idExpr, jstr, list, pascal, qualify, str, vanillaTab1165, withId, overrideModels } from "../java.ts";
 import { buildWarning, procedureCallById } from "../procedures.ts";
 import { modClassName, registeredValue, registryClass } from "../registries.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile, TypeModule } from "../typeModule.ts";
@@ -43,13 +43,13 @@ function element(e: Element, env: GenEnv): ElementContext {
   const egg = e.hasSpawnEgg === true;
   const files: ResourceFile[] = [];
   if (egg) {
-    if (legacyOf(env)) {
+    if (legacyOf(env) || (env.mc === "1.21.1" && !str(e.spawnEggTexture))) {
       files.push({ path: `assets/${env.modId}/models/item/${id}_spawn_egg.json`, json: JSON.stringify({ parent: "minecraft:item/template_spawn_egg" }, null, 2) });
     } else {
       if (str(e.spawnEggTexture)) textures.push({ from: str(e.spawnEggTexture), to: `item/${id}_spawn_egg` });
       const layer = str(e.spawnEggTexture) ? `${env.modId}:item/${id}_spawn_egg` : "minecraft:item/zombie_spawn_egg";
       files.push({ path: `assets/${env.modId}/models/item/${id}_spawn_egg.json`, json: JSON.stringify({ parent: "minecraft:item/generated", textures: { layer0: layer } }, null, 2) });
-      files.push({ path: `assets/${env.modId}/items/${id}_spawn_egg.json`, json: JSON.stringify({ model: { type: "minecraft:model", model: `${env.modId}:item/${id}_spawn_egg` } }, null, 2) });
+      if (!overrideModels(env)) files.push({ path: `assets/${env.modId}/items/${id}_spawn_egg.json`, json: JSON.stringify({ model: { type: "minecraft:model", model: `${env.modId}:item/${id}_spawn_egg` } }, null, 2) });
     }
   }
   const drop = str(e.mobDrop);
@@ -65,9 +65,9 @@ function element(e: Element, env: GenEnv): ElementContext {
   if (e.sensitiveToVibration === true && !legacyOf(env)) {
     for (const ev of list<Record<string, unknown>>(e.vibrationalEvents).map((r) => str(r.event)).filter(Boolean)) tags.push({ registry: "game_event", tag: `${env.modId}:${id}_can_listen`, value: qualify(env, ev).includes(":") ? qualify(env, ev) : `minecraft:${ev}` });
   }
-  if (env.mc === "1.21.5" && e.breatheUnderwater === true && !str(e.breatheUnderwaterProcedure)) tags.push({ registry: "entity_type", tag: "minecraft:can_breathe_under_water", value: self });
+  if (env.mc.startsWith("1.21") && e.breatheUnderwater === true && !str(e.breatheUnderwaterProcedure)) tags.push({ registry: "entity_type", tag: "minecraft:can_breathe_under_water", value: self });
   const mixins: NonNullable<ElementContext["mixins"]> = [];
-  if (env.mc === "1.21.5" && env.loader === "fabric" && str(e.breatheUnderwaterProcedure)) mixins.push({ id: "UnderwaterBreathMixin", code: breathMixin(env) });
+  if (env.mc.startsWith("1.21") && env.loader === "fabric" && str(e.breatheUnderwaterProcedure)) mixins.push({ id: "UnderwaterBreathMixin", code: breathMixin(env) });
   if (env.loader === "fabric" && e.spawnInDungeons === true) mixins.push({ id: "MonsterRoomMixin", code: dungeonMixin(env) });
   if (env.loader === "fabric" && baseOf(env, e).kind === "raider") mixins.push({ id: "RaidMixin", code: raidMixin(env) });
   return {
@@ -242,7 +242,7 @@ ${list.map((ctx) => `        spawn(raid, level, pos, wave, ${typeOf(ctx)}, new i
 
     private static void spawn(net.minecraft.world.entity.raid.Raid raid, net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos, int wave, net.minecraft.world.entity.EntityType<? extends net.minecraft.world.entity.raid.Raider> type, int count) {
         for (int i = 0; i < count; i++) {
-            net.minecraft.world.entity.raid.Raider raider = type.create(level, net.minecraft.world.entity.EntitySpawnReason.EVENT);
+            net.minecraft.world.entity.raid.Raider raider = type.create(level${env.mc === "1.21.1" ? "" : ", net.minecraft.world.entity.EntitySpawnReason.EVENT"});
             if (raider == null) return;
             raid.joinRaid(level, wave, raider, pos, false);
         }
@@ -332,13 +332,15 @@ export default {
         key: "ITEM",
         entries: eggs.map((ctx) => {
           const id = `${ctx.id}_spawn_egg`;
-          const props = legacy ? "new net.minecraft.item.Item.Properties()" : `new net.minecraft.world.item.Item.Properties().setId(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ITEM, ${idExpr(env, `${env.modId}:${id}`)}))`;
+          const props = legacy ? "new net.minecraft.item.Item.Properties()" : `new net.minecraft.world.item.Item.Properties()${withId(env, `net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ITEM, ${idExpr(env, `${env.modId}:${id}`)})`)}`;
           const tab = legacy ? vanillaTab1165(env, ctx.creativeTabs) : "";
           const factory = legacy
             ? `new net.minecraftforge.common.ForgeSpawnEggItem(() -> ${typeOf(ctx)}, ${color(ctx.spawnEggBaseColor)}, ${color(ctx.spawnEggDotColor)}, ${props}${tab ? `.tab(${tab})` : ""})`
             : env.mc === "26.3"
               ? `new net.minecraft.world.item.SpawnEggItem(${props}.spawnEgg(${typeOf(ctx)}))`
-              : `new net.minecraft.world.item.SpawnEggItem(${typeOf(ctx)}, ${props})`;
+              : env.mc === "1.21.1"
+                ? `new net.neoforged.neoforge.common.DeferredSpawnEggItem(() -> ${typeOf(ctx)}, ${str(ctx.spawnEggTexture) ? "0xFFFFFF, 0xFFFFFF" : `${color(ctx.spawnEggBaseColor)}, ${color(ctx.spawnEggDotColor)}`}, ${props})`
+                : `new net.minecraft.world.item.SpawnEggItem(${typeOf(ctx)}, ${props})`;
           return { constant: derivedConstant(String(ctx.constant), "SpawnEgg"), id, factory };
         }),
       });
@@ -402,7 +404,7 @@ ${spawning.map((ctx) => `            event.register(${typeOf(ctx)}, ${place(ctx)
       init.push(...extra.init);
     }
 
-    if (env.mc === "1.21.5" && env.loader === "fabric" && contexts.some((ctx) => str(ctx.breatheUnderwaterProcedure))) {
+    if (env.mc.startsWith("1.21") && env.loader === "fabric" && contexts.some((ctx) => str(ctx.breatheUnderwaterProcedure))) {
       sources.push({ path: `${pkg.replaceAll(".", "/")}/entity/UnderwaterBreather.java`, code: `package ${pkg}.entity;
 
 /** Generated by MCEdge: mobs whose underwater breathing a procedure decides (see UnderwaterBreathMixin). */

@@ -43,7 +43,9 @@ function effectsSource(env: GenEnv, dim: Element): JavaSourceFile {
   const vanilla = legacy
     ? { overworld: "Overworld", the_nether: "Nether", the_end: "End" }[copied] ?? "Overworld"
     : { overworld: "OverworldEffects", the_nether: "NetherEffects", the_end: "EndEffects" }[copied] ?? "OverworldEffects";
-  const sky = { NORMAL: legacy ? "NORMAL" : "OVERWORLD", NONE: "NONE", END: "END" }[str(dim.skyType)] ?? (legacy ? "NORMAL" : "OVERWORLD");
+  const old = env.mc === "1.21.1";
+  const normal = legacy || old ? "NORMAL" : "OVERWORLD";
+  const sky = { NORMAL: normal, NONE: "NONE", END: "END" }[str(dim.skyType)] ?? normal;
   const skyType = legacy ? `${base}.FogType.${sky}` : `${base}.SkyType.${sky}`;
   const clouds = dim.hasClouds === true ? jfloat(dim.cloudHeight) : "Float.NaN";
   const hex = str(dim.airColor).replace("#", "").slice(-6);
@@ -53,7 +55,7 @@ function effectsSource(env: GenEnv, dim: Element): JavaSourceFile {
         return ${dim.sunHeightAffectsFog === true ? "fog.multiply(brightness * 0.94F + 0.06F, brightness * 0.94F + 0.06F, brightness * 0.91F + 0.09F)" : "fog"};`
     : "        return VANILLA.getBrightnessDependentFogColor(color, brightness);";
   const foggy = custom ? String(dim.hasFog === true) : "VANILLA.isFoggyAt(x, z)";
-  const sunrise = legacy
+  const sunrise = legacy || old
     ? `    @Override
     public float[] getSunriseColor(float time, float partialTicks) {
         return VANILLA.getSunriseColor(time, partialTicks);
@@ -70,8 +72,8 @@ function effectsSource(env: GenEnv, dim: Element): JavaSourceFile {
   const skies = hasSkyTextures(env, dim);
   const renderSky = skies && !legacy && env.loader !== "fabric" ? `
     @Override
-    public boolean renderSky(net.minecraft.client.multiplayer.ClientLevel level, int ticks, float partialTick, org.joml.Matrix4f modelView, net.minecraft.client.Camera camera, org.joml.Matrix4f projection, Runnable setupFog) {
-        return ${pkg}.client.DimensionSkies.render(level, partialTick, setupFog);
+    public boolean renderSky(net.minecraft.client.multiplayer.ClientLevel level, int ticks, float partialTick, org.joml.Matrix4f modelView, net.minecraft.client.Camera camera, org.joml.Matrix4f projection, ${old ? "boolean foggy, " : ""}Runnable setupFog) {
+        return ${pkg}.client.DimensionSkies.render(level, partialTick, ${old ? "modelView, camera, projection, foggy, " : ""}setupFog);
     }
 ` : "";
   const register = legacy ? `

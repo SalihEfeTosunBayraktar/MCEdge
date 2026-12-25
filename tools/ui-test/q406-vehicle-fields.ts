@@ -6,7 +6,7 @@
  * Needs `npm run build:app`; hidden window.
  *   node tools/ui-test/q406-vehicle-fields.ts [en|tr] [dark|light]
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, evidence, exampleProject, launchApp, type App } from "./cdp.ts";
 import { addElement } from "./fixtures.ts";
@@ -42,6 +42,10 @@ const overflowing = (app: App, keys: string[]) => app.eval<string[]>(`${JSON.str
 for (const language of languages) {
   for (const theme of themes) {
     const project = exampleProject();
+    // The vehicle fields belong to the Vehicles add-on, which a project turns on (Q454).
+    const header = JSON.parse(readFileSync(join(project, "mcedge.json"), "utf8"));
+    header.mod.addons = ["vehicles"];
+    writeFileSync(join(project, "mcedge.json"), JSON.stringify(header, null, 2) + "\n");
     addElement(project, "living_entity", "bus", { mobName: "Bus", ridable: true, vehicle: false, seats: [{ x: 0, y: 1, z: 1 }] });
     const app = await launchApp({ project, language, theme });
     try {

@@ -74,7 +74,7 @@ const used = await connect(makeProject());
 try {
   const list = await used.call("list_project_addons");
   const vehicles = list.find((a: { id: string }) => a.id === "vehicles");
-  check(vehicles?.enabled === true && vehicles.uses.includes("living_entity/car.vehicle") && vehicles.author === "MCEdge" && vehicles.engines.length === 5, "MCP: the server start turned it on; uses listed");
+  check(vehicles?.enabled === true && vehicles.uses.includes("living_entity/car.vehicle") && vehicles.author === "MCEdge" && vehicles.engines.length === 6, "MCP: the server start turned it on; uses listed");
   check(String(await used.call("set_project_addon", { id: "vehicles", enabled: false }, true)).includes("is in use"), "MCP: off refused while used");
 } finally {
   await used.close();

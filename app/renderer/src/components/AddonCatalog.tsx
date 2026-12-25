@@ -5,7 +5,8 @@ import { api } from "../api.ts";
 import { TabsRow } from "../dock/Dock.tsx";
 import { language, t } from "../strings.ts";
 import { setTypeCatalog } from "../types.ts";
-import { ActionButton, DataTable, FindBar } from "./ui.tsx";
+import { dateText, fileSize, ListingPage, ListingTable, WebLink } from "./Listing.tsx";
+import { ActionButton, FindBar } from "./ui.tsx";
 
 /**
  * The project add-on catalog (Q455), opened from Workspace settings > Add-ons: a list of the built-in, catalog and installed
@@ -68,13 +69,7 @@ export function AddonCatalog({ tabs, onBack }: { tabs: React.ReactNode; onBack: 
         <div className="scrollarea">
           {current ? <AddonPage addon={current} engines={engines} state={stateOf(current)} mcedge={state!.mcedge} note={note} /> : (
             <>
-              <DataTable rows={rows} rowKey={(a) => a.id} onSelect={setOpen} empty={t("addonCatalog.none")}
-                columns={[
-                  { label: t("settings.addon.col.name"), width: "34%", cell: (a) => <b>{a.name}</b> },
-                  { label: t("settings.addon.col.author"), cell: (a) => <span className="dim">{a.author}</span> },
-                  { label: t("settings.addon.col.version"), width: "14%", cell: (a) => a.version },
-                  { label: t("settings.addon.col.state"), width: "20%", cell: stateOf },
-                ]} />
+              <ListingTable rows={rows.map((a) => ({ ...a, kind: "addon" as const }))} nameLabel={t("settings.addon.col.name")} state={stateOf} empty={t("addonCatalog.none")} onOpen={setOpen} />
               {state?.error && <p className="hint" data-testid="catalog-error">{state.error}</p>}
               <p className="hint">{t("addonCatalog.hint")}</p>
             </>
@@ -88,17 +83,17 @@ export function AddonCatalog({ tabs, onBack }: { tabs: React.ReactNode; onBack: 
 /** One add-on's page: who made it, what it brings, and which engines (loader and Minecraft version) it supports. */
 function AddonPage({ addon, engines, state, mcedge, note }: { addon: CatalogListing; engines: EngineInfo[]; state: string; mcedge: string; note?: string }) {
   const min = addon.mcedge?.replace(/^>=\s*/, "");
+  const sizes = [addon.downloadSize && t("listing.downloadSize", { size: fileSize(addon.downloadSize) }), addon.diskSize && t("listing.diskSize", { size: fileSize(addon.diskSize) })];
   return (
-    <article className="addonpage" data-testid="addon-page" aria-label={addon.name}>
-      <h2>{addon.name}</h2>
-      <p className="dim">{t("addonCatalog.byline", { version: addon.version, author: addon.author })} · {state}</p>
-      <p>{addon.description}</p>
-      {addon.features.length > 0 && (
-        <>
-          <h3>{t("addonCatalog.features")}</h3>
-          <ul>{addon.features.map((f) => <li key={f}>{f}</li>)}</ul>
-        </>
-      )}
+    <ListingPage item={{ ...addon, kind: "addon" }} state={state} error={note} testId="addon-page" facts={[
+      [t("settings.addon.col.version"), addon.version],
+      [t("listing.updated"), addon.updated && dateText(addon.updated)],
+      [t("listing.requires"), addon.builtin ? t("listing.withMcedge") : min && t("addonCatalog.mcedge", { min, current: mcedge })],
+      [t("engines.col.size"), sizes.filter(Boolean).join(", ")],
+      [t("listing.license"), addon.license],
+      [t("listing.homepage"), addon.homepage && <WebLink url={addon.homepage} />],
+    ]}>
+      <p className="hint">{t(addon.builtin ? "addonCatalog.builtinNote" : addon.installed ? "addonCatalog.installedNote" : "addonCatalog.installNote")}</p>
       <h3>{t("addonCatalog.engines")}</h3>
       <table className="grid" data-testid="addon-engines">
         <thead><tr><th>{t("addonCatalog.col.loader")}</th><th>{t("addonCatalog.col.minecraft")}</th><th>{t("addonCatalog.col.supported")}</th></tr></thead>
@@ -112,9 +107,6 @@ function AddonPage({ addon, engines, state, mcedge, note }: { addon: CatalogList
           ))}
         </tbody>
       </table>
-      {min && <p className="hint">{t("addonCatalog.mcedge", { min, current: mcedge })}</p>}
-      <p className="hint">{t(addon.builtin ? "addonCatalog.builtinNote" : addon.installed ? "addonCatalog.installedNote" : "addonCatalog.installNote")}</p>
-      {note && <p className="ferr" data-testid="addon-note">{note}</p>}
-    </article>
+    </ListingPage>
   );
 }

@@ -151,7 +151,7 @@ export function itemEnergy(env: GenEnv, element: Element): ItemEnergyParts | und
   const key = jstr(energyTooltipKey(env));
   const tooltip = (stack: string) => legacy
     ? `tooltip.add(new net.minecraft.util.text.TranslationTextComponent(${key}, energyStored(${stack}), ENERGY_CAPACITY));`
-    : `tooltip.accept(net.minecraft.network.chat.Component.translatable(${key}, energyStored(${stack}), ENERGY_CAPACITY));`;
+    : `tooltip.${env.mc === "1.21.1" ? "add" : "accept"}(net.minecraft.network.chat.Component.translatable(${key}, energyStored(${stack}), ENERGY_CAPACITY));`;
   return {
     members, init, tooltip, storage, capabilityMember,
     implementsClause: fabric ? " implements team.reborn.energy.api.base.SimpleEnergyItem" : "",

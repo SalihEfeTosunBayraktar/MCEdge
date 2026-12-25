@@ -1,0 +1,42 @@
+{
+  "$schema": "../../schemas/engine.schema.json",
+  "id": "neoforge-1.21.1",
+  "apiVersion": 1,
+  "name": "NeoForge 1.21.1",
+  "minecraft": "1.21.1",
+  "loader": "neoforge",
+  "java": 21,
+  "gradle": {
+    "version": "9.8.2",
+    "jdk": 25,
+    "configurationCache": true,
+    "runTasks": ["downloadAssets", "prepareClientRun", "prepareServerRun"]
+  },
+  "layers": [
+    "@common",
+    "@assets-1.21.1",
+    "@tools-1.21.1",
+    "@neoforge-common",
+    "templates"
+  ],
+  "versions": {
+    "neoforge": "21.1.268",
+    "moddevgradle": "2.0.148"
+  },
+  "creativeTabs": {
+    "BUILDING_BLOCKS": "BUILDING_BLOCKS",
+    "DECORATIONS": "NATURAL_BLOCKS",
+    "REDSTONE": "REDSTONE_BLOCKS",
+    "FOOD": "FOOD_AND_DRINKS",
+    "TOOLS": "TOOLS_AND_UTILITIES",
+    "COMBAT": "COMBAT",
+    "MATERIALS": "INGREDIENTS",
+    "MISC": "SPAWN_EGGS",
+    "TRANSPORTATION": "FUNCTIONAL_BLOCKS",
+    "BREWING": "COLORED_BLOCKS",
+    "OP_BLOCKS": "OP_BLOCKS"
+  },
+  "api": {
+    "blockColorEvent": "net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.Block"
+  }
+}

@@ -48,7 +48,7 @@ await run(async (app) => {
   // Element menu and move.
   const first = await app.eval<string>(`document.querySelector(".tile:not(.foldertile) .tname").textContent`);
   await rightClick(app, first);
-  assert((await menu(app)).join("|") === "Edit|Duplicate|Rename|Usages|Lock generated code|Move|New task for the agent...|Delete", `element menu: ${(await menu(app)).join("|")}`);
+  assert((await menu(app)).join("|") === "Edit|Duplicate|Rename|Usages|Lock generated code|Edit generated code...|Move|New task for the agent...|Delete", `element menu: ${(await menu(app)).join("|")}`);
   await app.shot(`${OUT}/element-menu.png`);
   await app.click(".menulist.ctx button", "Move");
   assert((await menu(app)).join("|") === "Top of the project|Kutu|Other", `move list: ${(await menu(app)).join("|")}`);

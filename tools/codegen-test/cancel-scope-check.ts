@@ -39,13 +39,20 @@ const procedures: Record<string, Record<string, unknown>> = {
   ]) },
   on_join: { globalTrigger: "entity_joins_world", program: program([{ block: "log", inputs: { text: "[q281] joined" } }]) },
   cancel_direct: { globalTrigger: "no_ext_trigger", program: program([{ block: "cancel_event" }]) },
+  // What a search around the levers sees, so a missing orb shows its reason.
+  around: { returnType: "string", globalTrigger: "no_ext_trigger", program: program([
+    // The count brings the helper the Java below uses.
+    { block: "if", inputs: { cond: { block: "logic_compare", fields: { op: "EQ" }, inputs: { a: { block: "world_entity_count", inputs: { x: dep("x"), y: dep("y"), z: dep("z"), range: 64 } }, b: -1 } }, then: [] } },
+    ...["1.16.5", "1.21.1", "1.21.5", "26.3"].map((gen) => ({ block: "java_code", fields: { gen, loader: "any", deps: "world x y z", imports: "", code: 'StringBuilder found = new StringBuilder(); for (Object e : ProcedureHelpers.entitiesInRange(world, x, y, z, 64)) found.append(e).append("; "); if (true) return found.toString();' } })),
+    { block: "return_text", inputs: { value: "" } },
+  ]) },
 };
 for (const [id, values] of Object.entries(procedures)) {
   writeFileSync(join(dir, "elements", type.folder, `${id}.json`), JSON.stringify({ ...newElement(type, id), title: id, returnType: "none", ...values }, null, 2));
 }
 
 const engines = listEngines();
-assert.equal(engines.length, 5);
+assert.equal(engines.length, 6);
 const javaDir = `src/main/java/${pkg.replaceAll(".", "/")}/procedures`;
 const HELPERS = `${pkg}.procedures.ProcedureHelpers`;
 for (const e of engines) {
@@ -114,6 +121,7 @@ if (runEngines.length) {
     { op: "setblock", pos: [0, 100, 2], block: lever },
     { label: "nested: click the lever at z 0 (cancelled, spawns an orb)", op: "useBlock", pos: [0, 100, 0], face: "up" },
     { label: "nested: the lever at z 0 stays off", op: "read", what: "block", pos: [0, 100, 0], expect: { contains: "powered=false" } },
+    { label: "nested: entities around the lever", op: "call", procedure: "around", pos: [0, 100, 0] },
     { label: "nested: the orb joined (its own event was not cancelled)", op: "command", command: "execute if entity @e[type=minecraft:experience_orb]", expect: { min: 1 } },
     { label: "direct: call cancel_direct outside any event", op: "call", procedure: "cancel_direct" },
     { label: "direct: click the lever at z 2 (not cancelled)", op: "useBlock", pos: [0, 100, 2], face: "up" },

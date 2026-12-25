@@ -8,7 +8,8 @@
   "java": 8,
   "gradle": {
     "version": "7.6.4",
-    "jdk": 8
+    "jdk": 8,
+    "runTasks": ["downloadAssets", "prepareRunClient", "prepareRunServer"]
   },
   "layers": [
     "@common",

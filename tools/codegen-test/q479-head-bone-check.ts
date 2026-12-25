@@ -71,6 +71,7 @@ ${ENTITY} mob = found.get(0);
 return String.valueOf(Math.round(Math.abs(Math.IEEEremainder(mob.getYHeadRot() - mob.yBodyRot, 360.0))));`;
 proc("head_turn", "string", [
   { block: "java_code", fields: { gen: "1.16.5", deps: "world", imports: "", code: wrapped("net.minecraft.util.math.AxisAlignedBB") } },
+  { block: "java_code", fields: { gen: "1.21.1", deps: "world", imports: "", code: wrapped("net.minecraft.world.phys.AABB") } },
   { block: "java_code", fields: { gen: "1.21.5", deps: "world", imports: "", code: wrapped("net.minecraft.world.phys.AABB") } },
   { block: "java_code", fields: { gen: "26.3", deps: "world", imports: "", code: wrapped("net.minecraft.world.phys.AABB") } },
 ]);
@@ -95,7 +96,7 @@ for (const e of listEngines()) {
   const model = java(`client/model/${readModelClass(root)}.java`).match(/BONE_NAMES = \{([^}]*)\}/)![1];
   assert.equal(model, '"body", "head", "arm"', `${e.id}: bone order`);
   const renderer = java("client/MascotLivingEntityRenderer.java");
-  const [yaw, pitch] = legacy ? ["netHeadYaw", "headPitch"] : ["state.yRot", "state.xRot"];
+  const [yaw, pitch] = legacy || e.minecraft === "1.21.1" ? ["netHeadYaw", "headPitch"] : ["state.yRot", "state.xRot"];
   const head = `this.bones[1].yRot += ${yaw} * ((float) Math.PI / 180.0F);\n            this.bones[1].xRot += ${pitch} * ((float) Math.PI / 180.0F);`;
   assert.ok(renderer.includes(head), `${e.id}: the head bone follows the look`);
   const wave = renderer.indexOf(".apply(this.bones,");

@@ -8,7 +8,7 @@
 # usage: bash tools/codegen-test/radial-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-radial$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 EXPECT=(
   "Runtime image registered: emotes/smile (png 1 frames, 2 ticks each)"
   "Runtime image registered: emotes/spin (gif 3 frames, 3 ticks each)"

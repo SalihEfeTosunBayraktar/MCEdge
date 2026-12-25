@@ -10,6 +10,7 @@ import { checkWorldOverlay, isWorldOverlay, worldOverlayOutputs } from "../world
 import { imageStates, labelText, stateDraw, stateExpression, stateMembers, stateTextures, zOf, type GuiWidget } from "./gui.ts";
 import SCREENS from "../data/screens.json" with { type: "json" };
 import { anchorParts, fixedScaleOf, scaleModeOf, widgetAnchor } from "../../elements/overlayLayout.ts";
+import { blit as blitCode } from "../../procedures/draw.ts";
 
 /**
  * Overlays: labels and images drawn over the in-game HUD or over a screen (overlayTarget) from <Mod>Overlays
@@ -82,8 +83,7 @@ function method(env: GenEnv, overlay: ElementContext): string {
   const blit = (texture: string, x: string, y: string, w: string, h: string) => {
     const rl = idExpr(env, `${env.modId}:textures/screens/${texture}.png`);
     if (legacy) return `mc.getTextureManager().bind(${rl});\n        net.minecraft.client.gui.AbstractGui.blit(g, ${x}, ${y}, 0.0F, 0.0F, ${w}, ${h}, ${w}, ${h});`;
-    const pipeline = v26 ? "net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED" : "net.minecraft.client.renderer.RenderType::guiTextured";
-    return `g.blit(${pipeline}, ${rl}, ${x}, ${y}, 0.0F, 0.0F, ${w}, ${h}, ${w}, ${h});`;
+    return blitCode(env.mc, { texture: rl, x, y, width: w, height: h, sheet: [w, h] });
   };
   const player = "mc.player";
   const deps = { x: `${player}.getX()`, y: `${player}.getY()`, z: `${player}.getZ()`, world: legacy ? `${player}.level` : `${player}.level()`, entity: player };

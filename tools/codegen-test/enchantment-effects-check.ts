@@ -60,6 +60,8 @@ for (const e of listEngines()) {
   }
   const read = (id: string) => JSON.parse(readFileSync(join(root, "resources/data", MOD, "enchantment", `${id}.json`), "utf8"));
   const modern = mc === "26.3";
+  // Attribute ids lost their prefix in 1.21.2.
+  const prefixed = mc === "1.21.1";
   const key = modern ? "type" : "condition";
   const tag = (t: string) => `${modern ? "#" : ""}minecraft:${t}`;
   const effects = read("fury").effects;
@@ -72,8 +74,8 @@ for (const e of listEngines()) {
     { affected: "victim", enchanted: "attacker", effect: { type: "minecraft:ignite", duration: linear(4) }, requirements: { [key]: "minecraft:damage_source_properties", predicate: { is_direct: true } } },
   ], `${at} reflect and ignite`);
   assert.deepEqual(effects["minecraft:attributes"], [
-    { id: "ench:enchantment.fury_speed", attribute: "minecraft:movement_speed", amount: linear(0.1), operation: "add_multiplied_base" },
-    { id: "ench:enchantment.fury_mining", attribute: "minecraft:mining_efficiency", amount: linear(2), operation: "add_value" },
+    { id: "ench:enchantment.fury_speed", attribute: `minecraft:${prefixed ? "generic." : ""}movement_speed`, amount: linear(0.1), operation: "add_multiplied_base" },
+    { id: "ench:enchantment.fury_mining", attribute: `minecraft:${prefixed ? "player." : ""}mining_efficiency`, amount: linear(2), operation: "add_value" },
   ], `${at} speeds`);
   assert.deepEqual(Object.keys(read("plain_damage").effects), ["minecraft:damage"], `${at} damage for every target`);
   assert.equal(read("plain_damage").effects["minecraft:damage"][0].requirements, undefined, `${at} no target, no requirement`);

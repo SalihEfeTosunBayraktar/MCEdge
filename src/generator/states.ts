@@ -1,5 +1,5 @@
 import type { Element } from "../elements/model.ts";
-import { idClass, idExpr, itemExpr, jstr, list, pascal, str } from "./java.ts";
+import { idClass, idExpr, itemExpr, jstr, list, pascal, str, overrideModels } from "./java.ts";
 import { modelParent } from "./itemTraits.ts";
 import { isJavaItemModel } from "./javaModels.ts";
 import { procedureBuild, procedureCallById } from "./procedures.ts";
@@ -17,8 +17,8 @@ import type { GenEnv, JavaSourceFile, ResourceFile } from "./typeModule.ts";
  *
  * Items: `customProperties` are numeric properties computed by procedures; each `states` row switches to its own model
  * and texture while every listed property is at least the listed value (the first matching row wins). Built-in
- * properties: damaged, damage (0-1), lefthanded, cooldown (0-1). 1.16.5 uses item model overrides and
- * ItemModelsProperties; 1.21.5 and 26.3 nest range_dispatch/condition/select item models and register the custom
+ * properties: damaged, damage (0-1), lefthanded, cooldown (0-1). 1.16.5 and 1.21.1 use item model overrides and
+ * ItemModelsProperties (ItemProperties); 1.21.5 and 26.3 nest range_dispatch/condition/select item models and register the custom
  * properties as range select properties (NeoForge's event, Fabric: a client mixin).
  */
 
@@ -189,13 +189,13 @@ function itemProps(env: GenEnv): ItemPropertyUse[] {
 const BUILTIN_ITEM_PROPS = ["damaged", "damage", "lefthanded", "cooldown"];
 
 export interface ItemStates {
-  /** 1.16.5: overrides for the item model. */
+  /** 1.16.5 and 1.21.1: overrides for the item model. */
   overrides: Record<string, unknown>[];
   /** 1.21.5+: the "model" value of the item definition. */
   definition?: Record<string, unknown>;
   files: ResourceFile[];
   textures: { from: string; to: string }[];
-  /** 1.16.5 client setup: property registrations. */
+  /** 1.16.5 and 1.21.1 client setup: property registrations. */
   setup: string[];
 }
 
@@ -205,15 +205,16 @@ export function itemStates(env: GenEnv, item: Element, plain: Record<string, unk
   if (!rows.length) return undefined;
   const warn = (t: string) => procedureBuild(env).warnings.push(`item/${item.id}: ${t}`);
   const custom = (item.customProperties ?? {}) as Record<string, unknown>;
-  const legacy = env.mc === "1.16.5";
+  const legacy = overrideModels(env);
+  const v116 = env.mc === "1.16.5";
   const out: ItemStates = { overrides: [], files: [], textures: [], setup: [] };
   // Custom properties: registered once per item.
   for (const [name, procedure] of Object.entries(custom)) {
     if (!/^[a-z0-9_]+$/.test(name) || BUILTIN_ITEM_PROPS.includes(name)) { warn(`custom property "${name}" needs another lower_snake_case name`); continue; }
     const id = `${env.modId}:${item.id}/${name}`;
     if (legacy) {
-      const call = procedureCallById(env, procedure, { x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: "entity.level", entity: "entity", itemstack: "stack" }, `item/${item.id}: property ${name}`, "number");
-      if (call) out.setup.push(`net.minecraft.item.ItemModelsProperties.register(${itemExpr(env, item.id)}, ${idExpr(env, id)}, (stack, world, entity) -> entity == null ? 0F : (float) (${call}));`);
+      const call = procedureCallById(env, procedure, { x: "entity.getX()", y: "entity.getY()", z: "entity.getZ()", world: v116 ? "entity.level" : "entity.level()", entity: "entity", itemstack: "stack" }, `item/${item.id}: property ${name}`, "number");
+      if (call) out.setup.push(`${v116 ? "net.minecraft.item.ItemModelsProperties" : "net.minecraft.client.renderer.item.ItemProperties"}.register(${itemExpr(env, item.id)}, ${idExpr(env, id)}, (stack, world, entity${v116 ? "" : ", seed"}) -> entity == null ? 0F : (float) (${call}));`);
     } else itemProps(env).push({ id, item: item.id, name, procedure: str(procedure) });
   }
   const valid = rows.map((row, i) => ({ row, i, when: Object.entries((row.stateMap ?? {}) as Record<string, unknown>).map(([p, v]) => [p, Number(v)] as [string, number]) }))

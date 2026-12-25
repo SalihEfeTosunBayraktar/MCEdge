@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { newElement } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { generatedBlocks } from "../../src/procedures/analyze.ts";
 import { connect } from "../mcp-test/client.ts";
 import { makeTempDir } from "../test-temp.ts";
@@ -116,15 +117,18 @@ const generate = (dir: string, engine: string) => {
   return out.stdout + out.stderr;
 };
 const read = (dir: string, engine: string, path: string) => readFileSync(join(dir, "out", engine, path), "utf8");
+/** The same on 1.21.1 and 1.21.5. */
+const NEOFORGE_121 = [/implements net\.minecraft\.world\.item\.crafting\.Recipe<Stacks>/, /new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<MachineRecipe>\(\) \{/, /MapCodec<MachineRecipe> codec\(\)/, /StreamCodec<net\.minecraft\.network\.RegistryFriendlyByteBuf, MachineRecipe> streamCodec\(\)/, /assemble\(Stacks input, net\.minecraft\.core\.HolderLookup\.Provider registries\)/, /DeferredRegister\.create\(net\.minecraft\.core\.registries\.Registries\.RECIPE_TYPE/];
 const MARKERS: Record<string, RegExp[]> = {
   "forge-1.16.5": [/implements net\.minecraft\.item\.crafting\.IRecipe<net\.minecraft\.inventory\.IInventory>/, /IRecipeType\.register\("machines:machine"\)/, /fromJson\(net\.minecraft\.util\.ResourceLocation id, com\.google\.gson\.JsonObject json\)/, /fromNetwork\(/, /DeferredRegister\.create\(net\.minecraftforge\.registries\.ForgeRegistries\.RECIPE_SERIALIZERS/],
-  "neoforge-1.21.5": [/implements net\.minecraft\.world\.item\.crafting\.Recipe<Stacks>/, /new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<MachineRecipe>\(\) \{/, /MapCodec<MachineRecipe> codec\(\)/, /StreamCodec<net\.minecraft\.network\.RegistryFriendlyByteBuf, MachineRecipe> streamCodec\(\)/, /assemble\(Stacks input, net\.minecraft\.core\.HolderLookup\.Provider registries\)/, /DeferredRegister\.create\(net\.minecraft\.core\.registries\.Registries\.RECIPE_TYPE/],
+  "neoforge-1.21.1": NEOFORGE_121,
+  "neoforge-1.21.5": NEOFORGE_121,
   "fabric-1.21.5": [/new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<MachineRecipe>\(\) \{/, /assemble\(Stacks input, net\.minecraft\.core\.HolderLookup\.Provider registries\)/, /Registry\.register\(net\.minecraft\.core\.registries\.BuiltInRegistries\.RECIPE_TYPE, ID, TYPE\)/],
   "neoforge-26.3": [/new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<>\(CODEC, STREAM_CODEC\)/, /assemble\(Stacks input\) \{/, /Identifier\.parse\("machines:machine"\)/, /DeferredRegister\.create\(net\.minecraft\.core\.registries\.Registries\.RECIPE_SERIALIZER/],
   "fabric-26.3": [/new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<>\(CODEC, STREAM_CODEC\)/, /assemble\(Stacks input\) \{/, /Registry\.register\(net\.minecraft\.core\.registries\.BuiltInRegistries\.RECIPE_SERIALIZER, ID, SERIALIZER\)/],
 };
 for (const e of listEngines()) {
-  const gen = e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft === "26.3" ? "26.3" : "1.21.5";
+  const gen = genOf(e.minecraft);
   const generated = generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric");
   for (const id of BLOCKS) assert.ok(generated.has(id), `${e.id}: ${id} is generated`);
   const log = generate(main.dir, e.id);

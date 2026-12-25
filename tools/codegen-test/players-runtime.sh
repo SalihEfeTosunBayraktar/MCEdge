@@ -7,7 +7,7 @@
 # engines (build.sh). usage: bash tools/codegen-test/players-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-players$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 EXPECT=(
   "[players] start online 2 overworld 1 nether 1"
   "[players] server q202_over y 100 world minecraft:overworld"

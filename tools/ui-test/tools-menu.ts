@@ -79,8 +79,8 @@ await run(async (app) => {
       await app.waitFor(`/idle/i.test(document.querySelector(".sitem.gradle")?.textContent ?? "")`, 120000);
 
       await app.key("b", 2);
-      await app.waitFor(`/Gradle|gradle/.test([...document.querySelectorAll("pre.log")].map((p) => p.textContent).join(""))`, 120000);
-      await app.sleep(4000);
+      // Gradle's own first line: with the app's warm daemon (Q467) there is no "single-use Daemon" note with a gradle.org link.
+      await app.waitFor(`/configuration cache|> (Configure|Task)/i.test([...document.querySelectorAll("pre.log")].map((p) => p.textContent).join(""))`, 120000);
       const cancelEnabled = async () => {
         await app.click(".menu", "Build & run");
         const on = await app.eval<boolean>(`!([...document.querySelectorAll(".menulist button")].find((b) => b.textContent.includes("Cancel task"))?.disabled ?? true)`);

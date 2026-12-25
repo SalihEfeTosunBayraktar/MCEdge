@@ -80,7 +80,8 @@ ${env.mc === "1.16.5" ? `
 ` : ""}`,
     load: env.mc === "1.16.5" ? `\n        if (tag.contains("hologram")) this.hologramSign.load(tag.getCompound("hologram"));`
       : env.mc === "26.3" ? `\n        input.read("hologram", net.minecraft.nbt.CompoundTag.CODEC).ifPresent(this.hologramSign::load);`
-        : `\n        tag.getCompound("hologram").ifPresent(this.hologramSign::load);`,
+        : env.mc === "1.21.1" ? `\n        if (tag.contains("hologram")) this.hologramSign.load(tag.getCompound("hologram"));`
+          : `\n        tag.getCompound("hologram").ifPresent(this.hologramSign::load);`,
     save: env.mc === "26.3" ? `\n        output.store("hologram", net.minecraft.nbt.CompoundTag.CODEC, this.hologramSign.save());` : `\n        tag.put("hologram", this.hologramSign.save());`,
   };
 }
@@ -105,7 +106,7 @@ export function hologramSignsSource(env: ProcEnv): JavaSource {
   const legacy = env.gen === "1.16.5";
   const cls = `${env.modClass}HologramSigns`;
   const network = `${env.pkg}.procedures.${env.modClass}Network`;
-  const get = (type: "String" | "Int" | "Boolean" | "Float", key: string, old: string) => (legacy ? `tag.contains("${key}") ? tag.get${type}("${key}") : ${old}` : `tag.get${type}Or("${key}", ${old})`);
+  const get = (type: "String" | "Int" | "Boolean" | "Float", key: string, old: string) => (legacy || env.gen === "1.21.1" ? `tag.contains("${key}") ? tag.get${type}("${key}") : ${old}` : `tag.get${type}Or("${key}", ${old})`);
   return {
     path: `${env.pkg.replaceAll(".", "/")}/procedures/${cls}.java`,
     code: `package ${env.pkg}.procedures;
@@ -481,7 +482,7 @@ ${box}${draw}}
 ${legacy ? "        super(dispatcher);\n" : ""}    }
 
     @Override
-    public void render(T blockEntity, float partialTicks, ${R.Pose} pose, ${R.Buffers} buffers, int light, int overlay${legacy ? "" : ", net.minecraft.world.phys.Vec3 camera"}) {
+    public void render(T blockEntity, float partialTicks, ${R.Pose} pose, ${R.Buffers} buffers, int light, int overlay${legacy || env.gen === "1.21.1" ? "" : ", net.minecraft.world.phys.Vec3 camera"}) {
         draw(pose, buffers, ((${Signs}.Holder) blockEntity).hologramSign(), blockEntity.getBlockPos(), yaw(blockEntity.getBlockState()), ${time("blockEntity")});
     }
 

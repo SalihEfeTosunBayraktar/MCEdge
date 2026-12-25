@@ -3,7 +3,10 @@
  * collects the imports. 1.16.5 (Forge, official mappings) keeps the MCP class names while method names are
  * Mojang's, so most code is shared and only class names change.
  */
-export type Gen = "1.16.5" | "1.21.5" | "26.3";
+export type Gen = "1.16.5" | "1.21.1" | "1.21.5" | "26.3";
+
+/** Generation of an engine's Minecraft version. */
+export const genOf = (minecraft: string): Gen => (minecraft === "1.16.5" || minecraft === "1.21.1" ? minecraft : minecraft.startsWith("1.21") ? "1.21.5" : "26.3");
 
 const MODERN: Record<string, string> = {
   Entity: "net.minecraft.world.entity.Entity",
@@ -193,9 +196,14 @@ const GEN_26: Record<string, string> = {
   AbstractArrow: "net.minecraft.world.entity.projectile.arrow.AbstractArrow",
 };
 
+const GEN_1211: Record<string, string> = {
+  MobSpawnType: "net.minecraft.world.entity.MobSpawnType",
+  EntitySpawnReason: "net.minecraft.world.entity.MobSpawnType",
+};
+
 export function qualifiedName(gen: Gen, name: string): string | undefined {
   if (gen === "1.16.5") return LEGACY[name];
-  return (gen === "26.3" ? GEN_26[name] : undefined) ?? MODERN[name];
+  return (gen === "26.3" ? GEN_26[name] : gen === "1.21.1" ? GEN_1211[name] : undefined) ?? MODERN[name];
 }
 
 /** Collects the imports a piece of generated code uses; `names.X` returns the simple class name. */

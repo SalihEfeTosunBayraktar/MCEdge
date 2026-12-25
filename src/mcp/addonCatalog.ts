@@ -14,7 +14,7 @@ const json = (value: unknown): Text => ({ content: [{ type: "text", text: JSON.s
 export function registerAddonCatalogTools(server: McpServer, root: string, guard: Guard): void {
   server.registerTool("list_addon_catalog", {
     description: "The project add-on catalog (docs/addons.md): every add-on with name, author, version, description, features, supported engine ids "
-      + "(loader and Minecraft version), oldest MCEdge (`mcedge`), `builtin` (ships with MCEdge), `installed` (version), `update` (newer catalog version) "
+      + "(loader and Minecraft version), oldest MCEdge (`mcedge`), `homepage`, `license`, `updated`, `logo` (address, or MCEdge's own file), `downloadSize` and `diskSize` (bytes), `builtin` (ships with MCEdge), `installed` (version), `update` (newer catalog version) "
       + "and `tooOld` (needs a newer MCEdge). `error` says why the index could not be fetched (a cached copy is then listed). "
       + "Turning an installed add-on on for this project is set_project_addon.",
     inputSchema: {

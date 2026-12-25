@@ -6,13 +6,13 @@
 
 <p>
   <strong>无需编写 Java、支持 AI 协同的积木式 Minecraft 模组桌面编辑器。</strong><br />
-  一套项目同时构建 Forge、NeoForge 与 Fabric 五大引擎，基于纯 JSON 目录与 Git 友好结构，内置 <code>MCP</code> 服务器。
+  一套项目同时构建 Forge、NeoForge 与 Fabric 六大引擎，基于纯 JSON 目录与 Git 友好结构，内置 <code>MCP</code> 服务器。
 </p>
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.1.5-4CC2FF?style=flat-square" alt="版本 v0.1.5" /></a>
   <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
-  <a href="#%E6%94%AF%E6%8C%81%E7%9A%84%E5%BC%95%E6%93%8E"><img src="https://img.shields.io/badge/%E5%BC%95%E6%93%8E-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 个引擎：Forge、NeoForge、Fabric" /></a>
+  <a href="#%E6%94%AF%E6%8C%81%E7%9A%84%E5%BC%95%E6%93%8E"><img src="https://img.shields.io/badge/%E5%BC%95%E6%93%8E-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 个引擎：Forge、NeoForge、Fabric" /></a>
   <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20%E4%B8%AA%E5%B7%A5%E5%85%B7-E5942C?style=flat-square" alt="MCP 183 个工具" /></a>
   <img src="https://img.shields.io/badge/%E6%8A%80%E6%9C%AF%E6%A0%88-TypeScript-3178C6?style=flat-square" alt="基于 TypeScript 构建" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 许可证" /></a>
@@ -97,7 +97,7 @@
 
 **构建与运行**
 
-- 一个项目，五个引擎（见下文）。每个引擎的 JDK 和 Gradle 在首次使用时下载。
+- 一个项目，六个引擎（见下文）。每个引擎的 JDK 和 Gradle 在首次使用时下载。
 - 构建单个或全部引擎，运行客户端和专用服务器，用不同玩家名启动多个客户端测试多人游戏，调试客户端。
 - 生成代码中的编译错误会指回导致它的元素。
 - 为所选引擎导出模组 jar；将整个工作区导出为 zip。
@@ -126,6 +126,7 @@
 | 引擎 | 加载器 | Minecraft | 模组 Java | Gradle（运行所用 JDK） |
 | --- | --- | --- | --- | --- |
 | `forge-1.16.5` | Forge 36.2.39 | 1.16.5 | 8 | 7.6.4 (JDK 8) |
+| `neoforge-1.21.1` | NeoForge 21.1.268 | 1.21.1 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-1.21.5` | NeoForge 21.5.101 | 1.21.5 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-26.3` | NeoForge 26.3.0.99 | 26.3 | 25 | 9.8.2 (JDK 25) |
 | `fabric-1.21.5` | Fabric Loader 0.20.1, Fabric API 0.128.2 | 1.21.5 | 21 | 9.8.2 (JDK 25) |

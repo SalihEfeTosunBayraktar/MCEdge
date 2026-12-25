@@ -1,0 +1,29 @@
+{
+  "default": ["neoforge-26.3"],
+  "legacy": ["neoforge-26.3", "neoforge-1.21.5", "fabric-26.3", "fabric-1.21.5", "forge-1.16.5"],
+  "homeMb": { "fabric-1.21.5": 870, "fabric-26.3": 920, "forge-1.16.5": 760, "neoforge-1.21.1": 1380, "neoforge-1.21.5": 1010, "neoforge-26.3": 1070 },
+  "author": "MCEdge",
+  "loaders": {
+    "neoforge": { "name": "NeoForge", "homepage": "https://neoforged.net/", "license": "LGPL-2.1", "version": "neoforge" },
+    "forge": { "name": "Minecraft Forge", "homepage": "https://minecraftforge.net/", "license": "LGPL-2.1", "version": "forge" },
+    "fabric": { "name": "Fabric", "homepage": "https://fabricmc.net/", "license": "Apache-2.0", "version": "loader" }
+  },
+  "about": {
+    "en": {
+      "description": "Builds mods for Minecraft {minecraft} with {loader}.",
+      "features": [
+        "Generates {types} of the {total} element types",
+        "Builds the mod's jar for Java {java}",
+        "Runs a test client and a test server"
+      ]
+    },
+    "tr": {
+      "description": "Minecraft {minecraft} için {loader} ile mod derler.",
+      "features": [
+        "{total} öge türünün {types} tanesini üretir",
+        "Modun jar dosyasını Java {java} için derler",
+        "Deneme istemcisini ve deneme sunucusunu çalıştırır"
+      ]
+    }
+  }
+}

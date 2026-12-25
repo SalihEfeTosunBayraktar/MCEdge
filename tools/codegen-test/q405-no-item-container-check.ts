@@ -27,7 +27,7 @@ addElement(dir, "block", "powered_chest", { ...base, name: "Powered Chest", hasI
 const project = loadProject(dir);
 const read = (path: string) => readFileSync(path, "utf8");
 const engines = listEngines();
-assert.equal(engines.length, 5, "five engines");
+assert.equal(engines.length, 6, "six engines");
 
 for (const engine of engines) {
   const legacy = engine.minecraft === "1.16.5";

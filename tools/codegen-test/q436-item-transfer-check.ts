@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { newElement } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { generatedBlocks } from "../../src/procedures/analyze.ts";
 import { makeTempDir } from "../test-temp.ts";
 
@@ -105,13 +106,14 @@ write("block", "sorter", { texture: "textures/sorter.png", name: "Sorter", hasIn
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
 const API: Record<string, string> = {
   "forge-1.16.5": "getCapability(net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side)",
+  "neoforge-1.21.1": "Capabilities.ItemHandler.BLOCK, pos(x, y, z), side)",
   "neoforge-1.21.5": "Capabilities.ItemHandler.BLOCK, pos(x, y, z), side)",
   "neoforge-26.3": "Capabilities.Item.BLOCK, pos(x, y, z), side)",
   "fabric-1.21.5": "net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos(x, y, z), side)",
   "fabric-26.3": "net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos(x, y, z), side)",
 };
 for (const e of listEngines()) {
-  const gen = e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft === "26.3" ? "26.3" : "1.21.5";
+  const gen = genOf(e.minecraft);
   const generated = generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric");
   for (const id of ["block_insert_item", "block_extract_item"]) assert.ok(generated.has(id), `${e.id}: ${id} is generated`);
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });

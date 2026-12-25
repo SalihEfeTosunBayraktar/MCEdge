@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listEngines } from "../../src/engines/registry.ts";
+import { genOf } from "../../src/procedures/javaNames.ts";
 import { pascal } from "../../src/generator/java.ts";
 import { FABRIC_HOOKS, hookListeners } from "../../src/procedures/fabricHooks.ts";
 import { GLOBAL_TRIGGERS, GLOBAL_TRIGGERS_BY_ID, triggerCode } from "../../src/procedures/triggers.ts";
@@ -28,13 +29,12 @@ const options: string[] = field.options.map((o: { value: string }) => o.value);
 assert.deepEqual([...GLOBAL_TRIGGERS.map((t) => t.id)].sort(), [...options].sort(), "the trigger table and the editor's options are the same set");
 for (const id of Q300_TRIGGERS) assert.ok(GLOBAL_TRIGGERS_BY_ID.has(id), `${id} is a trigger`);
 
-const gens = (e: { minecraft: string }) => (e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft.startsWith("1.21") ? "1.21.5" : "26.3");
 const wanted = process.argv.slice(2);
 const engines = listEngines().filter((e) => !wanted.length || wanted.includes(e.id));
 assert.ok(engines.length > 0);
 for (const e of engines) {
   const loader = e.loader as "forge" | "neoforge" | "fabric";
-  const gen = gens(e) as "1.16.5" | "1.21.5" | "26.3";
+  const gen = genOf(e.minecraft);
   const left = LEFT_OUT[loader] ?? [];
   const generated = GLOBAL_TRIGGERS.filter((t) => triggerCode(t.code, gen, loader)).map((t) => t.id);
   assert.deepEqual(options.filter((id) => !generated.includes(id)), left, `${e.id}: only the known triggers are left out`);

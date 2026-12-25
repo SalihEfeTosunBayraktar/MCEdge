@@ -1,4 +1,4 @@
-import { displayNameField } from "../../../src/elements/model.ts";
+import { displayNameField, hasTitleField } from "../../../src/elements/model.ts";
 import type { Element, ProjectSnapshot } from "../../shared/api.ts";
 import { api } from "./api.ts";
 import { elementName, findElement, freeId, type ElementRef } from "./model.ts";
@@ -12,8 +12,10 @@ export async function duplicateElement(snapshot: ProjectSnapshot, ref: ElementRe
   const id = freeId(snapshot, ref.typeId, `${source.id}_copy`);
   const copyName = t("element.copyName", { name: elementName(ref.typeId, source) });
   const copy: Element = { ...structuredClone(source), id };
-  const nameField = displayNameField(typeOf(ref.typeId));
+  const type = typeOf(ref.typeId);
+  const nameField = displayNameField(type);
   if (nameField) copy[nameField.key] = copyName;
-  else copy.title = copyName;
+  // A title the game shows stays as it is (Q505); the id tells the copy apart.
+  else if (!hasTitleField(type)) copy.title = copyName;
   return [await api.saveElement(snapshot.dir, ref.typeId, copy), { typeId: ref.typeId, id }];
 }

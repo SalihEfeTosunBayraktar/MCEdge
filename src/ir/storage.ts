@@ -2,7 +2,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
 import { join } from "node:path";
 import { typeFields, withDefaults, type Element, type ElementType } from "../elements/model.ts";
 import { elementJsonSchema, typeRegistry, type TypeRegistry } from "../elements/registry.ts";
-import { writeFileAtomic } from "../fsAtomic.ts";
+import { writeFileAtomic, writeFileAtomicAsync } from "../fsAtomic.ts";
 import { ROOT } from "../paths.ts";
 import { renameRuleReads, ruleNameOf } from "./gameRules.ts";
 import { NO_FOLDERS, type ProjectFolders } from "./folders.ts";
@@ -307,6 +307,15 @@ export function saveElement(dir: string, typeId: string, element: Element): void
   writeElement(dir, typeId, element);
 }
 
+/** saveElement for the app's window: the drive's flush does not hold the process (Q506). */
+export async function saveElementAsync(dir: string, typeId: string, element: Element): Promise<void> {
+  if (typeId === "game_rule") return saveElement(dir, typeId, element);
+  ensureCurrent(dir);
+  const { path, text } = elementText(dir, typeId, element);
+  await writeFileAtomicAsync(path, text);
+  forgetFile(path);
+}
+
 /** Path of an element's file. */
 export function elementFile(dir: string, typeId: string, id: string): string {
   return join(dir, "elements", elementType(typeId).folder, `${id}.json`);
@@ -376,14 +385,22 @@ function writeModInfo(dir: string, mod: ModInfo): void {
 }
 
 function writeElement(dir: string, typeId: string, element: Element): void {
+  const { path, text } = elementText(dir, typeId, element);
+  writeFileAtomic(path, text);
+  forgetFile(path);
+}
+
+/** Path and new text of an element's file; its folder and schema are ready after this. */
+function elementText(dir: string, typeId: string, element: Element): { path: string; text: string } {
   const type = elementType(typeId);
   if (!/^[a-z0-9_]+$/.test(element.id)) throw new UserError("error.element.badId", { id: element.id });
   const folder = join(dir, "elements", type.folder);
   mkdirSync(folder, { recursive: true });
   writeElementSchema(dir, type);
   const keyOrder = ["$schema", "id", "title", ...typeFields(type).map((f) => f.key)];
-  keepCorruptCopy(join(folder, `${element.id}.json`));
-  writeJson(join(folder, `${element.id}.json`), { $schema: `../../schemas/elements/${type.id}.schema.json`, ...element }, keyOrder);
+  const path = join(folder, `${element.id}.json`);
+  keepCorruptCopy(path);
+  return { path, text: jsonText({ $schema: `../../schemas/elements/${type.id}.schema.json`, ...element }, keyOrder) };
 }
 
 /** An element file that cannot be parsed (loading skipped it) is copied to <file>.corrupt before a save replaces it, never lost silently (Q324). */
@@ -530,9 +547,11 @@ function readJson<T>(path: string): T {
 }
 
 function writeJson(path: string, value: object, keyOrder: readonly string[]): void {
-  writeFileAtomic(path, JSON.stringify(ordered(value, keyOrder), null, 2) + "\n");
+  writeFileAtomic(path, jsonText(value, keyOrder));
   forgetFile(path);
 }
+
+const jsonText = (value: object, keyOrder: readonly string[]) => JSON.stringify(ordered(value, keyOrder), null, 2) + "\n";
 
 function ordered<T extends object>(value: T, keyOrder: readonly string[]): T {
   const entries = Object.entries(value);

@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from "node:path";
 import { newElement } from "../../src/elements/model.ts";
 import { typeRegistry } from "../../src/elements/registry.ts";
+import { useFreeServerPort } from "../../src/build/runs.ts";
 import { listEngines } from "../../src/engines/registry.ts";
 import { makeTempDir } from "../test-temp.ts";
 
@@ -53,7 +54,17 @@ net.minecraft.world.entity.Entity seat = player.getVehicle();
 player.stopRiding();
 seat.setRemoved(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_WITH_PLAYER);
 player.loadAndSpawnParentVehicle(out);`),
-// 1.16.5 has no method for it: the vehicle part of PlayerList.placeNewPlayer.
+// 1.21.1 and 1.16.5 have no method for it: the vehicle part of PlayerList.placeNewPlayer.
+java("1.21.1", "entity", `net.minecraft.server.level.ServerPlayer player = (net.minecraft.server.level.ServerPlayer) entity;
+net.minecraft.server.level.ServerLevel level = player.serverLevel();
+net.minecraft.nbt.CompoundTag out = player.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+net.minecraft.world.entity.Entity seat = player.getVehicle();
+player.stopRiding();
+seat.setRemoved(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_WITH_PLAYER);
+if (out.contains("RootVehicle", 10)) {
+    net.minecraft.world.entity.Entity back = net.minecraft.world.entity.EntityType.loadEntityRecursive(out.getCompound("RootVehicle").getCompound("Entity"), level, e -> level.addWithUUID(e) ? e : null);
+    if (back != null) player.startRiding(back, true);
+}`),
 java("1.16.5", "entity", `net.minecraft.entity.player.ServerPlayerEntity player = (net.minecraft.entity.player.ServerPlayerEntity) entity;
 net.minecraft.world.server.ServerWorld level = (net.minecraft.world.server.ServerWorld) player.level;
 net.minecraft.nbt.CompoundNBT out = player.saveWithoutId(new net.minecraft.nbt.CompoundNBT());
@@ -76,6 +87,7 @@ player.loadAndSpawnParentVehicle(net.minecraft.world.level.storage.TagValueInput
 write("procedure", "far_ticks", { title: "far_ticks", returnType: "number", globalTrigger: "no_ext_trigger", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [{ block: "start" },
   java("26.3", "world", `for (net.minecraft.world.entity.Entity e : ((net.minecraft.server.level.ServerLevel) world).getAllEntities()) if (e.entityTags().contains("on_far")) return e.tickCount;`),
   java("1.21.5", "world", `for (net.minecraft.world.entity.Entity e : ((net.minecraft.server.level.ServerLevel) world).getAllEntities()) if (e.getTags().contains("on_far")) return e.tickCount;`),
+  java("1.21.1", "world", `for (net.minecraft.world.entity.Entity e : ((net.minecraft.server.level.ServerLevel) world).getAllEntities()) if (e.getTags().contains("on_far")) return e.tickCount;`),
   java("1.16.5", "world", `for (net.minecraft.entity.Entity e : ((net.minecraft.world.server.ServerWorld) world).getAllEntities()) if (e.getTags().contains("on_far")) return e.tickCount;`),
   { block: "return_number", inputs: { value: -1 } }] }] } });
 
@@ -120,6 +132,11 @@ if (runEngines.length) {
     { op: "setblock", label: "corner", pos: [34, 111, 10], block: "minecraft:stone" },
     command("air", "fill 0 100 0 34 111 10 minecraft:air"),
     wait(5),
+    // The far place may lie inside a hill, where the pig would suffocate; the ceiling holds up sand and gravel.
+    command("far ceiling", "fill 996 108 996 1004 108 1004 minecraft:barrier"),
+    command("far floor", "fill 996 99 996 1004 99 1004 minecraft:stone"),
+    { op: "setblock", label: "far corner", pos: [1004, 107, 1004], block: "minecraft:stone" },
+    command("far air", "fill 996 100 996 1004 107 1004 minecraft:air"),
     ...place("on_stone", "minecraft:stone", STONE), ...place("on_chair", `${MOD}:chair`, CHAIR), ...place("on_bed", `${MOD}:bed`, BED), ...place("on_far", "minecraft:stone", FAR),
     ...allSit("seated"),
     // ---- The far chunk unloads and loads again.
@@ -201,6 +218,8 @@ if (runEngines.length) {
     // ---- A normal server: loads the world, sees the pigs seated and stops with /stop.
     gate();
     const mcp = await connect(dir);
+    // A port of its own: with the default one a server of another check, or the user's, keeps this one from starting.
+    await useFreeServerPort(join(dir, "out", engine));
     await mcp.call("run_server", { engine });
     const until = async (what: string, filter: string) => {
       for (let i = 0; i < 600; i++) {

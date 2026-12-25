@@ -12,8 +12,8 @@
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.5-4CC2FF?style=flat-square" alt="Release v0.1.5" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
-  <a href="#supported-engines"><img src="https://img.shields.io/badge/engines-5%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 Engines: Forge, NeoForge, Fabric" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-187%20tools-E5942C?style=flat-square" alt="MCP 187 tools" /></a>
+  <a href="#supported-engines"><img src="https://img.shields.io/badge/engines-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Engines: Forge, NeoForge, Fabric" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-193%20tools-E5942C?style=flat-square" alt="MCP 193 tools" /></a>
   <img src="https://img.shields.io/badge/built%20with-TypeScript-3178C6?style=flat-square" alt="Built with TypeScript" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 License" /></a>
 </p>
@@ -98,7 +98,7 @@
 
 **Build and run**
 
-- One project, five engines (see below). Each engine's JDK and Gradle are downloaded on first use.
+- One project, six engines (see below). Each engine's JDK and Gradle are downloaded on first use.
 - Build one engine or all of them, run the client and a dedicated server, start several clients with different
   player names to test multiplayer, debug client.
 - Build errors in generated code point back to the element that caused them.
@@ -115,7 +115,7 @@
 
 **AI agents (MCP)**
 
-- A Model Context Protocol server with 187 tools covers what the app does: elements, procedures, textures, GUI
+- A Model Context Protocol server with 193 tools covers what the app does: elements, procedures, textures, GUI
   layouts, localization, tags, builds, client and server runs, logs, screenshots of the game window, Git.
 - Live co-editing: you and the agent can work on the same project at the same time; open editors merge the
   agent's changes field by field.
@@ -129,6 +129,7 @@
 | Engine | Loader | Minecraft | Mod Java | Gradle (runs on JDK) |
 | --- | --- | --- | --- | --- |
 | `forge-1.16.5` | Forge 36.2.39 | 1.16.5 | 8 | 7.6.4 (JDK 8) |
+| `neoforge-1.21.1` | NeoForge 21.1.268 | 1.21.1 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-1.21.5` | NeoForge 21.5.101 | 1.21.5 | 21 | 9.8.2 (JDK 25) |
 | `neoforge-26.3` | NeoForge 26.3.0.99 | 26.3 | 25 | 9.8.2 (JDK 25) |
 | `fabric-1.21.5` | Fabric Loader 0.20.1, Fabric API 0.128.2 | 1.21.5 | 21 | 9.8.2 (JDK 25) |

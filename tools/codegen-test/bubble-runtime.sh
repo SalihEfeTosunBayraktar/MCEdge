@@ -7,7 +7,7 @@
 # usage: bash tools/codegen-test/bubble-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-bubble$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5}
 EXPECT=(
   "[bubble] block wave"
   "[bubble] designed trade_offer"

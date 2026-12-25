@@ -17,10 +17,10 @@ import { makeTempDir } from "../test-temp.ts";
 
 const runAt = process.argv.indexOf("--run");
 const runEngines = runAt < 0 ? [] : process.argv.slice(runAt + 1);
-const genOf = (minecraft: string) => (minecraft === "1.16.5" ? "1.16.5" : minecraft.startsWith("1.21") ? "1.21.5" : "26.3");
+const genOf = (minecraft: string) => (minecraft === "1.16.5" || minecraft === "1.21.1" ? minecraft : minecraft.startsWith("1.21") ? "1.21.5" : "26.3");
 const engineIds = runEngines.length ? runEngines : ["neoforge-1.21.5"];
 const gens = new Set(engineIds.map((id) => genOf(listEngines().find((e) => e.id === id)!.minecraft)));
-const other = ["1.16.5", "1.21.5", "26.3"].find((g) => !gens.has(g))!; // a gen no target engine has
+const other = ["1.16.5", "1.21.1", "1.21.5", "26.3"].find((g) => !gens.has(g))!; // a gen no target engine has
 
 const dir = makeTempDir("mcedge-q445-");
 writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "q445mod", name: "Q445", version: "0.1.0", package: "dev.mcedge.q445mod", authors: ["MCEdge"], description: "Q445", license: "MIT", website: "", credits: "", logo: "", dependencies: [], engines: engineIds } }, null, 2));

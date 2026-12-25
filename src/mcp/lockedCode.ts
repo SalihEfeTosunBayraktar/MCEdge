@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { projectEngines } from "../engines/manager.ts";
 import { listEngines } from "../engines/registry.ts";
 import { codeEditElements, codeEditResults, conflictWarning, EDITS_DIR, readCodeEdits, writeCodeEdits } from "../generator/codeEdits.ts";
 import { generateTarget } from "../generator/generate.ts";
@@ -104,11 +105,11 @@ export function registerLockedCodeTools(server: McpServer, root: string, guard: 
     {
       description: "Build > Regenerate code: generate the engines' Gradle projects into out/<engine> without building (locked elements keep their locked files, code edits are re-applied). "
         + "Returns per engine the skipped elements, the warnings (a code edit conflict is one), the locked files written and the code edits applied and in conflict.",
-      inputSchema: { engines: z.array(z.string()).optional().describe("Engine ids; all when omitted") },
+      inputSchema: { engines: z.array(z.string()).optional().describe("Engine ids; the project's active engines when omitted") },
     },
     ({ engines }) => guard(() => {
       const all = listEngines();
-      const chosen = engines?.length ? all.filter((e) => engines.includes(e.id)) : all;
+      const chosen = engines?.length ? all.filter((e) => engines.includes(e.id)) : projectEngines(loadProject(root).mod.engines);
       if (engines?.length && chosen.length !== engines.length) throw new Error(`unknown engine; one of ${all.map((e) => e.id).join(", ")}`);
       const project = loadProject(root);
       const locked = lockedElements(root);

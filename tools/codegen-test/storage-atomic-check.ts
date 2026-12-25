@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../../src/paths.ts";
-import { writeFileAtomic } from "../../src/fsAtomic.ts";
+import { writeFileAtomic, writeFileAtomicAsync } from "../../src/fsAtomic.ts";
 import { isSealed, openSecrets, plainSecret, sealSecrets, type SecretVault } from "../../src/secrets.ts";
 import { loadElement, loadProject, saveElement, saveFolders } from "../../src/ir/storage.ts";
 import { validateProject } from "../../src/ir/validate.ts";
@@ -30,6 +30,14 @@ assert.deepEqual(readdirSync(join(tmp, "nested")).sort(), ["state.json", "state.
 mkdirSync(join(tmp, "dirtarget"));
 assert.throws(() => writeFileAtomic(join(tmp, "dirtarget"), "x"));
 assert.deepEqual(readdirSync(tmp).filter((n) => n.endsWith(".tmp")), [], "no temp file after a failed write");
+
+// The same without holding the process (Q506): the old content stays until the promise ends.
+const later = writeFileAtomicAsync(file, '{"a":5}\n');
+assert.equal(readFileSync(file, "utf8"), '{"a":4}\n', "the file is replaced only when the new one is on the drive");
+await later;
+assert.equal(readFileSync(file, "utf8"), '{"a":5}\n');
+await assert.rejects(writeFileAtomicAsync(join(tmp, "dirtarget"), "x"));
+assert.deepEqual([...readdirSync(tmp), ...readdirSync(join(tmp, "nested"))].filter((n) => n.endsWith(".tmp")), [], "no temp file after it either");
 
 // ---- secrets ----
 const vault = (available: boolean): SecretVault => ({

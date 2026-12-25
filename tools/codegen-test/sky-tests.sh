@@ -7,7 +7,7 @@
 T=$(cd "$(dirname "$0")" && pwd)
 cd "$T"
 export RUN_ID=${RUN_ID:-sky$$} RUN_SERVER_PROPERTIES="level-type=flat;generate-structures=false;gamemode=spectator;force-gamemode=true"
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 export RUN_PROJECT=logs/sky-project
 mkdir -p logs $RUN_PROJECT/elements/dimensions
 node make.ts > /dev/null || exit 1
@@ -19,6 +19,7 @@ pack() { # <engine> <world dir>
   mkdir -p $P/data/skytest/$F $P/data/minecraft/tags/$F
   case $1 in
     *26.3) echo '{"pack":{"description":"sky test","min_format":121,"max_format":121}}' > $P/pack.mcmeta;;
+    *1.21.1) echo '{"pack":{"description":"sky test","pack_format":48}}' > $P/pack.mcmeta;;
     *1.21.5) echo '{"pack":{"description":"sky test","pack_format":71}}' > $P/pack.mcmeta;;
     *) echo '{"pack":{"description":"sky test","pack_format":6}}' > $P/pack.mcmeta;;
   esac

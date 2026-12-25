@@ -5,7 +5,7 @@
 # usage: bash tools/codegen-test/hopper-no-item-container-runtime.sh [engines]
 cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-hop$$}
-E=${@:-forge-1.16.5 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
+E=${@:-forge-1.16.5 neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3 fabric-1.21.5 fabric-26.3}
 status=0
 for e in $E; do
   cmds=tools/codegen-test/commands-q405-modern.txt

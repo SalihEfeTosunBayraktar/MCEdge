@@ -43,6 +43,8 @@ export interface Commands {
   importProjectZip: () => void;
   importMcreator: () => void;
   showDataLists: () => void;
+  /** Build & run > Engines: the engines of this computer. */
+  showEngines: () => void;
   cancelTask: () => void;
   clearGradleCaches: () => void;
   runGradleTask: () => void;

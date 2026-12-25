@@ -1,6 +1,7 @@
 import { defaultValue, typeFields, visibility } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { engineCoverage } from "../engines/coverage.ts";
+import { targetEngines } from "../engines/manager.ts";
 import { listEngines } from "../engines/registry.ts";
 import { generatedElements, genEnv } from "../generator/generate.ts";
 import { procedureBuild } from "../generator/procedures.ts";
@@ -44,7 +45,7 @@ export function projectSummary(dir: string, engineIds?: string[]) {
     byElement[key] = (byElement[key] ?? 0) + 1;
   }
 
-  const engines = listEngines().filter((e) => !engineIds?.length || engineIds.includes(e.id));
+  const engines = targetEngines(engineIds);
   if (engineIds?.length && engines.length !== engineIds.length) throw new Error(`unknown engine; one of: ${listEngines().map((e) => e.id).join(", ")}`);
   const gaps: EngineGaps[] = engines.map((engine) => {
     const { generated, skipped } = generatedElements(project, engine);

@@ -2,6 +2,7 @@ import type { Element } from "../../elements/model.ts";
 import { idClass, idExpr, list, qualify, str } from "../java.ts";
 import { buildWarning, procedureBuild } from "../procedures.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, TypeModule } from "../typeModule.ts";
+import { registryGet } from "../../procedures/nbt.ts";
 
 /**
  * Machine recipes (Q438): one datapack recipe type "<modid>:machine" and its serializer on every engine, one JSON file
@@ -272,7 +273,7 @@ ${LOOKUP("net.minecraft.world.World", S, "level.getRandom().nextFloat()")}
 `;
 }
 
-/** 1.21.5 and 26.3: records, MapCodec / StreamCodec, the recipe manager's recipe map; the two versions differ in a few signatures. */
+/** 1.21.5 and 26.3: records, MapCodec / StreamCodec, the recipe manager's recipe map; the versions differ in a few signatures. */
 function modernSource(env: GenEnv, pkg: string): string {
   const v26 = env.mc === "26.3";
   const S = "net.minecraft.world.item.ItemStack";
@@ -362,7 +363,7 @@ public final class MachineRecipes {
             ${codec}.FLOAT.optionalFieldOf("chance", 1.0F).forGetter(out -> out.chance)).apply(i, Output::new));
 
         public ${S} stack() {
-            return new ${S}(${items}.getValue(${ID}.parse(item)), Math.max(1, count));
+            return new ${S}(${items}.${registryGet(env.mc)}(${ID}.parse(item)), Math.max(1, count));
         }
     }
 
@@ -430,13 +431,19 @@ ${ASSIGN(S)}
             return TYPE;
         }
 
-        public ${I}.PlacementInfo placementInfo() {
+${env.mc === "1.21.1" ? `        public boolean canCraftInDimensions(int width, int height) {
+            return false;
+        }
+
+        public ${S} getResultItem(net.minecraft.core.HolderLookup.Provider registries) {
+            return outputs.isEmpty() ? ${S}.EMPTY : outputs.get(0).stack();
+        }` : `        public ${I}.PlacementInfo placementInfo() {
             return ${I}.PlacementInfo.NOT_PLACEABLE;
         }
 
         public ${I}.RecipeBookCategory recipeBookCategory() {
             return ${I}.RecipeBookCategories.CRAFTING_MISC;
-        }
+        }`}
     }
 
     static final com.mojang.serialization.MapCodec<MachineRecipe> CODEC = ${rcb}.mapCodec(i -> i.group(
@@ -487,7 +494,7 @@ ${registration}
     private static java.util.List<MachineRecipe> all(net.minecraft.world.level.Level level) {
         java.util.List<MachineRecipe> recipes = new java.util.ArrayList<>();
         if (!(level instanceof net.minecraft.server.level.ServerLevel server)) return recipes;
-        for (${I}.RecipeHolder<?> holder : server.recipeAccess().getRecipes()) if (holder.value() instanceof MachineRecipe recipe) recipes.add(recipe);
+        for (${I}.RecipeHolder<?> holder : server.${env.mc === "1.21.1" ? "getRecipeManager" : "recipeAccess"}().getRecipes()) if (holder.value() instanceof MachineRecipe recipe) recipes.add(recipe);
         return recipes;
     }
 ${LOOKUP("net.minecraft.world.level.Level", S, "level.getRandom().nextFloat()")}

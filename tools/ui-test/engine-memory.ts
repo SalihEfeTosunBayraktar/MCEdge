@@ -24,7 +24,7 @@ const stubRun = (app: App) => app.mainEval(`(() => {
 })()`);
 const engineNames = async (app: App) => {
   await app.click(".enginebtn");
-  const names = await app.eval<string[]>(`[...document.querySelectorAll(".menuwrap .menulist button")].map((x) => x.textContent.trim())`);
+  const names = await app.eval<string[]>(`[...document.querySelectorAll(".menuwrap .menulist button:not([data-testid=engine-manage])")].map((x) => x.textContent.trim())`);
   await app.key("Escape");
   return names;
 };

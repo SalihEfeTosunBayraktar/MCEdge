@@ -9,10 +9,15 @@ import { qualifiedName } from "../../procedures/javaNames.ts";
 import { guiSlots, menusClass, openGuiCall } from "./gui.ts";
 import { registryClassName } from "../registries.ts";
 import type { GenEnv, ResourceFile, TagEntry, TypeModule } from "../typeModule.ts";
+import { registryGet } from "../../procedures/nbt.ts";
 
 /** Use animation constant per generation; values missing from a generation are not offered there (layer.json). */
 const ANIMATIONS: Record<GenEnv["mc"], Record<string, string>> = {
   "1.16.5": { none: "NONE", eat: "EAT", drink: "DRINK", block: "BLOCK", bow: "BOW", trident: "SPEAR", crossbow: "CROSSBOW" },
+  "1.21.1": {
+    none: "NONE", eat: "EAT", drink: "DRINK", block: "BLOCK", bow: "BOW", trident: "SPEAR", crossbow: "CROSSBOW",
+    spyglass: "SPYGLASS", toot_horn: "TOOT_HORN", brush: "BRUSH",
+  },
   "1.21.5": {
     none: "NONE", eat: "EAT", drink: "DRINK", block: "BLOCK", bow: "BOW", trident: "SPEAR", crossbow: "CROSSBOW",
     spyglass: "SPYGLASS", toot_horn: "TOOT_HORN", brush: "BRUSH", bundle: "BUNDLE",
@@ -30,6 +35,8 @@ function element(item: Element, env: GenEnv) {
   const pkg = itemPkg(env);
   const stack = `${pkg}.ItemStack`;
   const legacy = env.mc === "1.16.5";
+  // 1.21.1: food asks the item for its animation, duration and sounds; the consumable component came with 1.21.2.
+  const old = env.mc === "1.21.1";
   const food = item.isFood === true;
   const durability = Number(item.damageCount);
   const animation = str(item.animation);
@@ -95,6 +102,13 @@ function element(item: Element, env: GenEnv) {
   if (food) {
     if (legacy) {
       props.push(`.food(new net.minecraft.item.Food.Builder().nutrition(${item.nutritionalValue}).saturationMod(${jfloat(item.saturation)})${item.isMeat === true ? ".meat()" : ""}${item.isAlwaysEdible === true ? ".alwaysEat()" : ""}.build())`);
+    } else if (old) {
+      props.push(`.food(new net.minecraft.world.food.FoodProperties.Builder().nutrition(${item.nutritionalValue}).saturationModifier(${jfloat(item.saturation)})${item.isAlwaysEdible === true ? ".alwaysEdible()" : ""}.build())`);
+      if (item.isMeat === true) tags.push({ registry: "item", tag: "minecraft:meat", value: qualify(env, item.id) });
+      if (useSound) {
+        const sound = `return net.minecraft.sounds.SoundEvent.createVariableRangeEvent(${idExpr(env, qualify(env, useSound))});`;
+        members.push(override("public net.minecraft.sounds.SoundEvent getEatingSound()", sound), override("public net.minecraft.sounds.SoundEvent getDrinkingSound()", sound));
+      }
     } else {
       const consumable = "net.minecraft.world.item.component.Consumables";
       const anim = animation === "none" || animation === "eat" ? "" : `.animation(${pkg}.ItemUseAnimation.${ANIMATIONS[env.mc][animation]})`;
@@ -109,9 +123,9 @@ function element(item: Element, env: GenEnv) {
     const sound = `net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(${idExpr(env, qualify(env, useSound))})`;
     members.push(override("public net.minecraft.util.SoundEvent getEatingSound()", `return ${sound};`), override("public net.minecraft.util.SoundEvent getDrinkingSound()", `return ${sound};`));
   }
-  // 1.21+ food reads its animation and duration from the consumable component; 1.16.5 food asks the item.
-  if (!food || legacy) {
-    const useAction = legacy ? "net.minecraft.item.UseAction" : `${pkg}.ItemUseAnimation`;
+  // 1.21.2+ food reads its animation and duration from the consumable component; before that food asks the item.
+  if (!food || legacy || old) {
+    const useAction = legacy ? "net.minecraft.item.UseAction" : `${pkg}.${old ? "UseAnim" : "ItemUseAnimation"}`;
     if (animation !== "none" && !(food && animation === "eat")) {
       members.push(override(`public ${useAction} getUseAnimation(${stack} stack)`, `return ${useAction}.${ANIMATIONS[env.mc][animation]};`));
     }
@@ -144,7 +158,7 @@ function element(item: Element, env: GenEnv) {
     const tag = `${env.modId}:pattern_item/${item.id}`;
     const key = `net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BANNER_PATTERN, ${idExpr(env, tag)})`;
     const component = "net.minecraft.core.component.DataComponents.PROVIDES_BANNER_PATTERNS";
-    props.push(env.mc === "26.3" ? `.delayedComponent(${component}, context -> context.getOrThrow(${key}))` : `.component(${component}, ${key})`);
+    if (!old) props.push(env.mc === "26.3" ? `.delayedComponent(${component}, context -> context.getOrThrow(${key}))` : `.component(${component}, ${key})`);
     files.push({ path: `data/${env.modId}/tags/banner_pattern/pattern_item/${item.id}.json`, json: JSON.stringify({ values: patterns.map((p) => ({ id: qualify(env, p), required: false })) }, null, 2) });
     if (env.mc === "26.3") tags.push({ registry: "item", tag: "minecraft:loom_patterns", value: qualify(env, item.id) });
   }
@@ -161,6 +175,17 @@ function element(item: Element, env: GenEnv) {
       const songs = "net.minecraft.core.registries.Registries.JUKEBOX_SONG";
       props.push(`.jukeboxPlayable(net.minecraft.resources.ResourceKey.create(${songs}, ${idExpr(env, `${env.modId}:${item.id}`)}))`);
       lang[`jukebox_song.${env.modId}.${item.id}`] = str(item.musicDiscDescription);
+    }
+  }
+
+  // Banner patterns (1.21.1): a BannerPatternItem names the tag itself and shows a description line.
+  if (patterns.length && old) {
+    if (disc) procedureBuild(env).warnings.push(`item/${item.id}: provided banner patterns are not generated (a music disc)`);
+    else {
+      superClass = `${pkg}.BannerPatternItem`;
+      superArgs = `net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BANNER_PATTERN, ${idExpr(env, `${env.modId}:pattern_item/${item.id}`)}), properties`;
+      const names = patterns.map((p) => str(env.generated.banner_pattern?.find((b) => b.id === p)?.name) || p);
+      lang[`item.${env.modId}.${item.id}.desc`] = names.join(", ");
     }
   }
 
@@ -297,6 +322,9 @@ ${energyStorage ? `            private final net.minecraftforge.common.util.Lazy
         if (nbt != null && nbt.contains("Inventory")) stack.getCapability(${CAP}).ifPresent(handler -> ((${H}) handler).deserializeNBT(nbt.getCompound("Inventory")));`);
 }
 
+/** What Item.use returns: 1.21.1 hands back the held stack with the result. */
+const useResult = (env: GenEnv) => (env.mc === "1.21.1" ? "net.minecraft.world.InteractionResultHolder<net.minecraft.world.item.ItemStack>" : "net.minecraft.world.InteractionResult");
+
 function useOpensGui(env: GenEnv, open: string, startUse: string): string {
   const use = startUse ? `${startUse}\n        ` : "";
   if (env.mc === "1.16.5") {
@@ -304,9 +332,9 @@ function useOpensGui(env: GenEnv, open: string, startUse: string): string {
       `${use}${open}
         return net.minecraft.util.ActionResult.sidedSuccess(entity.getItemInHand(hand), world.isClientSide());`);
   }
-  return override("public net.minecraft.world.InteractionResult use(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)",
+  return override(`public ${useResult(env)} use(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)`,
     `${use}${open}
-        return net.minecraft.world.InteractionResult.SUCCESS;`);
+        return ${env.mc === "1.21.1" ? "net.minecraft.world.InteractionResultHolder.sidedSuccess(entity.getItemInHand(hand), world.isClientSide())" : "net.minecraft.world.InteractionResult.SUCCESS"};`);
 }
 
 /** Right click starts using the item so its use animation and duration play (`start`: the statement, `entity` in scope). */
@@ -315,8 +343,8 @@ function startUsing(env: GenEnv, start: string): string {
     return override("public net.minecraft.util.ActionResult<net.minecraft.item.ItemStack> use(net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity, net.minecraft.util.Hand hand)",
       `${start}\n        return net.minecraft.util.ActionResult.consume(entity.getItemInHand(hand));`);
   }
-  return override("public net.minecraft.world.InteractionResult use(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)",
-    `${start}\n        return net.minecraft.world.InteractionResult.CONSUME;`);
+  return override(`public ${useResult(env)} use(net.minecraft.world.level.Level world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)`,
+    `${start}\n        return ${env.mc === "1.21.1" ? "net.minecraft.world.InteractionResultHolder.consume(entity.getItemInHand(hand))" : "net.minecraft.world.InteractionResult.CONSUME"};`);
 }
 
 /** Use ticks of a ranged item without a use duration (the bow's). */
@@ -356,8 +384,8 @@ function rangedParts(env: GenEnv, item: Element, useTicks: number): { canShoot: 
   const inventory = legacy ? "player.inventory" : "player.getInventory()";
   const type = legacy
     ? `net.minecraftforge.registries.ForgeRegistries.ENTITIES.getValue(${idExpr(env, projectile)})`
-    : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(${idExpr(env, projectile)})`;
-  const created = legacy ? "type == null ? null : type.create(world)" : "type.create(world, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED)";
+    : `net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.${registryGet(env.mc)}(${idExpr(env, projectile)})`;
+  const created = legacy ? "type == null ? null : type.create(world)" : env.mc === "1.21.1" ? "type.create(world)" : "type.create(world, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED)";
   const arrow = J("AbstractArrow");
   const pickup = legacy ? `${arrow}.PickupStatus` : `${arrow}.Pickup`;
   const durability = Number(item.damageCount) > 0
@@ -414,7 +442,9 @@ function releaseOverride(env: GenEnv, body: string): string {
   const pkg = itemPkg(env);
   return env.mc === "1.16.5"
     ? override(`public void releaseUsing(${pkg}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.LivingEntity entity, int time)`, `super.releaseUsing(itemstack, world, entity, time);\n        ${body}`)
-    : override(`public boolean releaseUsing(${pkg}.ItemStack itemstack, net.minecraft.world.level.Level world, net.minecraft.world.entity.LivingEntity entity, int time)`, `boolean result = super.releaseUsing(itemstack, world, entity, time);\n        ${body}\n        return result;`);
+    : env.mc === "1.21.1"
+      ? override(`public void releaseUsing(${pkg}.ItemStack itemstack, net.minecraft.world.level.Level world, net.minecraft.world.entity.LivingEntity entity, int time)`, `super.releaseUsing(itemstack, world, entity, time);\n        ${body}`)
+      : override(`public boolean releaseUsing(${pkg}.ItemStack itemstack, net.minecraft.world.level.Level world, net.minecraft.world.entity.LivingEntity entity, int time)`, `boolean result = super.releaseUsing(itemstack, world, entity, time);\n        ${body}\n        return result;`);
 }
 
 /** onUseTick running the item's own statement (same scope as releaseOverride). */

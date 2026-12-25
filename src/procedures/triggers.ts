@@ -1,4 +1,4 @@
-import type { CodeKey, Loader } from "./blockTypes.ts";
+import { codeKeys, type CodeKey, type Loader } from "./blockTypes.ts";
 import type { Gen } from "./javaNames.ts";
 import type { Dependency } from "./model.ts";
 import { hookListeners } from "./fabricHooks.ts";
@@ -26,8 +26,7 @@ export interface GlobalTrigger {
 }
 
 export function triggerCode<T>(code: Partial<Record<CodeKey, T | null>>, gen: Gen, loader: Loader): T | undefined {
-  const keys: CodeKey[] = [`${loader}-${gen}`, loader, gen, ...(gen === "1.16.5" ? [] : ["modern" as const]), "all"];
-  for (const key of keys) if (key in code) return code[key] ?? undefined;
+  for (const key of codeKeys(gen, loader)) if (key in code) return code[key] ?? undefined;
   return undefined;
 }
 
@@ -233,6 +232,7 @@ return cancelled[0];
     // MCreator's UseHoeEvent: the hoe's own use on a block (after the block's use did not take the click), main or off hand.
     id: "player_use_hoe", side: "server", deps: ["x", "y", "z", "world", "entity", "blockstate"],
     code: {
+      "neoforge-1.21.1": (t) => nf(`${NF}.entity.player.UseItemOnBlockEvent`, `if (event.getUsePhase() != ${NF}.entity.player.UseItemOnBlockEvent.UsePhase.ITEM_AFTER_BLOCK || event.getLevel().isClientSide() || event.getPlayer() == null || !event.getItemStack().is(net.minecraft.tags.ItemTags.HOES)) return;\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), entity: "event.getPlayer()", blockstate: "event.getLevel().getBlockState(event.getPos())" }, "event.cancelWithResult(net.minecraft.world.ItemInteractionResult.FAIL);")}`),
       neoforge: (t) => nf(`${NF}.entity.player.UseItemOnBlockEvent`, `if (event.getUsePhase() != ${NF}.entity.player.UseItemOnBlockEvent.UsePhase.ITEM_AFTER_BLOCK || event.getLevel().isClientSide() || event.getPlayer() == null || !event.getItemStack().is(net.minecraft.tags.ItemTags.HOES)) return;\n${t.run({ ...atPos("event.getPos()", "event.getLevel()"), entity: "event.getPlayer()", blockstate: "event.getLevel().getBlockState(event.getPos())" }, "event.cancelWithResult(net.minecraft.world.InteractionResult.FAIL);")}`),
       forge: (t) => fg(`${FG}.entity.player.UseHoeEvent`, `if (event.getPlayer() == null || event.getPlayer().level.isClientSide()) return;\n${t.run({ ...atPos("event.getContext().getClickedPos()", "event.getPlayer().level"), entity: "event.getPlayer()", blockstate: "event.getPlayer().level.getBlockState(event.getContext().getClickedPos())" }, "event.setCanceled(true);")}`),
       // Fabric API has no such event; a generated mixin on ItemStack.useOn (reached only when the block's use passed) calls these listeners.
@@ -419,6 +419,7 @@ ${t.run(damageDeps("living", LEGACY_LEVEL("living"), "source", "event.getAmount(
   {
     id: "entity_item_pickup", side: "server", deps: [...PLAYER_DEPS, "itemstack"],
     code: {
+      "neoforge-1.21.1": (t) => nf(`${NF}.entity.player.ItemEntityPickupEvent.Pre`, `net.minecraft.world.entity.player.Player player = event.getPlayer();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getItemEntity().getItem()" }, "event.setCanPickup(net.neoforged.neoforge.common.util.TriState.FALSE);")}`),
       neoforge: (t) => nf(`${NF}.entity.player.ItemEntityPickupEvent.Pre`, `net.minecraft.world.entity.player.Player player = event.getPlayer();\nif (player.level().isClientSide()) return;\n${t.run({ ...at("player", MODERN_LEVEL("player")), itemstack: "event.getItemEntity().getItem()" }, "event.setCanPickup(net.minecraft.util.TriState.FALSE);")}`),
       forge: (t) => fg(`${FG}.entity.player.EntityItemPickupEvent`, `net.minecraft.entity.player.PlayerEntity player = event.getPlayer();\nif (player.level.isClientSide()) return;\n${t.run({ ...at("player", LEGACY_LEVEL("player")), itemstack: "event.getItem().getItem()" }, "event.setCanceled(true);")}`),
       fabric: (t) => hook("ItemPickup", "player, item", t, { ...at("player", MODERN_LEVEL("player")), itemstack: "item.getItem()" }),
@@ -746,10 +747,12 @@ function finishUsing(t: ElementTriggerCtx, back: string): string {
 /** Signatures of methods several triggers override together (see `shares`); the bodies use these parameter names. */
 const INVENTORY_TICK = {
   legacy: `public void inventoryTick(${LI}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.Entity entity, int slot, boolean selected)`,
+  v1211: `public void inventoryTick(${MI}.ItemStack itemstack, ${ML} world, net.minecraft.world.entity.Entity entity, int slot, boolean selected)`,
   modern: `public void inventoryTick(${MI}.ItemStack itemstack, net.minecraft.server.level.ServerLevel world, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.EquipmentSlot slot)`,
 };
 const NEIGHBOR_CHANGED = {
   legacy: "public void neighborChanged(net.minecraft.block.BlockState blockstate, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.block.Block neighbor, net.minecraft.util.math.BlockPos fromPos, boolean moving)",
+  v1211: `protected void neighborChanged(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.Block neighbor, net.minecraft.core.BlockPos fromPos, boolean moving)`,
   modern: `protected void neighborChanged(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.Block neighbor, net.minecraft.world.level.redstone.Orientation orientation, boolean moving)`,
 };
 const more = (t: ElementTriggerCtx) => (t.extra ? `\n${t.extra}` : "");
@@ -767,6 +770,7 @@ function redstoneTriggers(): ElementTrigger[] {
       statement: { all: statement },
       member: {
         "1.16.5": (t) => ov(NEIGHBOR_CHANGED.legacy, `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\n${statement(t)}${more(t)}`),
+        "1.21.1": (t) => ov(NEIGHBOR_CHANGED.v1211, `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\n${statement(t)}${more(t)}`),
         modern: (t) => ov(NEIGHBOR_CHANGED.modern, `super.neighborChanged(blockstate, world, pos, neighbor, orientation, moving);\n${statement(t)}${more(t)}`),
       },
     };
@@ -789,9 +793,10 @@ const legacyEffectListener = (event: string, call: string) => `
     }
 `;
 
-/** The held-item tick: the item is in a hand (1.16.5 reports the selected hotbar slot as `selected`). */
+/** The held-item tick: the item is in a hand (1.16.5 and 1.21.1 report the selected hotbar slot as `selected`). */
 const handTick = {
   legacy: (t: ElementTriggerCtx) => `if (!world.isClientSide() && (selected || entity instanceof net.minecraft.entity.LivingEntity && ((net.minecraft.entity.LivingEntity) entity).getOffhandItem() == itemstack)) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};`,
+  v1211: (t: ElementTriggerCtx) => `if (!world.isClientSide() && (selected || entity instanceof net.minecraft.world.entity.LivingEntity living && living.getOffhandItem() == itemstack)) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};`,
   modern: (t: ElementTriggerCtx) => `if (slot == net.minecraft.world.entity.EquipmentSlot.MAINHAND || slot == net.minecraft.world.entity.EquipmentSlot.OFFHAND) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot.getIndex()" })};`,
 };
 
@@ -804,9 +809,10 @@ function hookFieldTriggers(pkg: string): ElementTrigger[] {
   return [
     {
       id: "item_hand_tick", side: "server", shares: "inventoryTick",
-      statement: { "1.16.5": handTick.legacy, modern: handTick.modern },
+      statement: { "1.16.5": handTick.legacy, "1.21.1": handTick.v1211, modern: handTick.modern },
       member: {
         "1.16.5": (t) => ov(INVENTORY_TICK.legacy, `super.inventoryTick(itemstack, world, entity, slot, selected);\n${handTick.legacy(t)}${more(t)}`),
+        "1.21.1": (t) => ov(INVENTORY_TICK.v1211, `super.inventoryTick(itemstack, world, entity, slot, selected);\n${handTick.v1211(t)}${more(t)}`),
         modern: (t) => ov(INVENTORY_TICK.modern, `super.inventoryTick(itemstack, world, entity, slot);\n${handTick.modern(t)}${more(t)}`),
       },
     },
@@ -895,6 +901,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public net.minecraft.util.ActionResult<${LI}.ItemStack> use(net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity, net.minecraft.util.Hand hand)`,
           `net.minecraft.util.ActionResult<${LI}.ItemStack> result = super.use(world, entity, hand);${t.extra ? `\n${t.extra}\nresult = net.minecraft.util.ActionResult.consume(entity.getItemInHand(hand));` : ""}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "entity.getItemInHand(hand)" })};\nreturn result;`),
+        "1.21.1": (t) => ov(`public net.minecraft.world.InteractionResultHolder<${MI}.ItemStack> use(${ML} world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)`,
+          `net.minecraft.world.InteractionResultHolder<${MI}.ItemStack> result = super.use(world, entity, hand);${t.extra ? `\n${t.extra}\nresult = net.minecraft.world.InteractionResultHolder.consume(entity.getItemInHand(hand));` : ""}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "entity.getItemInHand(hand)" })};\nreturn result;`),
         modern: (t) => ov(`public net.minecraft.world.InteractionResult use(${ML} world, net.minecraft.world.entity.player.Player entity, net.minecraft.world.InteractionHand hand)`,
           `net.minecraft.world.InteractionResult result = super.use(world, entity, hand);${t.extra ? `\n${t.extra}\nresult = net.minecraft.world.InteractionResult.CONSUME;` : ""}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "entity.getItemInHand(hand)" })};\nreturn result;`),
       },
@@ -916,6 +924,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public void onCraftedBy(${LI}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.player.PlayerEntity entity)`,
           `super.onCraftedBy(itemstack, world, entity);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack" })};`),
+        "1.21.1": (t) => ov(`public void onCraftedBy(${MI}.ItemStack itemstack, ${ML} world, net.minecraft.world.entity.player.Player entity)`,
+          `super.onCraftedBy(itemstack, world, entity);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack" })};`),
         modern: (t) => ov(`public void onCraftedBy(${MI}.ItemStack itemstack, net.minecraft.world.entity.player.Player entity)`,
           `super.onCraftedBy(itemstack, entity);\nif (!entity.level().isClientSide()) ${t.call({ ...at("entity", "entity.level()"), itemstack: "itemstack" })};`),
       },
@@ -925,6 +935,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public boolean hurtEnemy(${LI}.ItemStack itemstack, net.minecraft.entity.LivingEntity entity, net.minecraft.entity.LivingEntity sourceentity)`,
           `boolean result = super.hurtEnemy(itemstack, entity, sourceentity);\nif (!entity.level.isClientSide()) ${t.call({ ...at("entity", "entity.level"), sourceentity: "sourceentity", itemstack: "itemstack" })};\nreturn result;`),
+        "1.21.1": (t) => ov(`public boolean hurtEnemy(${MI}.ItemStack itemstack, net.minecraft.world.entity.LivingEntity entity, net.minecraft.world.entity.LivingEntity sourceentity)`,
+          `boolean result = super.hurtEnemy(itemstack, entity, sourceentity);\nif (!entity.level().isClientSide()) ${t.call({ ...at("entity", "entity.level()"), sourceentity: "sourceentity", itemstack: "itemstack" })};\nreturn result;`),
         modern: (t) => ov(`public void hurtEnemy(${MI}.ItemStack itemstack, net.minecraft.world.entity.LivingEntity entity, net.minecraft.world.entity.LivingEntity sourceentity)`,
           `super.hurtEnemy(itemstack, entity, sourceentity);\nif (!entity.level().isClientSide()) ${t.call({ ...at("entity", "entity.level()"), sourceentity: "sourceentity", itemstack: "itemstack" })};`),
       },
@@ -933,6 +945,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       id: "item_inventory_tick", side: "server", shares: "inventoryTick",
       member: {
         "1.16.5": (t) => ov(INVENTORY_TICK.legacy,
+          `super.inventoryTick(itemstack, world, entity, slot, selected);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};${more(t)}`),
+        "1.21.1": (t) => ov(INVENTORY_TICK.v1211,
           `super.inventoryTick(itemstack, world, entity, slot, selected);\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot" })};${more(t)}`),
         modern: (t) => ov(INVENTORY_TICK.modern,
           `super.inventoryTick(itemstack, world, entity, slot);\n${t.call({ ...at("entity", "world"), itemstack: "itemstack", slot: "slot == null ? -1 : slot.getIndex()" })};${more(t)}`),
@@ -954,6 +968,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public void releaseUsing(${LI}.ItemStack itemstack, net.minecraft.world.World world, net.minecraft.entity.LivingEntity entity, int time)`,
           `super.releaseUsing(itemstack, world, entity, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};`),
+        "1.21.1": (t) => ov(`public void releaseUsing(${MI}.ItemStack itemstack, ${ML} world, net.minecraft.world.entity.LivingEntity entity, int time)`,
+          `super.releaseUsing(itemstack, world, entity, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};`),
         modern: (t) => ov(`public boolean releaseUsing(${MI}.ItemStack itemstack, ${ML} world, net.minecraft.world.entity.LivingEntity entity, int time)`,
           `boolean result = super.releaseUsing(itemstack, world, entity, time);${more(t)}\nif (!world.isClientSide()) ${t.call({ ...at("entity", "world"), itemstack: "itemstack", time: "time" })};\nreturn result;`),
       },
@@ -973,6 +989,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public void appendHoverText(${LI}.ItemStack itemstack, net.minecraft.world.World world, java.util.List<net.minecraft.util.text.ITextComponent> tooltip, net.minecraft.client.util.ITooltipFlag flag)`,
           `super.appendHoverText(itemstack, world, tooltip, flag);${more(t)}\nnet.minecraft.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.add(new net.minecraft.util.text.StringTextComponent(line));`),
+        "1.21.1": (t) => ov(`public void appendHoverText(${MI}.ItemStack itemstack, ${MI}.Item.TooltipContext context, java.util.List<net.minecraft.network.chat.Component> tooltip, ${MI}.TooltipFlag flag)`,
+          `super.appendHoverText(itemstack, context, tooltip, flag);${more(t)}\nnet.minecraft.world.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.add(net.minecraft.network.chat.Component.literal(line));`),
         modern: (t) => ov(`public void appendHoverText(${MI}.ItemStack itemstack, ${MI}.Item.TooltipContext context, ${MI}.component.TooltipDisplay display, java.util.function.Consumer<net.minecraft.network.chat.Component> tooltip, ${MI}.TooltipFlag flag)`,
           `super.appendHoverText(itemstack, context, display, tooltip, flag);${more(t)}\nnet.minecraft.world.entity.Entity entity = ${ch}.clientPlayer();\nif (entity == null) return;\nfor (String line : String.valueOf(${t.call({ ...at("entity", `${ch}.clientLevel()`), itemstack: "itemstack" })}).split("\\n")) tooltip.accept(net.minecraft.network.chat.Component.literal(line));`),
       },
@@ -1008,6 +1026,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       id: "block_neighbour_changed", side: "server", shares: "neighborChanged",
       member: {
         "1.16.5": (t) => ov(NEIGHBOR_CHANGED.legacy,
+          `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};${more(t)}`),
+        "1.21.1": (t) => ov(NEIGHBOR_CHANGED.v1211,
           `super.neighborChanged(blockstate, world, pos, neighbor, fromPos, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};${more(t)}`),
         modern: (t) => ov(NEIGHBOR_CHANGED.modern,
           `super.neighborChanged(blockstate, world, pos, neighbor, orientation, moving);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), blockstate: "blockstate" })};${more(t)}`),
@@ -1078,6 +1098,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public void fallOn(net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.entity.Entity entity, float distance)`,
           `super.fallOn(world, pos, entity, distance);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "world.getBlockState(pos)", distance: "distance" })};`),
+        "1.21.1": (t) => ov(`public void fallOn(${ML} world, net.minecraft.world.level.block.state.BlockState blockstate, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity, float distance)`,
+          `super.fallOn(world, blockstate, pos, entity, distance);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate", distance: "distance" })};`),
         modern: (t) => ov(`public void fallOn(${ML} world, net.minecraft.world.level.block.state.BlockState blockstate, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity, double distance)`,
           `super.fallOn(world, blockstate, pos, entity, distance);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate", distance: "distance" })};`),
       },
@@ -1086,6 +1108,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       id: "block_entity_collides", side: "server",
       member: {
         "1.16.5": (t) => ov(`public void entityInside(net.minecraft.block.BlockState blockstate, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.entity.Entity entity)`,
+          `super.entityInside(blockstate, world, pos, entity);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
+        "1.21.1": (t) => ov(`protected void entityInside(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity)`,
           `super.entityInside(blockstate, world, pos, entity);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
         "1.21.5": (t) => ov(`protected void entityInside(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects)`,
           `super.entityInside(blockstate, world, pos, entity, effects);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
@@ -1116,6 +1140,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public void wasExploded(net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.world.Explosion explosion)`,
           `super.wasExploded(world, pos, explosion);\nif (!world.isClientSide()) ${t.call(atPos("pos", "world"))};`),
+        "1.21.1": (t) => ov(`public void wasExploded(${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.level.Explosion explosion)`,
+          `super.wasExploded(world, pos, explosion);\nif (!world.isClientSide()) ${t.call(atPos("pos", "world"))};`),
         modern: (t) => ov(`public void wasExploded(net.minecraft.server.level.ServerLevel world, net.minecraft.core.BlockPos pos, net.minecraft.world.level.Explosion explosion)`,
           `super.wasExploded(world, pos, explosion);\n${t.call(atPos("pos", "world"))};`),
       },
@@ -1134,6 +1160,11 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
             : ov(`public void addAttributeModifiers(net.minecraft.entity.LivingEntity entity, net.minecraft.entity.ai.attributes.AttributeModifierManager attributes, int amplifier)`,
               `super.addAttributeModifiers(entity, attributes, amplifier);\n${body}`);
         },
+        "1.21.1": (t) => t.extra?.startsWith("instant")
+          ? ov(`public void applyInstantenousEffect(net.minecraft.world.entity.Entity source, net.minecraft.world.entity.Entity indirectSource, net.minecraft.world.entity.LivingEntity entity, int amplifier, double health)`,
+            `super.applyInstantenousEffect(source, indirectSource, entity, amplifier, health);\nif (!entity.level().isClientSide()) ${t.call(at("entity", "entity.level()"))};`)
+          : ov(`public void onEffectStarted(net.minecraft.world.entity.LivingEntity entity, int amplifier)`,
+            `super.onEffectStarted(entity, amplifier);\nif (!entity.level().isClientSide()) ${t.call(at("entity", "entity.level()"))};`),
         "1.21.5": (t) => t.extra?.startsWith("instant")
           ? ov(`public void applyInstantenousEffect(net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.Entity source, net.minecraft.world.entity.Entity indirectSource, net.minecraft.world.entity.LivingEntity entity, int amplifier, double health)`,
             `super.applyInstantenousEffect(level, source, indirectSource, entity, amplifier, health);\n${t.call(at("entity", "level"))};`)
@@ -1151,6 +1182,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         "1.16.5": (t) => ov(`public void applyEffectTick(net.minecraft.entity.LivingEntity entity, int amplifier)`,
           `super.applyEffectTick(entity, amplifier);\nif (!entity.level.isClientSide()) ${t.call(at("entity", "entity.level"))};`),
+        "1.21.1": (t) => ov(`public boolean applyEffectTick(net.minecraft.world.entity.LivingEntity entity, int amplifier)`,
+          `if (!entity.level().isClientSide()) ${t.call(at("entity", "entity.level()"))};\nreturn super.applyEffectTick(entity, amplifier);`),
         modern: (t) => ov(`public boolean applyEffectTick(net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.LivingEntity entity, int amplifier)`,
           `${t.call(at("entity", "level"))};\nreturn super.applyEffectTick(level, entity, amplifier);`),
       },
@@ -1167,6 +1200,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         // 1.16.5 effects have no such method: the effect listens to the entity being hurt while it has the effect.
         "1.16.5": (t) => legacyEffectListener("net.minecraftforge.event.entity.living.LivingHurtEvent", t.call({ ...at("entity", "entity.level"), damagesource: "event.getSource()", amount: "event.getAmount()" })),
+        "1.21.1": (t) => ov(`public void onMobHurt(net.minecraft.world.entity.LivingEntity entity, int amplifier, net.minecraft.world.damagesource.DamageSource damagesource, float amount)`,
+          `super.onMobHurt(entity, amplifier, damagesource, amount);\nif (!entity.level().isClientSide()) ${t.call({ ...at("entity", "entity.level()"), damagesource: "damagesource", amount: "amount" })};`),
         modern: (t) => ov(`public void onMobHurt(net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.LivingEntity entity, int amplifier, net.minecraft.world.damagesource.DamageSource damagesource, float amount)`,
           `super.onMobHurt(level, entity, amplifier, damagesource, amount);\n${t.call({ ...at("entity", "level"), damagesource: "damagesource", amount: "amount" })};`),
       },
@@ -1176,6 +1211,8 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       member: {
         // Modern effects run it when the entity is removed as killed; 1.16.5 listens to the death of an entity that has it.
         "1.16.5": (t) => legacyEffectListener("net.minecraftforge.event.entity.living.LivingDeathEvent", t.call(at("entity", "entity.level"))),
+        "1.21.1": (t) => ov(`public void onMobRemoved(net.minecraft.world.entity.LivingEntity entity, int amplifier, net.minecraft.world.entity.Entity.RemovalReason reason)`,
+          `super.onMobRemoved(entity, amplifier, reason);\nif (!entity.level().isClientSide() && reason == net.minecraft.world.entity.Entity.RemovalReason.KILLED) ${t.call(at("entity", "entity.level()"))};`),
         modern: (t) => ov(`public void onMobRemoved(net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.LivingEntity entity, int amplifier, net.minecraft.world.entity.Entity.RemovalReason reason)`,
           `super.onMobRemoved(level, entity, amplifier, reason);\nif (reason == net.minecraft.world.entity.Entity.RemovalReason.KILLED) ${t.call(at("entity", "level"))};`),
       },

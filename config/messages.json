@@ -1,5 +1,5 @@
 {
-  "usage": "usage: mcedge build <project-dir> [--target <engine-id>|all] [--no-gradle] [--probe|--profile]\n       mcedge engines\n       mcedge mcp <project-dir> [--allow-headless-runs] [--allow-projects <folder>]...",
+  "usage": "usage: mcedge build <project-dir> [--target <engine-id>|all] [--no-gradle] [--probe|--profile]\n       mcedge engines [activate <engine-id> [--no-download] | deactivate <engine-id> | remove <engine-id>]\n       mcedge mcp <project-dir> [--allow-headless-runs] [--allow-projects <folder>]...",
   "unknownTarget": "unknown target \"{target}\"; available: {available}",
   "invalidProject": "project is invalid:",
   "projectWarnings": "project has warnings (the build goes on):",
@@ -13,7 +13,10 @@
   "summary": "{ok}/{total} targets built",
   "addonEnabled": "turned on the {addon} add-on: this project uses it",
   "notAProject": "not an MCEdge project (no mcedge.json): {dir}",
-  "engineLine": "{id}\t{name}\t{dir}",
+  "engineLine": "{id}\t{name}\t{state}\t{mb} MB",
+  "engineActive": "active",
+  "engineInactive": "not active",
+  "engineRemoved": "removed {id}: {mb} MB freed",
   "unknownGameRule": "game rule \"{rule}\" is not a Minecraft rule and no game_rule element has it as its ruleName or id (camelCase and snake_case both match); ignore this only when the rule comes from another mod",
   "javaCodeGen": "this procedure's java_code has no block for the Minecraft version of {engines}; the procedure does nothing there (a scenario step that calls it fails)",
   "javaCodeLoader": "this java_code is written for {loader} (set or found in its code) and is not generated for {engines}; the build leaves it out there",

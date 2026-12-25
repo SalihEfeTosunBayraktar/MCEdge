@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ensureToolchain } from "../engines/toolchains.ts";
+import { ensureToolchain, JDTLS_JDK } from "../engines/toolchains.ts";
 import { memoryLimits, readPerformancePrefs } from "../performance.ts";
 
 /**
@@ -13,8 +13,6 @@ import { memoryLimits, readPerformancePrefs } from "../performance.ts";
  */
 
 export const JDTLS_VERSION = "1.63.0";
-/** jdtls 1.6x is built on an Eclipse platform that needs Java 25 to run. */
-const JDTLS_JDK = 25;
 
 export type JavaState = "downloading" | "starting" | "importing" | "ready" | "failed" | "stopped";
 

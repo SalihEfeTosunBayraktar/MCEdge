@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../paths.ts";
 import type { Element, ProjectIssue } from "../elements/model.ts";
-import { listEngines } from "../engines/registry.ts";
+import { targetEngines } from "../engines/manager.ts";
 import { javaCodeLoader } from "../procedures/blockTypes.ts";
+import { genOf } from "../procedures/javaNames.ts";
 import { programOf } from "../procedures/project.ts";
 import { mainStack, walkNodes } from "../procedures/model.ts";
 
@@ -15,8 +16,7 @@ import { mainStack, walkNodes } from "../procedures/model.ts";
 export function javaCodeLoaderIssues(elements: Record<string, Element[]>, targets: readonly string[] | undefined): ProjectIssue[] {
   const procedures = elements.procedure ?? [];
   if (!procedures.length) return [];
-  const engines = listEngines().filter((e) => !targets?.length || targets.includes(e.id));
-  const gen = (minecraft: string) => (minecraft === "1.16.5" ? "1.16.5" : minecraft.startsWith("1.21") ? "1.21.5" : "26.3");
+  const engines = targetEngines(targets);
   const messages = JSON.parse(readFileSync(join(ROOT, "config/messages.json"), "utf8")) as Record<string, string>;
   const issues: ProjectIssue[] = [];
   for (const procedure of procedures) {
@@ -27,7 +27,7 @@ export function javaCodeLoaderIssues(elements: Record<string, Element[]>, target
       if (node.block !== "java_code" || node.disabled || program.stacks[stack] !== main) continue;
       const loader = javaCodeLoader(node.fields);
       if (loader === "any") continue;
-      const skipped = engines.filter((e) => gen(e.minecraft) === node.fields?.gen && e.loader !== loader).map((e) => e.id);
+      const skipped = engines.filter((e) => genOf(e.minecraft) === node.fields?.gen && e.loader !== loader).map((e) => e.id);
       if (!skipped.length) continue;
       const list = skipped.join(", ");
       issues.push({
@@ -49,8 +49,7 @@ export function javaCodeLoaderIssues(elements: Record<string, Element[]>, target
 export function javaCodeGenIssues(elements: Record<string, Element[]>, targets: readonly string[] | undefined): ProjectIssue[] {
   const procedures = elements.procedure ?? [];
   if (!procedures.length) return [];
-  const engines = listEngines().filter((e) => !targets?.length || targets.includes(e.id));
-  const gen = (minecraft: string) => (minecraft === "1.16.5" ? "1.16.5" : minecraft.startsWith("1.21") ? "1.21.5" : "26.3");
+  const engines = targetEngines(targets);
   const messages = JSON.parse(readFileSync(join(ROOT, "config/messages.json"), "utf8")) as Record<string, string>;
   const issues: ProjectIssue[] = [];
   for (const procedure of procedures) {
@@ -60,7 +59,7 @@ export function javaCodeGenIssues(elements: Record<string, Element[]>, targets: 
     const blocks = [...walkNodes(program)].filter(({ node, stack }) => node.block === "java_code" && !node.disabled && program.stacks[stack] === main);
     if (!blocks.length) continue;
     const gens = new Set(blocks.map(({ node }) => String(node.fields?.gen)));
-    const missing = engines.filter((e) => !gens.has(gen(e.minecraft))).map((e) => e.id);
+    const missing = engines.filter((e) => !gens.has(genOf(e.minecraft))).map((e) => e.id);
     if (!missing.length) continue;
     const list = missing.join(", ");
     issues.push({
