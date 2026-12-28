@@ -143,6 +143,8 @@ export function vanillaCatalog(kind: PickerKind, minecraft?: string, language = 
     if (kind === "entity") for (const id of items) if (id.endsWith("_spawn_egg")) ids.add(id.slice(0, -"_spawn_egg".length));
   }
   for (const id of ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]) ids.delete(id);
+  // Air is a block a field can ask for (a dimension's sea fluid, Q536); as an item it is "None".
+  if (kind === "block") ids.add("minecraft:air");
   const tags = kind === "entity" ? [] : [...new Set(bundled.tag ?? [])].sort();
   const lang = jar ? langFile(jar, language) : {};
   const prefixes = kind === "entity" ? ["entity"] : kind === "block" ? ["block", "item"] : ["item", "block"];

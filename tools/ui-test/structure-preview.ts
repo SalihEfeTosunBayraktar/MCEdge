@@ -22,13 +22,14 @@ const list = (type: number, items: Buffer[]) => Buffer.concat([Buffer.from([type
 const compound = (...tags: Buffer[]) => Buffer.concat([...tags, Buffer.from([0])]);
 const posList = (x: number, y: number, z: number) => list(3, [int(x), int(y), int(z)]);
 
-const paletteOf = (names: string[]) => list(10, names.map((name) => compound(named(8, "Name", str(name)))));
+/** `key` is what a palette entry calls its block: "Name", and "id" since 26.3 (Q532). */
+const paletteOf = (names: string[], key = "Name") => list(10, names.map((name) => compound(named(8, key, str(name)))));
 
 /** `palette` is one palette ("palette"), or several ("palettes", the list of lists shipwrecks and structure block variants use). */
 function template(size: [number, number, number], palette: string[] | string[][], blocks: { at: [number, number, number]; state: number }[]): Buffer {
   const root = compound(
     named(9, "size", posList(...size)),
-    Array.isArray(palette[0]) ? named(9, "palettes", list(9, (palette as string[][]).map(paletteOf))) : named(9, "palette", paletteOf(palette as string[])),
+    Array.isArray(palette[0]) ? named(9, "palettes", list(9, (palette as string[][]).map((names) => paletteOf(names, "id")))) : named(9, "palette", paletteOf(palette as string[])),
     named(9, "blocks", list(10, blocks.map((b) => compound(named(9, "pos", posList(...b.at)), named(3, "state", int(b.state)))))),
     named(3, "DataVersion", int(4000)),
   );
@@ -55,7 +56,7 @@ function large(): Buffer {
   return template([80, 40, 80], ["minecraft:stone", "minecraft:grass_block", "minecraft:oak_log"], blocks);
 }
 
-/** 3 x 1 x 3 with two palettes: states 0 and 1 are stone and oak planks in the first, gold and glass in the second. */
+/** 3 x 1 x 3 as 26.3 saves it, with two palettes: states 0 and 1 are stone and oak planks in the first, gold and glass in the second. */
 function twoPalettes(): Buffer {
   const blocks: { at: [number, number, number]; state: number }[] = [];
   for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) blocks.push({ at: [x, 0, z], state: (x + z) % 2 });

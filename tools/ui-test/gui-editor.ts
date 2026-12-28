@@ -129,7 +129,7 @@ await run(async (app) => {
   await app.waitFor(`document.querySelector(".guistage.overlay")`);
   await app.click(".abtn", "Add widget");
   const kinds = await app.eval<string[]>(`[...document.querySelectorAll(".menulist button")].map((b) => b.textContent)`);
-  assert(kinds.join() === "Label,Image,State image", `overlay offers label, image and state image (KUYRUK 186), got ${kinds}`);
+  assert(kinds.join() === "Label,Image,State image,Bar", `overlay offers label, image, state image (KUYRUK 186) and bar (Q516), got ${kinds}`);
   await app.click(".menulist button", "Label");
   await app.setField("Text", "Mana: 20", ".guiform");
   await add(app, "Image");

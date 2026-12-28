@@ -15,7 +15,7 @@ when the project would get a problem or an id is taken, and a texture file that 
 - `config/starters/gallery.json`: the starters, the `targets` (every engine in `engines/`) and, per starter and engine,
   the record of the last verification: `{ build, server, date, note? }`.
 - `config/starters/<id>/starter.json`: the elements (an element template: only the fields that differ from the type's
-  defaults), the textures (`from` a file of the folder, `to` a project texture) and the smoke `scenario`.
+  defaults), the project add-ons they need (`addons`, optional: turned on with it), the textures (`from` a file of the folder, `to` a project texture) and the smoke `scenario`.
 - `config/starters/<id>/*.png`: the textures.
 - Names and descriptions: strings `starter.<id>.name` and `starter.<id>.desc` in `config/ui-strings` (en and tr).
 

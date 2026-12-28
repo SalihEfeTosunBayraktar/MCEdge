@@ -12,7 +12,7 @@ import { tCompound, tInt, tList, tStr, writeNbt } from "./nbt.ts";
 const dir = process.argv[2] ?? join(import.meta.dirname, "project");
 mkdirSync(dir, { recursive: true });
 rmSync(join(dir, "elements"), { recursive: true, force: true });
-writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "wavethree", name: "Wave Three", version: "0.1.0", package: "dev.mcedge.wavethree", authors: ["MCEdge"], description: "Codegen test", license: "MIT", website: "", credits: "", logo: "", dependencies: [] } }, null, 2));
+writeFileSync(join(dir, "mcedge.json"), JSON.stringify({ schemaVersion: 2, mod: { id: "wavethree", name: "Wave Three", version: "0.1.0", package: "dev.mcedge.wavethree", authors: ["MCEdge"], description: "Codegen test", license: "MIT", website: "", credits: "", logo: "", dependencies: [], addons: ["item_transport"] } }, null, 2));
 const registry = typeRegistry();
 /** Values with every list row completed by its sub-fields' defaults, recursively. */
 function fillRows(values: Record<string, unknown>, fields: FieldDef[]): Record<string, unknown> {

@@ -113,6 +113,13 @@ export function customModelSlot(env: GenEnv, name: string, kind: ModelKind, slot
   return index < 0 ? undefined : `m${index}`;
 }
 
+/** The texture variables a project JSON model sets itself; none for any other model. */
+export function projectModelTextures(env: GenEnv, name: string): [string, string][] {
+  if (!name || projectModelKind(env, name, ["json"]) !== "json") return [];
+  const model = JSON.parse(readFileSync(join(modelsDir(env), `${name}.json`), "utf8")) as { textures?: Record<string, unknown> };
+  return Object.entries(model.textures ?? {}).filter((e): e is [string, string] => e[0] !== "particle" && typeof e[1] === "string" && !e[1].startsWith("#"));
+}
+
 /** Everything the used project models need, written once per build. */
 export interface ModelOutputs {
   files: ResourceFile[];

@@ -3,7 +3,7 @@ import { codeFor, javaCodeLoader, javaCodeLoaderMatches, type BlockDef, type Cod
 import { HELPERS } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
 import {
-  booleanField, DEPENDENCIES, isDependency, isNode, mainStack, type BlockNode, type Dependency, type InputValue, type Literal, type LocalType,
+  booleanField, DEPENDENCIES, isDependency, isNode, mainStack, unknownInputs, walkNodes, type BlockNode, type Dependency, type InputValue, type Literal, type LocalType,
   type ProcedureIR, type Side, type ValueType,
 } from "./model.ts";
 
@@ -18,6 +18,8 @@ export interface ProcEnv {
   modClass: string;
   /** A tag id ("forge:crops") as the engine has it; unchanged when not given. */
   tag?: (id: string) => string;
+  /** An element of the project, for blocks whose code depends on one's settings; unknown when not given. */
+  element?: CodeArgs["element"];
   /** Profile runs only (Q219): every procedure times its calls into <pkg>.probe.<modClass>Probe.record. */
   profile?: boolean;
   /** Scenario probe builds, not profile runs (Q445): a procedure whose java_code blocks were all skipped throws, so the scenario step fails. */
@@ -79,7 +81,7 @@ export interface CompileIssue {
   /** Path of the block in the IR ("stacks[0].blocks[3]"), or "" for the procedure. */
   path: string;
   block?: string;
-  kind: "not_generated" | "side" | "empty_input" | "unknown_block" | "unknown_variable" | "missing_procedure" | "return" | "invalid_value";
+  kind: "not_generated" | "side" | "empty_input" | "unknown_block" | "unknown_variable" | "missing_procedure" | "return" | "invalid_value" | "unknown_input";
   message: string;
   /** For side issues: the side the block needs. */
   side?: "server" | "client";
@@ -290,6 +292,8 @@ class Compiler {
   /** Locals that delayed bodies change: one shared one-element array each, so later bodies see the change. */
   readonly boxed = new Set<string>();
   readonly localTypes: Map<string, LocalType>;
+  /** Entity dependencies the procedure moves to another dimension: each is read from a box, which holds the one that arrived (Q520). */
+  readonly moved = new Set<Dependency>();
 
   readonly unit: ProcedureUnit;
   readonly scope: CompileScope;
@@ -302,6 +306,10 @@ class Compiler {
     this.serverImports = new ImportSet(env.gen);
     this.clientImports = new ImportSet(env.gen);
     this.localTypes = new Map(unit.ir.variables.map((v) => [v.name, v.type]));
+    for (const { node } of walkNodes(unit.ir)) {
+      const given = node.block === MOVES_ENTITY && !node.disabled ? node.inputs?.entity : undefined;
+      if (isNode(given) && given.block === "dep_entity") this.moved.add(dependencyOf(given));
+    }
   }
 
   run(): CompiledProcedure {
@@ -324,7 +332,7 @@ class Compiler {
     const skipped = env.probe && this.javaCode.seen > 0 && this.javaCode.emitted === 0
       ? `if (true) throw new IllegalStateException(${JSON.stringify(`procedure ${unit.id}: all its java_code blocks are skipped on ${env.loader} ${env.gen}`)});\n`
       : "";
-    const inner = `${guard}${skipped}${this.declareLocals(ctx)}${body}${ret ? `\nreturn ${defaultValue(ret, imports)};` : ""}`;
+    const inner = `${guard}${skipped}${this.movedBoxes(unit.deps, imports)}${this.declareLocals(ctx)}${body}${ret ? `\nreturn ${defaultValue(ret, imports)};` : ""}`;
     // Profile runs time every call (Q219); normal builds keep the one plain method.
     const method = env.profile
       ? `public static ${retType} execute(${params}) {\nlong start = System.nanoTime();\ntry {\n${ret ? "return " : ""}executeBody(${unit.deps.join(", ")});\n} finally {\n${env.pkg}.probe.${env.modClass}Probe.record(${JSON.stringify(unit.id)}, System.nanoTime() - start);\n}\n}\n\nprivate static ${retType} executeBody(${params}) {\n${inner}\n}`
@@ -371,6 +379,12 @@ class Compiler {
   private findBoxed(blocks: BlockNode[]): void {
     const { written, loops } = localUses(blocks, true);
     for (const name of written) if (!loops.has(name)) this.boxed.add(name);
+  }
+
+  private movedBoxes(names: Iterable<string>, imports: ImportSet): string {
+    if (!this.moved.size) return "";
+    const entity = javaType("entity", imports);
+    return [...names].filter((name) => this.moved.has(name as Dependency)).map((name) => `final ${entity}[] ${name}Now = {${name}};\n`).join("");
   }
 
   private declareLocals(ctx: Ctx, skip: ReadonlySet<string> = new Set()): string {
@@ -441,7 +455,7 @@ class Compiler {
       return local ? p.replace(` var_${local}`, ` in_${local}`) : p;
     });
     const declared = this.declareLocals(inner, capturedLocals);
-    const receiver = `public static void ${method}(${renamed.join(", ")}) {\n${localInit}${declared}${body}\n}`;
+    const receiver = `public static void ${method}(${renamed.join(", ")}) {\n${this.movedBoxes(builder.captures.keys(), imports)}${localInit}${declared}${body}\n}`;
     (side === "client" ? this.clientMethods : this.serverMethods).push(receiver);
     const owner = side === "client" ? `${this.env.pkg}.procedures.client.${this.unit.className}Client` : `${this.env.pkg}.procedures.${this.unit.className}`;
     this.segments.push({ name, path: `${this.unit.id}_s${index}`, direction, fields, method, owner });
@@ -477,15 +491,22 @@ class Compiler {
       this.issue(path, "unknown_block", `unknown block "${node.block}"`, node.block);
       return `// unknown block ${node.block}`;
     }
+    this.checkInputs(node, def, path);
     if (def.output) {
       // A loose value block in a chain does nothing.
       return "";
     }
     if (node.block === "run_on_client" || node.block === "run_on_server") return this.sideSwitch(node, def, ctx, path);
     if (node.block === "wait") return this.wait(node, def, ctx, path);
+    if (node.block === "entity_animation_at") return this.animationMoment(node, ctx, path);
     if (node.block === "in_dimension") return this.inDimension(node, ctx, path);
+    if (node.block === MOVES_ENTITY) return this.moveEntity(node, def, ctx, path);
     const code = this.blockCode(node, def, ctx, path);
     return code ?? `// ${node.block}: not generated for ${this.env.loader} ${this.env.gen}`;
+  }
+
+  private checkInputs(node: BlockNode, def: BlockDef, path: string): void {
+    for (const input of unknownInputs(node, def)) this.issue(path, "unknown_input", `no input "${input}"; it is left out`, node.block);
   }
 
   private sideSwitch(node: BlockNode, def: BlockDef, ctx: Ctx, path: string): string {
@@ -513,10 +534,41 @@ ${body}
 }`;
   }
 
+  /** Q520: the entity that arrived takes the place of the one that left, in the dependency or the local variable the block names. */
+  private moveEntity(node: BlockNode, def: BlockDef, ctx: Ctx, path: string): string {
+    const code = this.blockCode(node, def, ctx, path) ?? "";
+    const given = node.inputs?.entity;
+    if (!isNode(given) || given.disabled) return code;
+    if (given.block === "dep_entity") return `${this.dep(dependencyOf(given), ctx)} = ${code}`;
+    if (given.block === "local_entity_get") return `${this.local(String(given.fields?.var ?? ""), ctx, path)} = ${code}`;
+    return code;
+  }
+
   private wait(node: BlockNode, def: BlockDef, ctx: Ctx, path: string): string {
     const ticks = this.value(node.inputs?.ticks, "number", ctx, `${path}.inputs.ticks`);
+    const { taken, work } = this.delayed(node, ctx, path);
+    if (!codeFor(def, this.env.gen, this.env.loader)) {
+      this.issue(path, "not_generated", `not generated for ${this.env.loader} ${this.env.gen}`, node.block);
+      return "";
+    }
+    this.usesQueue = true;
+    this.useHelper("queue");
+    const helpers = ctx.imports.qualified(`${this.env.pkg}.procedures.ProcedureHelpers`);
+    return `${taken}${helpers}.queue(${this.dep("world", ctx)}, (int) ${paren(ticks)}, ${work});`;
+  }
+
+  /** Q517: the body runs when the entity's played animation reaches a second of itself; like Wait it sees copies of the locals. */
+  private animationMoment(node: BlockNode, ctx: Ctx, path: string): string {
+    const entity = this.value(node.inputs?.entity, "entity", ctx, `${path}.inputs.entity`);
+    const second = this.value(node.inputs?.second, "number", ctx, `${path}.inputs.second`);
+    const { taken, work } = this.delayed(node, ctx, path);
+    return `${taken}${this.env.pkg}.procedures.${this.env.modClass}EntityAnimations.at(${entity}, ${second}, ${work});`;
+  }
+
+  /** A block's body as a Java lambda that runs later, and the copies of the locals it reads. */
+  private delayed(node: BlockNode, ctx: Ctx, path: string): { taken: string; work: string } {
     const list = (Array.isArray(node.inputs?.do) ? node.inputs!.do : []) as BlockNode[];
-    // Copies are taken where Wait runs; a body that changes its copy (an inner loop variable) gets a mutable one.
+    // Copies are taken where the block runs; a body that changes its copy (an inner loop variable) gets a mutable one.
     const copies = new Map(ctx.copies);
     const taken: string[] = [];
     const own: string[] = [];
@@ -532,14 +584,7 @@ ${body}
       copies.set(name, changed ? `${copy}w` : copy);
     }
     const body = this.statements(list, { ...ctx, inLambda: true, copies }, `${path}.inputs.do`);
-    if (!codeFor(def, this.env.gen, this.env.loader)) {
-      this.issue(path, "not_generated", `not generated for ${this.env.loader} ${this.env.gen}`, node.block);
-      return "";
-    }
-    this.usesQueue = true;
-    this.useHelper("queue");
-    const helpers = ctx.imports.qualified(`${this.env.pkg}.procedures.ProcedureHelpers`);
-    return `${taken.join("")}${helpers}.queue(${this.dep("world", ctx)}, (int) ${paren(ticks)}, () -> {\n${own.join("")}${body}\n});`;
+    return { taken: taken.join(""), work: `() -> {\n${own.join("")}${body}\n}` };
   }
 
   /** Code of a block through its definition; undefined when the engine does not generate it. */
@@ -576,7 +621,7 @@ ${body}
     const fields: Record<string, Literal> = {};
     for (const field of def.fields ?? []) fields[field.name] = node.fields?.[field.name] ?? field.default ?? (field.kind === "checkbox" ? false : field.kind === "number" ? 0 : "");
     if (def.id === "logic_boolean" && booleanField(node.fields?.value) === undefined) this.issue(path, "invalid_value", `"${String(node.fields?.value)}" is not true or false; false is used`, node.block);
-    const args = this.args(inputs, fields, ctx, path);
+    const args = this.args(inputs, fields, ctx, path, def.id);
     let code = fn(args);
     if (!def.output) code = this.bindRepeated(code, def, inputs, ctx, fn, fields, path);
     return code;
@@ -586,7 +631,7 @@ ${body}
   private bindRepeated(code: string, def: BlockDef, inputs: Record<string, string>, ctx: Ctx, fn: (c: CodeArgs) => string, fields: Record<string, Literal>, path: string): string {
     const marked: Record<string, string> = {};
     for (const name of Object.keys(inputs)) marked[name] = `\u0001${name}\u0001`;
-    const probe = fn(this.args(marked, fields, { ...ctx, imports: new ImportSet(this.env.gen) }, path, true));
+    const probe = fn(this.args(marked, fields, { ...ctx, imports: new ImportSet(this.env.gen) }, path, def.id, true));
     const bind: string[] = [];
     const replaced = { ...inputs };
     for (const input of def.inputs ?? []) {
@@ -600,7 +645,7 @@ ${body}
       }
     }
     if (!bind.length) return code;
-    return `{\n${bind.join("\n")}\n${fn(this.args(replaced, fields, ctx, path))}\n}`;
+    return `{\n${bind.join("\n")}\n${fn(this.args(replaced, fields, ctx, path, def.id))}\n}`;
   }
 
   /** A value input: a block, a literal, or empty (the input's default, else the type's neutral value). */
@@ -616,6 +661,7 @@ ${body}
       this.issue(path, "unknown_block", `unknown block "${value.block}"`, value.block);
       return defaultValue(type, ctx.imports);
     }
+    this.checkInputs(value, def, path);
     const side = blockSide(value, def, this.scope);
     if (side !== "both" && side !== ctx.side) {
       // A value of the sending side inside a segment is computed there and sent along.
@@ -644,14 +690,15 @@ ${body}
   dep(name: Dependency, ctx: Ctx): string {
     const seg = ctx.segment;
     if (name === "world") return ctx.world ?? name;
-    if (!seg) return name;
+    const read = this.moved.has(name) ? `${name}Now[0]` : name;
+    if (!seg) return read;
     const type = DEPENDENCIES[name].type;
     if (!TRANSFERABLE.has(type)) {
       this.issue("", "side", `the ${name} dependency cannot be sent to the ${ctx.side}`);
       return defaultValue(type as ValueType, ctx.imports);
     }
     if (!seg.captures.has(name)) seg.captures.set(name, { type: type as Transfer, sender: this.dep(name, seg.sender) });
-    return name;
+    return read;
   }
 
   /** A local variable in a context: captured into segments; boxed when a delayed body uses it. */
@@ -676,7 +723,7 @@ ${body}
     return this.boxed.has(name) ? `var_${name}[0]` : `var_${name}`;
   }
 
-  private args(inputs: Record<string, string>, fields: Record<string, Literal>, ctx: Ctx, path: string, probe = false): CodeArgs {
+  private args(inputs: Record<string, string>, fields: Record<string, Literal>, ctx: Ctx, path: string, block: string, probe = false): CodeArgs {
     const { env, scope } = this;
     const imports = ctx.imports;
     return {
@@ -729,6 +776,10 @@ ${body}
       },
       temp: (hint) => `_${hint}${++this.temps}`,
       tag: (id) => env.tag?.(id) ?? id,
+      element: (typeId, id) => env.element?.(typeId, id),
+      leftOut: (reason) => {
+        if (!probe && !this.issues.some((i) => i.path === path && i.kind === "not_generated")) this.issue(path, "not_generated", reason, block);
+      },
     };
   }
 
@@ -738,6 +789,13 @@ ${body}
     for (const dep of HELPERS[name].uses ?? []) this.useHelper(dep);
   }
 }
+
+/** The block that moves an entity to another dimension (Q520), and the dependency a dep_entity block reads. */
+const MOVES_ENTITY = "entity_to_dimension";
+const dependencyOf = (node: BlockNode) => String(node.fields?.dep ?? "entity") as Dependency;
+
+/** Blocks whose body runs later. */
+const DELAYED = new Set(["wait", "entity_animation_at"]);
 
 /**
  * The locals a block list names: all of them, the ones it assigns, and the loop variables among those. With
@@ -749,6 +807,8 @@ function localUses(blocks: BlockNode[], delayedOnly = false): { all: Set<string>
   const loops = new Set<string>();
   const visit = (n: BlockNode, delayed: boolean) => {
     if (!isNode(n) || n.disabled) return;
+    const given = n.block === MOVES_ENTITY ? n.inputs?.entity : undefined;
+    if (isNode(given) && given.block === "local_entity_get" && (delayed || !delayedOnly)) written.add(String(given.fields?.var ?? ""));
     for (const f of BLOCKS_BY_ID.get(n.block)?.fields ?? []) {
       if (f.kind !== "variable") continue;
       const name = String(n.fields?.[f.name] ?? "");
@@ -758,7 +818,7 @@ function localUses(blocks: BlockNode[], delayedOnly = false): { all: Set<string>
       if ((loop || /^local_\w+_(set|change)$/.test(n.block)) && (delayed || !delayedOnly)) written.add(name);
     }
     for (const value of Object.values(n.inputs ?? {})) {
-      if (Array.isArray(value)) value.forEach((v) => visit(v, delayed || n.block === "wait"));
+      if (Array.isArray(value)) value.forEach((v) => visit(v, delayed || DELAYED.has(n.block)));
       else if (isNode(value)) visit(value, delayed);
     }
   };

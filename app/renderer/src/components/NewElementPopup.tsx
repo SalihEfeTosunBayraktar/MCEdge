@@ -168,6 +168,12 @@ export function NewElementPopup({ snapshot, coverage, engineName, onCreated, onC
   );
 }
 
+/** The first texture in a folder of the field's kind, else one outside any folder; never another kind's (Q536: a block took an armor layer). */
+function startTexture(textures: string[], kind = "other"): string | undefined {
+  const folders = [kind, `${kind}s`, ...(kind === "entity" ? ["entities"] : []), ...(kind === "effect" ? ["mob_effect"] : [])];
+  return textures.find((path) => folders.includes(path.split("/")[1])) ?? textures.find((path) => path.split("/").length === 2);
+}
+
 function NameStep({ snapshot, type, notGenerated, engineName, onBack, onCreated }: {
   snapshot: ProjectSnapshot;
   type: ElementType;
@@ -186,8 +192,11 @@ function NameStep({ snapshot, type, notGenerated, engineName, onBack, onCreated 
     const nameField = displayNameField(type);
     if (nameField) element[nameField.key] = name.trim();
     else element.title = name.trim();
-    // A required texture starts as the project's first one so the element is usable right away.
-    for (const field of fields) if (field.type === "texture" && field.required && snapshot.textures[0]) element[field.key] = snapshot.textures[0];
+    // A required texture starts as one of the project's so the element is usable right away.
+    for (const field of fields) {
+      const first = field.type === "texture" && field.required ? startTexture(snapshot.textures, field.textureKind) : undefined;
+      if (first) element[field.key] = first;
+    }
     // A required item or block (a tab's icon) starts as the mod's first one (KUYRUK 137, X2), so a new element has no problem yet.
     for (const field of fields) {
       if ((field.type === "item" || field.type === "block") && field.required && !element[field.key]) {

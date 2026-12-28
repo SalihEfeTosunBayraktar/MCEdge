@@ -179,6 +179,8 @@ and the tile shows an edit mark. `tools/codegen-test/q411-code-edits-check.ts` (
 | `inspect_model` | `name` | What the 3D model preview draws for a project block model (`models/<name>.json`): the project parent chain, cube and rotated cube counts, bounds in 0-16 units, every texture variable and face texture with the project PNG it resolves to (or why it shows as missing), and the display contexts it defines. |
 | `entity_models` | - | Project entity models with their parts, texture size and animations. |
 
+Damage blocks (`procedure_blocks` `category: "damage"`): `damage_deal_as` (inputs `entity`, `amount`, `attacker`, optional `direct`; field `type`, a damage type id, also of a `damage_type` element) deals damage that counts as the attacker's, `damage_end_cooldown` (`entity`) lets the next hit count within the half second after one (Q513). `damage_set_amount` (`amount`) changes the hit a procedure runs for: global triggers `entity_attacked` (before armor on every engine) and `entity_pre_hurt` (before armor on Forge and Fabric, after it on NeoForge), and a living entity's `whenMobIsHurt`; `read_procedure` and `write_procedure` warn (`no_damage`) when another runner makes it do nothing (Q514). Attribute blocks (`category: "entity"`, Q515): `entity_attribute` (fields `which` = `value` / `base`, `attribute`), `entity_attribute_set_base` (`value`), `entity_attribute_modify` (inputs `name`, `amount`; field `op` = `add` / `multiply_base` / `multiply_total`; the same name replaces) and `entity_attribute_unmodify` (`name`). `attribute` takes the names of the newest version (`minecraft:max_health`) or an `attribute` element; the generator maps them for 1.16.5 and 1.21.1 and reports one the engine does not have.
+
 Bubbles (Q216) are ordinary elements of type `bubble`: `create_element` / `update_element` / `read_element` with the
 fields of `element_type_schema` `bubble` (see docs/ELEMENT-TYPES.md); `procedure_blocks` `category: "bubbles"` lists
 `bubble_show` (field `bubble`, registry `bubble_element`) and the other bubble blocks; `find_references` lists the
@@ -203,6 +205,15 @@ and `sound`. `procedure_blocks` `category: "toasts"` lists `toast_show` and `toa
 `toast_element`; `title` and `text` fill the designed `{title}` / `{text}`); `find_references` lists the procedures
 showing a toast. Check: `node tools/codegen-test/toast-mcp-check.ts`.
 
+World map (Q518): one element of type `world_map` per project (a second is the error `worldMapTwice`), with the fields of
+`element_type_schema` `world_map`: `minimap`, `anchor`, `offsetX`, `offsetY`, `size`, `zoom` (blocks a pixel), `frameColor`,
+`showCoordinates`, `openKey`, `toggleKey` (`NONE` for no key), `displayCondition` (a client-side logic procedure),
+`revealRadius` (chunks), `playerWaypoints`, `deathPoint`. `procedure_blocks` `category: "map"` lists `waypoint_set`,
+`waypoint_set_all`, `waypoint_remove`, `waypoint_remove_all`, `waypoint_show`, `waypoint_exists` and `map_open` (server side;
+`waypoint` is the id, `color` a `#rrggbb` text, field `icon` one of dot, flag, star, skull, chest, exclamation). The global trigger
+`map_waypoint_clicked` gives `entity`, `waypoint` (`dep_text`), `x`, `y`, `z`. Checks: `node tools/codegen-test/world-map-mcp-check.ts`,
+`node tools/codegen-test/q518-world-map-check.ts [--run engine...]`.
+
 Inventory automation (Q436): `procedure_blocks` `category: "blocks"` lists `block_insert_item` (x, y, z, `side`, `itemstack`; gives back the remainder, an empty stack when all fit) and `block_extract_item` (x, y, z, `side`, `slot` -1 for any, `filter` empty, an item id or `#tag`, `count`; gives the stack taken). They go through the engine's item capability (NeoForge item handler / 26.3 `Capabilities.Item`, Forge 1.16.5 `ITEM_HANDLER_CAPABILITY`, Fabric `ItemStorage.SIDED`), so the `side` face rules of an MCEdge block's `inventoryInSlotIDs` / `inventoryOutSlotIDs` hold and vanilla chests, hoppers and other mods' inventories answer. Server side only. Check: `node tools/codegen-test/q436-item-transfer-check.ts [--run engine...]`.
 
 Comparator output from stored energy (Q439): the block field `energyComparatorPower` (on a block with `hasEnergyStorage`) makes comparators read the stored energy: 0 when empty, 15 when full, otherwise 1 + floor(fill * 14) like a container. It works with or without items; a block that has both items (`inventoryComparatorPower`) and this field gives the energy signal, the item fill level is then not used. The signal is sent to neighbouring comparators whenever the stored energy changes, with no tick procedure. `procedure_blocks` `category: "blocks"` also lists `block_analog_output` (x, y, z; gives the 0-15 signal a comparator would read from that block, a container's fill level too; on 26.x the block is asked for its north side). Check: `node tools/codegen-test/q439-comparator-glow-check.ts [--run engine...]`.
@@ -210,6 +221,8 @@ Comparator output from stored energy (Q439): the block field `energyComparatorPo
 Glow per block state (Q440): a `states` row of a block has `emissive` (`inherit` default, `on`, `off`). The block's `emissiveRendering` is then a per-state test: the first row matching the state decides (`on`: drawn at full brightness, `off`: not, `inherit`: the block's own `emissiveRendering`), so a machine glows only while its `lit` property is true. Rows also give the state its own model and textures as before. The check asks the game's own emissive test for each state on a headless server; that a client draws it at full brightness is not verified.
 
 Java model block animations (Q478): each row of a block's `animations` (block `renderType` 4) has `trigger`: `condition` (default) starts the row when its `condition` procedure turns true and stops it when it turns false, timed from that start, so an animation that does not loop plays once (Blockbench `hold` keeps its last pose); a row with no condition always plays on world time as before. `procedure` rows start only from the procedure block `block_play_animation` (`procedure_blocks` `category: "blocks"`; field `animation` is the row's animation name, inputs x, y, z; server side): a block event the server passes to the block entity and to every client watching the block (a client that comes near later does not see it start). A `states` row with `renderType` 4 on such a block draws the Java model with that row's `texture` while the row matches (for example an opened gift). Check: `node tools/codegen-test/q478-block-animation-check.ts [--run engine...]`.
+
+Entity animations from procedures (Q517, `category: "entity"`), for living entities whose `mobModelName` is a project model: `entity_animation_play` (inputs `entity`, `animation` as in `list_animations` or `entity_models`, `speed`, `blend_in`, `blend_out` in seconds; field `mode` = `over`: the bones it moves leave the other animations, or `add`), `entity_animation_stop`, `entity_animation_playing` (`animation`, empty for any; both sides) and `entity_animation_at` (`second` of the animation's own time, `do`), which runs its blocks on the server at that moment: play, then `entity_animation_at` with the damage inside. The build warns about a written name no such entity's model has. A row of the entity's `animations` takes `blendTime` (seconds, 0 = at once) and `takesOver` (its bones leave the rows above); without them a row plays as before. Check: `node tools/codegen-test/q517-entity-animation-check.ts [--run engine...]`.
 
 Head bone (Q479): a living entity with a project model (`mobModelName` naming models/<name>.java or .bbmodel) takes `headBone`, a part name from `entity_models`; that part turns with the mob's look (yaw and pitch relative to the body) on top of its `animations`. Built-in models turn their own head; a `headBone` on one, or a name the model lacks, is a build warning. Check: `node tools/codegen-test/q479-head-bone-check.ts [--run engine...]`.
 
@@ -235,6 +248,21 @@ a block with `hasEnergyStorage` and `hasInventory` charges the item in a slot wi
 (`element_type_schema` `item`, `tool`, `block`; see docs/ELEMENT-TYPES.md). `procedure_blocks` `category: "items"` lists
 `item_energy`, `item_energy_receive` and `item_energy_extract`. Check: `node tools/codegen-test/q434-item-energy-check.ts`.
 
+Paths (Q472: belts, gutters, rails) are block fields: `update_element` a plain `block` with `connectedPattern: "Path"`. It
+flows the way the player looks (`facing`), curves and goes one block up or down by itself (`shape`);
+`connectedLeftCurveModel`, `connectedRightCurveModel`, `connectedUpModel`, `connectedDownModel` and `connectedPaths` are optional (docs/ELEMENT-TYPES.md). In a scenario, `setblock` with
+`[facing=east]` and `read` `block` to see the shape. Check: `node tools/codegen-test/q472-path-check.ts [--run <engine>...]`.
+
+Conveyor belts (Q472): `set_project_addon` `item_transport`, then `transportItems: true` on a `Path` block, with
+`transportSpeed`, `transportCapacity`, `transportStackSize` and `transportItemScale` (how large the items are drawn) (`element_type_schema` `block` lists them once the add-on is on).
+Belts feed the next belt and the inventory in front; what does not fit waits. `transportOutputs` `All` or `Sides` splits,
+`transportFilter` (a logic procedure with `itemstack` and `direction`) sorts, `transportEnd` `Drop` lets stacks fall off, and
+`transportRedstone` `Stop` or `Run` switches it (`transportStoppedTexture`: its look while stopped). `transportPickup` and `transportEntities` (both on by default) take in dropped
+items and carry creatures. Procedure blocks for stations, counters and switches (`procedure_blocks` lists them with the add-on):
+`transport_count`, `transport_stack`, `transport_put`, `transport_take`, `transport_set_running`, `transport_running`.
+In a scenario, `data get block <pos> transport[0]` is the first stack's progress in millionths times four, plus its side.
+Checks: `node tools/codegen-test/q472-transport-check.ts [--run <engine>...]`, `node tools/codegen-test/q472-belt-sync-check.ts`.
+
 Vehicles (Q369, Q406) are living entity fields: `update_element` a `living_entity` with `ridable: true`, `vehicle: true`
 and `seats` (rows `x`, `y`, `z` in blocks from the feet, `exit` `auto`, `left`, `right`, `front` or `back`), the hull as
 `modelLength` (boxes of the hitbox's size along that length) or `hullBoxes` (rows `x`, `y` bottom, `z`, `width`,
@@ -244,6 +272,34 @@ the hull, seat slots, boarding or the exit sides. `procedure_blocks` `category: 
 `entity_vehicle_driver`, `entity_switch_seat` and `entity_board_seat` (seat numbers from 1, the driver's seat). In a
 scenario, `useEntity` with `at` clicks a point of the vehicle (it boards the seat nearest it). Check:
 `node tools/codegen-test/q406-vehicle-hull-check.ts [--run <engine>...]`.
+
+Going to another dimension (Q520) needs no `java_code`: `entity_to_dimension` moves `entity` to `x`, `y`, `z` in `dimension` (a
+text: put `dimension_id` in for a picker, or any text block; `yourmod:moon`, a bare `moon` is your own, empty is the same
+dimension), field `who` `riders` (they arrive seated), `alone` or `all` (its vehicle and everyone on it). It may run from the
+entity's own tick. An entity that is not a player is made anew there: put a `local_entity_get` or `dep_entity` in and the
+blocks after it hold the new one; `entity_current` answers the present form of any other kept entity. Check:
+`node tools/codegen-test/q520-dimension-move-check.ts [--run <engine>...]`.
+
+Lifting a ridden mob whose AI is off (`hasAI: false`, a cutscene rocket; Q523): in its `onMobTickUpdate` use `entity_teleport`
+to its own place plus the step; riders go along in their seats. `entity_set_velocity` does nothing on such a mob. While it
+flies, `entity_lock_riders` with `value` true keeps riders on when they sneak (`entity_dismount` still lets them off; a rider
+of the mob is reached through `entity_vehicle`). Check: `node tools/codegen-test/q523-ridden-lift-check.ts [--run <engine>...]`.
+
+Camera effects (Q521): `procedure_blocks` `category: "camera"` lists `camera_shake` (`strength` in degrees, `seconds`, `fade`: the
+last seconds in which it calms down), `screen_flash` (`color` `#rrggbb`, `opacity` in percent, `seconds`) and `screen_fade`
+(`color`, `in`, `hold`, `out` in seconds) for one player, and each with `_near` for everyone within `radius` of `x`, `y`, `z`
+(`camera_shake_near` has the field `weaker`: weaker with distance). They run on the server. A shake follows the player's
+Distortion Effects and Damage Tilt settings, a flash Hide Lightning Flashes. A scenario can call them but not see them. Check:
+`node tools/codegen-test/q521-camera-effects-check.ts [--run <engine>...]`.
+
+Terrain shapes (Q522) are a `feature` element with `shape` `crater`, `spike`, `blob` or `scatter` (empty: the imported
+`featurexml`). `shapeRadius` `{min,max}` (craters to 64, the others to 16), `craterDepth`, `craterRim`, `shapeHeight`, `spikeTip`
+(`pointed`, `flat`), `blobFlat`, `blobSink`, `scatterPieces`, `shapeBlock`, `rimBlock`, `floorBlock`; how often: one chunk in
+`shapeChunks`, `shapeCount` each; where: `shapeWhere` (`surface`, `sea_floor`, `underground`), `shapeY`, `shapeGround`,
+`restrictionBiomes`. On 1.21.1 and later `/place feature yourmod:id x y z` puts one at a place at once: the quickest look. A
+`dimension` with `worldGenType` `Normal world gen` and `terrainShape` `hills` has its ground at `terrainHeight`, `terrainHills`
+blocks up and down (0: flat), `terrainHillWidth` from hill to hill. Both act on chunks that generate after the change. Check:
+`node tools/codegen-test/q522-terrain-shapes-check.ts [--run <engine>...]`.
 
 Driving (Q409) is fields too: `vehicleMovement` (`land`, `boat`, `plane`, `hover` with `climbSpeed`: jump rises, sneak sinks, Q484; an old `flight: true` loads as `plane`),
 `steering` (`look` or `keys`), `turnRate` (degrees a tick at full speed), `acceleration` and `braking` (seconds),
@@ -383,7 +439,7 @@ Tools for drawing good pixel art, on the same project PNGs. `pixel_art_guide` is
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `read_gui_layout` | `type` (`gui` or `overlay`), `id` | Widgets, canvas size (overlays 427x240), the player inventory frame of GUIs with slots, grid settings. |
-| `write_gui_layout` | `type`, `id`, `widgets` | Replaces the widgets (format: ELEMENT-TYPES.md "GUI widgets"). Overlays take labels, images and state images only; slot indexes are unique; images (a state image's states too) and procedures must exist (a slot's `lockCondition` and `filterCondition` too; `filterCondition`, Q447, is a logic procedure with `itemstack`, `world`, `x`, `y`, `z` that the slot asks before accepting an item: players and hoppers, see ELEMENT-TYPES.md). `opacity`, `tint` and `tintStrength` (Q273) only on images, image buttons, toggle buttons and state images. |
+| `write_gui_layout` | `type`, `id`, `widgets` | Replaces the widgets (format: ELEMENT-TYPES.md "GUI widgets"). Overlays take labels, images, state images and bars (`bar`, Q516: a value of a maximum as a filled part) only; slot indexes are unique; images (a state image's states too) and procedures must exist (a slot's `lockCondition` and `filterCondition` too; `filterCondition`, Q447, is a logic procedure with `itemstack`, `world`, `x`, `y`, `z` that the slot asks before accepting an item: players and hoppers, see ELEMENT-TYPES.md). `opacity`, `tint` and `tintStrength` (Q273) only on images, image buttons, toggle buttons and state images. |
 | `overlay_layout` | `id`, `screens` (window sizes, optional), `guiScale` (0 auto) | Where an overlay's widgets land on players' screens: the GUI scale the game picks, the screen in canvas pixels, window pixels per canvas pixel, each widget's anchor and top left, flagged `outside` when it reaches past the screen. The overlay's `anchor`, `scaleMode`, `fixedScale` are fields (`update_element`). |
 | `read_tab_order` | `tab` | A mod creative tab's contents in order: elements (`type`, `id`) whose `creativeTabs` name it, titled sections, section ends and spacers; elements not ordered yet come last. |
 | `write_tab_order` | `tab`, `order` | Sets the order (entries `{kind: "element", type, id}`, `{kind: "section", title}`, `{kind: "spacer", slots?}`, `{kind: "end"}`: the rows after it stand outside sections, an end closing no section is dropped); elements must be in the tab, members left out are appended. Sections and section ends start a new row and spacers leave empty slots on 1.16.5; from 1.20 only the order shows. |
@@ -407,7 +463,7 @@ Design help on top of the layout tools. `gui_design_guide` is the guidance (conf
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `list_resources` | - | Sounds, models, structures and fonts (with their fonts.json settings, Q359) with the id elements use (`<modid>:<name>` or the model name); models also give their kind (`json`, `obj`, `java`, `bbmodel`) and the element fields using them (`block/ruby_lamp.customModelName`). Assign a model with `update_element` on a `model` field whose `modelKinds` lists that kind; `coverage` shows what each engine generates. Every project structure is packed into the mod, and procedures read its blocks one by one with the `structure_*` blocks (`procedure_blocks` with query `structure_`). |
-| `import_resources` | `kind` (`sound`, `model`, `structure`, `font`), `files` (absolute), `entity` (optional, kind `model`) | Copies .ogg / .json .java .obj .mtl / .nbt / .ttf .otf .png (bitmap font, 16 x 16 cells) files; a Blockbench `.bbmodel` becomes a JSON block model with its textures in `textures/block`. `entity: true` keeps a `.bbmodel` as an entity model instead (`models/<name>.bbmodel`, textures in `textures/entity`, the first as `<name>.png`; same as Resources > Import entity model). |
+| `import_resources` | `kind` (`sound`, `model`, `structure`, `font`), `files` (absolute), `entity` (optional, kind `model`) | Copies .ogg / .json .java .obj .mtl / .nbt / .ttf .otf .png (bitmap font, 16 x 16 cells) files; a Blockbench `.bbmodel` becomes a JSON block model with its textures in `textures/block`. `entity: true` keeps a `.bbmodel` as an entity model instead (`models/<name>.bbmodel`, textures in `textures/entity`, the first as `<name>.png`; same as Resources > Import entity model). Structure files saved in any version work on every engine: the generated copy names the palette's blocks as that Minecraft reads them. |
 | `minecraft_ids` | `kind?`, `query?` | Tools > Minecraft data lists: the game ids the editor knows by kind; without kind the kinds and counts. |
 | `list_common_tags` | - | Tags > Common tags: common tags with the elements of this mod each suggests; add one with `set_tag`. |
 | `clear_gradle_caches` | - | Build & run > Clear Gradle caches: removes out/<engine>/build and .gradle. |
@@ -497,7 +553,7 @@ Steps run in order, each on the server thread; a failing step does not stop the 
 | `player` | `name`, `pos?`, `dimension?`, `ticking?`, `rider?`, `damageable?` | Creates a fake player. `ticking` makes it run its player tick once per server tick during `wait` steps (tick events and tick procedures). `rider` (Fabric) makes a plain server player on the Fabric API's fake connection, which can ride and drive vehicles; elsewhere fake players ride anyway. `damageable` (Q489) makes a survival player that is part of the level: projectiles, attacks and damage hit it (a plain fake player is not in the level and cannot be hurt); the step waits 65 ticks for the spawn protection to end. |
 | `removePlayer` | `name` | |
 | `setblock` | `pos`, `block` (`id[state]`) | The block there afterwards (the chunk is loaded and kept loaded, and the next step runs once entities there can be found). |
-| `command` | `command`, `player?` | The command's result; as the player when given. Also the way to `summon`, `fill`, set a game rule... |
+| `command` | `command`, `player?` | The command's result (for `execute as` over several targets how many succeeded); as the player when given. It runs the way the game runs a typed command, so `function` and `return` work too (Q512). Also the way to `summon`, `fill`, set a game rule... |
 | `give` | `item`, `count?`, `name?`, `hold?`, `player?` | How many of the item the player has. `hold` puts it in the main hand. |
 | `setSlot` / `closeMenu` | `slot`, `item?` (empty clears), `count?`, `player?` / `player?` | Sets a slot of the player's open menu / closes it. |
 | `useBlock` / `useItem` / `useEntity` | `pos`, `face?`, `hit?`, `hand?`, `sneak?` / `hand?` / `target`, `hand?`, `sneak?`, `at?` | Right-click as the fake player through the game's interaction path (loader events fire). `hit` is the clicked point inside the block (default `[0.5, 0.5, 0.5]`). `target` is another fake player's name or `{ type, pos, radius? }` for the nearest entity. `at` is the clicked point in the world, `[x, y, z]` (a vehicle boards the seat nearest it); the entity gets it relative to itself as a client sends it. The result name (SUCCESS, PASS, ...). |

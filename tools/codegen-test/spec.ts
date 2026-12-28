@@ -69,7 +69,7 @@ const changes = { block: "block_data_number", inputs: { x: dx, y: dy, z: dz, key
  * Q300: one procedure per global trigger added in Q300 (and the six Fabric gained), logging "[trigger] <id>" with every
  * dependency the trigger provides, and a cancel that never runs, so each listener and its cancel path is generated.
  */
-export const Q300_TRIGGERS = ["block_multiplace", "bonemeal_used", "bucket_filled", "command_executed", "crop_attempts_growth", "entity_blocks",
+export const Q300_TRIGGERS = ["block_multiplace", "bonemeal_used", "bucket_filled", "command_executed", "crop_attempts_growth", "entity_attacked", "entity_blocks",
   "entity_change_equipment", "entity_dropxp", "entity_grief", "entity_item_pickup", "entity_pickupxp", "entity_pre_hurt", "entity_sets_attack_target",
   "entity_spawns", "entity_struck_by_lightning", "entity_switch_hand", "entity_tamed", "entity_ticks", "entity_travels_to_dimension", "entity_uses_totem",
   "explosion_occurs", "farmland_trampled", "gem_dropped", "gem_expired", "item_destroyed", "minecraft_world_loaded", "minecraft_world_unloaded",
@@ -499,6 +499,20 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
       { block: "toast_show", fields: { toast: "quest_done" }, inputs: { entity: dep, title: "", text: "3 rubies" } },
       { block: "toast_show_all", fields: { toast: "server_news" }, inputs: { title: "Restart", text: "" } },
     ] }] } },
+    // Q518: the world map's blocks and its trigger.
+    map_blocks: { title: "Map blocks", returnType: "none", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "waypoint_set", fields: { icon: "flag" }, inputs: { entity: dep, waypoint: "camp", name: "Camp", x: dx, y: dy, z: dz, color: "#55FF55" } },
+      { block: "waypoint_set_all", fields: { icon: "chest" }, inputs: { waypoint: "shop", name: "Shop", x: 100, y: 64, z: -20, color: "#FFD700" } },
+      { block: "waypoint_show", inputs: { entity: dep, waypoint: "shop", visible: { block: "waypoint_exists", inputs: { entity: dep, waypoint: "camp" } } } },
+      { block: "waypoint_remove", inputs: { entity: dep, waypoint: "camp" } },
+      { block: "waypoint_remove_all", inputs: { waypoint: "shop" } },
+      { block: "map_open", inputs: { entity: dep } },
+    ] }] } },
+    map_clicked: { title: "Map clicked", returnType: "none", globalTrigger: "map_waypoint_clicked", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
+      { block: "start" },
+      { block: "log", inputs: { text: { block: "text_join", inputs: { a: "[map] clicked ", b: { block: "dep_text", fields: { dep: "waypoint" } } } } } },
+    ] }] } },
     session_label: { title: "Session label", returnType: "string", program: { format: 1, variables: [], stacks: [{ x: 40, y: 40, blocks: [
       { block: "start" },
       { block: "return_text", inputs: { value: { block: "text_join", inputs: { a: { block: "session_data_text", inputs: { session: sessionOf, key: "note" } },
@@ -749,6 +763,8 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     },
   },
   block: {
+    // Q472: a conveyor belt, so the generated project has belts (item_transport add-on, make.ts).
+    ruby_belt: { name: "Ruby belt", texture: T, connectedPattern: "Path", transportItems: true },
     // Q301: light, redstone (with the neighbour procedure in the same override), placement, power, harvest and bone meal procedures;
     // redstone on/off alone; a chest whose hoppers ask the insert and extract conditions.
     hook_block: { texture: "textures/ruby_block.png", name: "Hook Block", canProvidePower: true, isBonemealable: true, ...hooksOf("block", "hook_block") },
@@ -1028,6 +1044,10 @@ export const SPEC: Record<string, Record<string, Record<string, unknown>>> = {
     quest_done: { title: "Quest done", text: "Reward: {text}", icon: "textures/bubbles/wave.png", iconSize: 16, sound: "minecraft:ui.toast.challenge_complete" },
     server_news: { title: "News: {title}", text: "The server restarts soon.\nSave your work.", corner: "bottom_left", margin: 8, width: 120, titleColor: "#55ffff",
       backgroundOpacity: 70, appear: ["scale"], appearEasing: "back", disappear: ["fade", "slide_down"], duration: 60 },
+  },
+  // Q518: the world map: a minimap at the bottom left that a procedure shows, and a key to hide it.
+  world_map: {
+    atlas: { anchor: "bottom_left", offsetX: 8, offsetY: 10, size: 80, zoom: "2", frameColor: "#8a6a3a", toggleKey: "N", displayCondition: "always", revealRadius: 6 },
   },
   // Q227: radial menus. wheel: a list tab with a bubble, a command, a procedure, a submenu, a GUI and a greyed out slice
   // (its condition is false), and a folder tab listing config/wavethree/emotes/ that shows the chosen image as a bubble.

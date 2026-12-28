@@ -22,7 +22,7 @@ EXPECT=(
 status=0
 for e in $E; do
   [ -e C:/BrainOS/.ingame ] && { echo "INGAME: stop"; exit 2; }
-  probe=tools/codegen-test/project/out/$e/src/main/java/dev/mcedge/wavethree/custom/ScaleProbe.java
+  probe=${RUN_PROJECT:-tools/codegen-test/project}/out/$e/src/main/java/dev/mcedge/wavethree/custom/ScaleProbe.java
   mkdir -p "$(dirname $probe)"
   cp tools/codegen-test/scaleprobe/$e/ScaleProbe.java $probe
   timeout 400 node tools/codegen-test/run.ts $e runServer tools/codegen-test/commands-scaleprobe.txt > /dev/null 2>&1

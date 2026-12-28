@@ -1,6 +1,8 @@
 import type { Element } from "../../elements/model.ts";
 import { idExpr, jfloat, list, str } from "../java.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
+import { procedureBuild } from "../procedures.ts";
+import { blendsRow, entityAnimationsClass, playedAnimations } from "./animations.ts";
 import { animatorClass, boneNames, BUILTIN_MODELS, findAnimation, loadModel, modelClass, modelExists } from "./models.ts";
 import { bankAngle, isVehicle } from "./vehicle.ts";
 
@@ -298,6 +300,14 @@ function animationCode(env: GenEnv, input: RenderInput, name: string, anims: Ani
   const M = modelClass(env, name);
   return anims.map(({ row, index, slot }) => {
     const speed = jfloat(Number(row.speed) || 1);
+    // Q517: a row with a blend time, or taking over from the rows above, has its weight kept by the entity's client tick.
+    if (blendsRow(row)) {
+      const weight = `${A}.blend(entity.mcedgeAnimationWeightO[${slot}], entity.mcedgeAnimationWeight[${slot}], ${age} - entity.tickCount)`;
+      const [seconds, share] = row.walking === true
+        ? [`${walkPos} * 0.05F * ${speed}`, `${weight} * Math.min(${walkSpeed} * ${jfloat(Number(row.amplitude) || 1)}, 1.0F)`]
+        : [`(${age} - entity.mcedgeAnimationStart[${slot}]) / 20.0F * ${speed}`, weight];
+      return `if (entity != null && entity.mcedgeAnimationStart[${slot}] >= 0) ${A}.layer(this.bones, this.rest, ${M}.ANIMATIONS[${index}], ${seconds}, ${share}, ${row.takesOver === true}, null, 0.0F);`;
+    }
     if (row.walking === true) {
       const cond = rowCond(row, "entity");
       const apply = `${A}.apply(this.bones, ${M}.ANIMATIONS[${index}], ${walkPos} * 0.05F * ${speed}, Math.min(${walkSpeed} * ${jfloat(Number(row.amplitude) || 1)}, 1.0F));`;
@@ -308,6 +318,20 @@ function animationCode(env: GenEnv, input: RenderInput, name: string, anims: Ani
   });
 }
 
+/** Q517: the animations procedures play, over the rows; an older one leaves as the newer comes in. */
+function playedCode(env: GenEnv, input: RenderInput, name: string, age: string): string[] {
+  if (!playedAnimations(env, input.e, "")) return [];
+  const A = animatorClass(env), M = modelClass(env, name), S = entityAnimationsClass(procedureBuild(env).env);
+  return [`if (entity != null) {
+                java.util.List<${S}.Layer> layers = entity.mcedgeAnimations().layers();
+                for (int i = 0; i < layers.size(); i++) {
+                    ${S}.Layer layer = layers.get(i), next = i + 1 < layers.size() ? layers.get(i + 1) : null;
+                    ${A}.layer(this.bones, this.rest, ${M}.ANIMATIONS[layer.index], layer.seconds(${age}), layer.weight(${age}), layer.over,
+                            next != null && next.over ? ${M}.ANIMATIONS[next.index] : null, next == null ? 0.0F : next.in(${age}));
+                }
+            }`];
+}
+
 /** Q479: the head bone turned by the look (degrees, relative to the body), added to its pose like an animation. */
 const headLook = (head: number, yaw: string, pitch: string) => (head < 0 ? [] : [
   `this.bones[${head}].yRot += ${yaw} * ((float) Math.PI / 180.0F);`,
@@ -315,7 +339,7 @@ const headLook = (head: number, yaw: string, pitch: string) => (head < 0 ? [] : 
 ]);
 
 function animatedModel1165(env: GenEnv, input: RenderInput, name: string, anims: Anim[], rowCond: RowCond, head: number): string {
-  const lines = [...animationCode(env, input, name, anims, rowCond, "ageInTicks", "limbSwing", "limbSwingAmount"), ...headLook(head, "netHeadYaw", "headPitch")];
+  const lines = [...animationCode(env, input, name, anims, rowCond, "ageInTicks", "limbSwing", "limbSwingAmount"), ...playedCode(env, input, name, "ageInTicks"), ...headLook(head, "netHeadYaw", "headPitch")];
   return `    /** The project model with this entity's animations. */
     public static class Model extends ${modelClass(env, name)}<${input.entity}> {
 ${env.mc === "1.21.1" ? `        public Model(net.minecraft.client.model.geom.ModelPart root) {
@@ -331,7 +355,7 @@ ${lines.map((l) => `            ${l}`).join("\n")}
 }
 
 function animatedModelModern(env: GenEnv, input: RenderInput, name: string, anims: Anim[], rowCond: RowCond, head: number): string {
-  const lines = [...animationCode(env, input, name, anims, rowCond, "state.ageInTicks", "state.walkAnimationPos", "state.walkAnimationSpeed"), ...headLook(head, "state.yRot", "state.xRot")];
+  const lines = [...animationCode(env, input, name, anims, rowCond, "state.ageInTicks", "state.walkAnimationPos", "state.walkAnimationSpeed"), ...playedCode(env, input, name, "state.ageInTicks"), ...headLook(head, "state.yRot", "state.xRot")];
   const S = `${ST}.LivingEntityRenderState`;
   return `    /** The project model with this entity's animations. */
     public static class Model extends ${modelClass(env, name)} {

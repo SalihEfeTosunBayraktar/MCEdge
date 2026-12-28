@@ -22,6 +22,10 @@ const dropCostlyMonacoRule = (): Plugin => ({
 
 export default defineConfig({
   main: {
+    // The main process keeps the text of its bundle (3 MB) in memory for as long as it runs, and one character outside
+    // ASCII ("…", "ş") makes Node store all of it with two bytes per character. As \u escapes it takes half (Q526);
+    // esbuild leaves regular expressions as they are, so those are written with escapes in the source.
+    esbuild: { charset: "ascii" },
     build: { rollupOptions: { input: { index: resolve(__dirname, "app/main/index.ts") } } },
   },
   preload: {

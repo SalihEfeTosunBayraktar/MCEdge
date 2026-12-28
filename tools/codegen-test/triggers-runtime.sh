@@ -16,7 +16,10 @@ status=0
 for e in $E; do
   cmds=tools/codegen-test/commands-triggers.txt
   [ "$e" == forge-1.16.5 ] && cmds=tools/codegen-test/commands-triggers-1.16.5.txt
-  timeout 500 node tools/codegen-test/run.ts $e runServer $cmds > /dev/null 2>&1
+  # Forge 1.16.5 fires entity_spawns for natural and spawner spawns only (triggers.ts): it needs real land, in a new world.
+  world=flat
+  [ "$e" == forge-1.16.5 ] && world=normal && rm -rf "${RUN_PROJECT:-tools/codegen-test/project}/out/$e/run/world"
+  MCEDGE_TEST_WORLD=$world timeout 500 node tools/codegen-test/run.ts $e runServer $cmds > /dev/null 2>&1
   echo "== $e"
   log=tools/codegen-test/logs/run-runServer-$e-$RUN_ID.log
   echo "fired: $(grep -oE '\[trigger\] [a-z_]+' $log | sort -u | sed 's/\[trigger\] //' | tr '\n' ' ')"

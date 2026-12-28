@@ -64,7 +64,7 @@ const flow: BlockDef[] = [
   value("dep_direction", "flow", "both", "direction", { depField: "dep", fields: [dropdown("dep", ["direction"])], code: (c) => c.dep(String(c.f.dep)) }),
   value("dep_damagesource", "flow", "both", "damagesource", { depField: "dep", fields: [dropdown("dep", ["damagesource"])], code: (c) => c.dep(String(c.f.dep)) }),
   value("dep_logic", "flow", "both", "logic", { depField: "dep", fields: [dropdown("dep", ["moving"])], code: (c) => c.dep(String(c.f.dep)) }),
-  value("dep_text", "flow", "both", "text", { depField: "dep", fields: [dropdown("dep", ["text", "command", "menu", "tab", "slice"])], code: (c) => c.dep(String(c.f.dep)) }),
+  value("dep_text", "flow", "both", "text", { depField: "dep", fields: [dropdown("dep", ["text", "command", "menu", "tab", "slice", "waypoint"])], code: (c) => c.dep(String(c.f.dep)) }),
   value("action_result", "flow", "both", "actionresult", {
     fields: [dropdown("result", ["SUCCESS", "CONSUME", "PASS", "FAIL"])],
     code: (c) => `${c.j.InteractionResult}.${c.f.result}`,

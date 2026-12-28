@@ -112,7 +112,7 @@ const API: Record<string, string> = {
   "fabric-1.21.5": "net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos(x, y, z), side)",
   "fabric-26.3": "net.fabricmc.fabric.api.transfer.v1.item.ItemStorage.SIDED.find(level, pos(x, y, z), side)",
 };
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const gen = genOf(e.minecraft);
   const generated = generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric");
   for (const id of ["block_insert_item", "block_extract_item"]) assert.ok(generated.has(id), `${e.id}: ${id} is generated`);

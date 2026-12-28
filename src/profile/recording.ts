@@ -33,7 +33,7 @@ export function bytesOf(text: string): number {
 /** "1.959 ms" / "12 us" / "1.2 s" / "1 m 5 s" in milliseconds. */
 export function msOf(text: string): number {
   const units: Record<string, number> = { ns: 1e-6, us: 1e-3, "μs": 1e-3, "µs": 1e-3, ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
-  return [...text.matchAll(/([\d.,]+)\s*(ns|us|μs|µs|ms|s|m|h)\b/g)].reduce((sum, m) => sum + Number(m[1].replace(/,/g, "")) * units[m[2]], 0);
+  return [...text.matchAll(/([\d.,]+)\s*(ns|us|\u03bcs|\u00b5s|ms|s|m|h)\b/g)].reduce((sum, m) => sum + Number(m[1].replace(/,/g, "")) * units[m[2]], 0);
 }
 
 const percentOf = (text: string) => Number(text.replace("%", "").replace(/,/g, "")) / 100;

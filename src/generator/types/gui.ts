@@ -6,7 +6,8 @@ import { idExpr, itemTagExpr, jstr, list, pascal, qualify, str } from "../java.t
 import { readPngFile } from "../png.ts";
 import { projectFileExists } from "../projectFiles.ts";
 import { withFont } from "../fonts.ts";
-import { GUI_SESSION_SEGMENT, GUI_TEXT_SEGMENT, guiServerTexts, guiTextRead, procEnv, procedureBuild, procedureCall, procedureCallById } from "../procedures.ts";
+import { BAR_NUMBER, BAR_PART, BAR_STATE, barDraw, barNumbers } from "../bars.ts";
+import { BAR_PROCEDURES, barIndex, GUI_SESSION_SEGMENT, GUI_TEXT_SEGMENT, guiServerTexts, guiTextRead, procEnv, procedureBuild, procedureCall, procedureCallById } from "../procedures.ts";
 import { modClassName } from "../registries.ts";
 import { syncsVariables } from "../../procedures/project.ts";
 import { frameIndexExpr, imageKey, textureAnimationsClass, textureAnimationsSource } from "../textureAnimations.ts";
@@ -45,6 +46,9 @@ import { blit } from "../../procedures/draw.ts";
  *     Q229: an animated image plays its texture's playback mode from animationStart: "open" (default, when the screen
  *     opens), "always" (the game clock, every screen in step) or "procedure" (the "restart GUI image animation" block;
  *     the first frame until then). Toggle buttons play on the game clock, state images as restartAnimation says.
+ *   { kind: "bar", x, y, width, height, valueProcedure / value, maxProcedure / maximum, direction ("right", "left", "up",
+ *     "down"), image (its filled part is shown) or color, background and backgroundOpacity (the track), smooth, condition, z }
+ *     Q516: filled as far as the value reaches towards the maximum (src/generator/bars.ts).
  *   { kind: "slot", x, y (18x18 frame), id (inventory slot), output (no placing), limit (only this item), allowed ([{ item }]: items or #tags it accepts),
  *     locked (no placing or taking), lockCondition (logic procedure: locked while it is true),
  *     filterCondition (Q447: logic procedure with itemstack, world, x, y, z: the item is accepted while it returns true, for
@@ -54,7 +58,8 @@ import { blit } from "../../procedures/draw.ts";
  * tintStrength (0-100), baked into their copied textures on visible pixels only (src/resources/imageFilter.ts).
  * `name` (optional) names the widget's lang key. `condition` and `textProcedure` run on the client with the world, the
  * GUI's x, y, z and the player; a widget whose condition fails is not drawn and takes no clicks. A textProcedure with a
- * server-side block runs on the server instead: the menu computes it every tick and sends it when it changes.
+ * server-side block runs on the server instead: the menu computes it every tick and sends it when it changes; so do a
+ * bar's two number procedures.
  */
 
 export interface GuiWidget {
@@ -92,6 +97,14 @@ export interface GuiWidget {
   stateValue?: string;
   updateTicks?: number;
   restartAnimation?: boolean;
+  /** bar (Q516): the number shown and the number of a full bar, each from a number procedure or, without one, fixed. */
+  valueProcedure?: string;
+  value?: number;
+  maxProcedure?: string;
+  maximum?: number;
+  /** bar: the way it grows, "right" (default), "left", "up" or "down"; `smooth` glides to a new value. */
+  direction?: string;
+  smooth?: boolean;
   id?: number;
   output?: boolean;
   limit?: string;
@@ -126,7 +139,7 @@ export interface GuiWidget {
   frameTime?: number;
   /** image (Q229): when its animation starts, "open" (default), "always" or "procedure". */
   animationStart?: string;
-  /** label (KUYRUK 182): a box behind the text, "#rrggbb" ("" none), its opacity 0 to 100 and padding in GUI pixels. */
+  /** bar: the track behind the filled part. label (KUYRUK 182): a box behind the text, "#rrggbb" ("" none), its opacity 0 to 100 and padding in GUI pixels. */
   background?: string;
   backgroundOpacity?: number;
   backgroundPadding?: number;
@@ -167,7 +180,7 @@ const PRESSED_MS = 120;
 const LIT = "this.isHovered() || (this.isFocused() && net.minecraft.client.Minecraft.getInstance().getLastInputType().isKeyboard())";
 
 /** One texture a widget draws: copied file, its size and, when it has a .mcmeta animation, square frames. */
-interface DrawnTexture {
+export interface DrawnTexture {
   path: string;
   /** Texture size, and the size of one frame (the whole texture unless animated). */
   tw: number;
@@ -178,7 +191,7 @@ interface DrawnTexture {
 }
 
 /** Size and .mcmeta animation (frames stacked downwards, as wide as high) of a project PNG. */
-function drawnTexture(projectDir: string, from: string, path: string): DrawnTexture {
+export function drawnTexture(projectDir: string, from: string, path: string): DrawnTexture {
   const file = join(projectDir, from);
   let tw = 16, th = 16;
   try {
@@ -196,7 +209,8 @@ function drawnTexture(projectDir: string, from: string, path: string): DrawnText
 
 /** Q273: whether the widget's image is drawn see-through (opacity below 100), which 1.16.5 must blend. */
 const translucent = (w: GuiWidget) => (imageFilterOf(w)?.opacity ?? 100) < 100;
-const LEGACY_BLEND = "com.mojang.blaze3d.systems.RenderSystem.enableBlend(); com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();";
+/** 1.16.5: blending on (its fill turns it off again). */
+export const LEGACY_BLEND = "com.mojang.blaze3d.systems.RenderSystem.enableBlend(); com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();";
 
 /** A widget's drawing order (`z`): an integer from -99 to 99; 0 when unset, 1 for an old `overlay: true` image. */
 export const zOf = (w: { z?: unknown; overlay?: unknown }): number => {
@@ -495,6 +509,11 @@ function element(gui: Element, env: GenEnv): ElementContext {
         return drawnTexture(env.projectDir, from, to);
       });
     }
+    let barTex: DrawnTexture | undefined;
+    if (w.kind === "bar" && str(w.image)) {
+      barTex = drawnTexture(env.projectDir, str(w.image), `screens/${gui.id}_${i}`);
+      textures.push({ from: str(w.image), to: barTex.path });
+    }
     // A state image's states, each its own copied file (KUYRUK 186).
     let stateTex: (StateTexture | undefined)[] | undefined;
     if (w.kind === "state_image") {
@@ -502,7 +521,7 @@ function element(gui: Element, env: GenEnv): ElementContext {
       textures.push(...made.copies);
       stateTex = made.drawn;
     }
-    return { ...w, key, index: i, size, animation, toggle, stateTex };
+    return { ...w, key, index: i, size, animation, toggle, stateTex, barTex };
   });
   return { lang, textures, widgets: items };
 }
@@ -515,6 +534,8 @@ type Widget = GuiWidget & {
   toggle?: DrawnTexture[];
   /** state_image: each state's drawn texture (undefined: a state without an image). */
   stateTex?: (StateTexture | undefined)[];
+  /** bar with an image: its drawn texture. */
+  barTex?: DrawnTexture;
 };
 
 function menuSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
@@ -542,9 +563,9 @@ function menuSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
   // hoppers on the block): every broadcast compares the slots with the stacks last seen in the backing container.
   const watched = [...new Set(slots.map((s) => int(s.id, 0)))];
   const onSlotChanged = watched.length ? procedureCall(env, "gui", gui as unknown as Element, "onSlotChanged", { ...deps("this.entity"), slot: "WATCHED[i]" }) : undefined;
-  // Labels whose text needs the server: computed here every tick, sent to the player only when it changes (KUYRUK 105).
-  const serverTexts = guiServerTexts(gui as unknown as Element, procedureBuild(env).scope).flatMap(({ index, procedure }) => {
-    const text = procedureCallById(env, procedure, deps("this.entity"), `gui/${gui.id}`);
+  // Label texts and bar numbers that need the server: computed here every tick, sent to the player only when they change (KUYRUK 105).
+  const serverTexts = guiServerTexts(gui as unknown as Element, procedureBuild(env).scope).flatMap(({ index, procedure, returns }) => {
+    const text = procedureCallById(env, procedure, deps("this.entity"), `gui/${gui.id}`, returns);
     return text ? [`this.syncText(${index}, String.valueOf(${text}));`] : [];
   });
   const penv = procEnv(env);
@@ -820,7 +841,7 @@ ${tickLines.map((line) => `            ${line.replaceAll("\n", "\n            ")
         }
     }
 ` : ""}${serverTexts.length ? `
-    /** Label texts last sent to the player, by widget index. */
+    /** Label texts and bar numbers last sent to the player, by index. */
     private final java.util.Map<Integer, String> sentText = new java.util.HashMap<>();
 
     private void syncText(int index, String text) {
@@ -992,6 +1013,13 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
       const pos = rel ? [String(int(w.x, 0)), String(int(w.y, 0))] : [`this.leftPos + ${int(w.x, 0)}`, `this.topPos + ${int(w.y, 0)}`];
       return conditional(w, stateDraw(env, w, w.stateTex ?? [], prefix, pos[0], pos[1], (id) => `${blend}this.minecraft.getTextureManager().bind(${id});`));
     }
+    if (w.kind === "bar") {
+      const [bx, by] = rel ? [String(int(w.x, 0)), String(int(w.y, 0))] : atXY(w);
+      const numbers = barNumbers(w, (key) => (serverTexts.has(barIndex(w.index, key)) ? `barNumber(${guiTextRead(env, "this.menu.containerId", barIndex(w.index, key))})`
+        : str(w[key]) ? procedureCallById(env, w[key], clientDeps, `gui/${gui.id}`, "number") : undefined));
+      if (w.smooth === true) fields.push(`    /** Bar ${w.index}: the part shown and when. */\n    private final double[] widget${w.index}Bar = ${BAR_STATE};`);
+      return conditional(w, barDraw(env, w, bx, by, { numbers, state: `this.widget${w.index}Bar`, track: labelBackground(w), texture: w.barTex }, (id) => `${LEGACY_BLEND}\n                this.minecraft.getTextureManager().bind(${id});`));
+    }
     const id = idExpr(env, `${env.modId}:textures/screens/${gui.id}_${w.index}.png`);
     const { w: iw, h: ih } = w.size;
     const anim = w.animation;
@@ -1011,11 +1039,13 @@ function screenSource(env: GenEnv, gui: ElementContext): JavaSourceFile {
     const t = withFont(env, !dynamic ? text(env, w.key) : legacy ? `new net.minecraft.util.text.StringTextComponent(${dynamic})` : `net.minecraft.network.chat.Component.literal(${dynamic})`, w.font);
     return conditional(w, labelText(env.mc, w, String(int(w.x, 0)), String(int(w.y, 0)), "this.font", t, argb(w.color)));
   };
-  const isImage = (w: Widget) => (w.kind === "image" && str(w.image)) || (w.kind === "state_image" && (w.stateTex ?? []).some(Boolean));
+  const isImage = (w: Widget) => w.kind === "bar" || (w.kind === "image" && str(w.image)) || (w.kind === "state_image" && (w.stateTex ?? []).some(Boolean));
   for (const w of all.filter((w) => w.kind === "state_image" && isImage(w))) {
     const expression = stateExpression(w, imageStates(w).length, (id, returns) => procedureCallById(env, id, clientDeps, `gui/${gui.id}`, returns));
     members.push(stateMembers(w, `widget${w.index}`, expression, false, `State image ${w.index}`));
   }
+  if (all.some((w) => w.kind === "bar")) members.push(BAR_PART);
+  if (all.some((w) => w.kind === "bar" && BAR_PROCEDURES.some((key) => serverTexts.has(barIndex(w.index, key))))) members.push(BAR_NUMBER);
   const drawn = byZ(all.filter((w) => isImage(w) || w.kind === "label"));
   const bgImages = drawn.filter((w) => w.kind !== "label" && !inFront(w)).map((w) => drawImage(w, false));
   const labels = drawn.filter((w) => w.kind === "label" && !inFront(w)).map(drawLabel);

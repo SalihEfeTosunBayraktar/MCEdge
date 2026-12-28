@@ -8,6 +8,7 @@
  * resolution preview and the MCP tool overlay_layout.
  */
 
+import { BAR_SIZE } from "./barWidget.ts";
 import { OVER_HEAD } from "./bubbleLayout.ts";
 
 export const OVERLAY_SIZE = { width: 427, height: 240 };
@@ -99,16 +100,16 @@ export function anchorOffset(anchor: Anchor, screenWidth: number, screenHeight: 
 
 /**
  * Box of the widgets of an overlay above an entity (Q355), in canvas pixels: its bottom middle sits over the head. The
- * images set it; an overlay of labels only is as big as its labels' places and heights.
+ * images and bars set it; an overlay of labels only is as big as its labels' places and heights.
  */
 export function overheadBox(overlay: Values): { x: number; y: number; width: number; height: number } {
   const list = get(overlay, "components");
   const widgets = (Array.isArray(list) ? list as Record<string, unknown>[] : []).filter(Boolean);
   const n = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) && v !== "" && v !== undefined && v !== null ? Math.round(Number(v)) : fallback);
-  const images = widgets.filter((w) => w.kind === "image" || w.kind === "state_image");
+  const images = widgets.filter((w) => w.kind === "image" || w.kind === "state_image" || w.kind === "bar");
   const boxes = (images.length ? images : widgets.filter((w) => w.kind === "label")).map((w) => {
-    const image = w.kind !== "label";
-    return { x0: n(w.x, 0), y0: n(w.y, 0), x1: n(w.x, 0) + (image ? n(w.width, 16) : 0), y1: n(w.y, 0) + (image ? n(w.height, 16) : 9) };
+    const image = w.kind !== "label", size = w.kind === "bar" ? BAR_SIZE : { width: 16, height: 16 };
+    return { x0: n(w.x, 0), y0: n(w.y, 0), x1: n(w.x, 0) + (image ? n(w.width, size.width) : 0), y1: n(w.y, 0) + (image ? n(w.height, size.height) : 9) };
   });
   if (!boxes.length) return { x: 0, y: 0, width: OVERLAY_SIZE.width, height: OVERLAY_SIZE.height };
   const x = Math.min(...boxes.map((b) => b.x0)), y = Math.min(...boxes.map((b) => b.y0));

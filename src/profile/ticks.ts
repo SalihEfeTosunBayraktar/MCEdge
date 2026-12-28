@@ -11,7 +11,7 @@ const N = "(\\d+(?:[.,]\\d+)?)";
 
 /** Reads the answer of one of the commands; undefined when it is none of them. */
 export function parseTicks(reply: string): { mspt: number; p95?: number; p99?: number } | undefined {
-  const text = reply.replace(/§./g, "");
+  const text = reply.replace(/\u00a7./g, "");
   const average = new RegExp(`Average time per tick:\\s*${N}\\s*ms`, "i").exec(text);
   if (average) {
     const p = (n: number) => new RegExp(`P${n}:\\s*${N}`, "i").exec(text)?.[1];

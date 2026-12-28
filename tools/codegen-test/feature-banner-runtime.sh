@@ -10,7 +10,10 @@ cd "$(dirname "$0")/../.."
 export RUN_ID=${RUN_ID:-feature$$}
 e=forge-1.16.5
 status=0
-probe=tools/codegen-test/project/out/$e/src/main/java/dev/mcedge/wavethree/custom/FeatureProbe.java
+probe=${RUN_PROJECT:-tools/codegen-test/project}/out/$e/src/main/java/dev/mcedge/wavethree/custom/FeatureProbe.java
+# World generation is what is tested: real land (the flat test world has no desert and places no features), in a new world.
+export MCEDGE_TEST_WORLD=normal
+rm -rf "${RUN_PROJECT:-tools/codegen-test/project}/out/$e/run/world"
 mkdir -p "$(dirname $probe)"
 cp tools/codegen-test/featureprobe/$e/FeatureProbe.java $probe
 RUN_SERVER_PROPERTIES="server-ip=127.0.0.1" timeout 400 node tools/codegen-test/run.ts $e runServer tools/codegen-test/commands-featureprobe.txt > /dev/null 2>&1

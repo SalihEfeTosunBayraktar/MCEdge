@@ -65,10 +65,11 @@ export function* ruleReads(elements: Record<string, Element[]>): Generator<RuleR
       };
       for (const [key, value] of Object.entries(element)) if (key !== "id") find(value, key);
       for (const program of programs) {
-        for (const { node, path } of walkNodes(program.value)) {
+        for (const at of walkNodes(program.value)) {
+          const { node } = at;
           if (!GAME_RULE_BLOCKS.includes(node.block)) continue;
           const name = node.fields?.[RULE_FIELD];
-          if (typeof name === "string") yield { typeId, element, path: `${program.path}.${path}.fields.${RULE_FIELD}`, node, name };
+          if (typeof name === "string") yield { typeId, element, path: `${program.path}.${at.path}.fields.${RULE_FIELD}`, node, name };
         }
       }
     }

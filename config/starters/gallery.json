@@ -224,6 +224,42 @@
           "date": "2026-12-24"
         }
       }
+    },
+    {
+      "id": "belt",
+      "type": "block",
+      "verified": {
+        "neoforge-26.3": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-25"
+        },
+        "forge-1.16.5": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-25"
+        },
+        "neoforge-1.21.1": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-25"
+        },
+        "neoforge-1.21.5": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-25"
+        },
+        "fabric-1.21.5": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-25"
+        },
+        "fabric-26.3": {
+          "build": "pass",
+          "server": "pass",
+          "date": "2026-12-25"
+        }
+      }
     }
   ]
 }

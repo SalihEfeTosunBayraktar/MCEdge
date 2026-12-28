@@ -11,21 +11,38 @@ import type { ElementContext, GenEnv, TypeModule } from "../typeModule.ts";
  * versions only offer the six vanilla ones (layer.json).
  */
 
-/** GLFW key codes; mouse buttons are 0-2 with the MOUSE input type. */
+/** GLFW key codes (up to 1.21.x); mouse buttons are 0-2 with the MOUSE input type. */
 const KEYS: Record<string, number> = {
   NONE: -1, ADD: 334, APOSTROPHE: 39, BACK: 259, BACKSLASH: 92, DECIMAL: 330, DELETE: 261, DIVIDE: 331, DOWN: 264, END: 269,
   EQUALS: 61, ESCAPE: 256, HOME: 268, INSERT: 260, LCONTROL: 341, LEFT: 263, LSHIFT: 340, LWIN: 343, MOUSELEFT: 0, MOUSERIGHT: 1,
   MOUSEMIDDLE: 2, MINUS: 45, NUMLOCK: 282, NUMPADCOMMA: 330, NUMPADENTER: 335, NUMPADEQUALS: 336, PERIOD: 46, RCONTROL: 345,
   ENTER: 257, RIGHT: 262, RSHIFT: 344, RWIN: 347, SCROLL: 281, SLASH: 47, SPACE: 32, TAB: 258, UP: 265,
 };
-export function keyCode(key: string): number {
-  if (key in KEYS) return KEYS[key];
-  if (/^[0-9A-Z]$/.test(key)) return key.charCodeAt(0);
+
+/**
+ * 26.3 reads input through SDL: keys are SDL scancodes, mouse buttons count from 1 and 0 is "unbound"
+ * (InputConstants of the game; tools/codegen-test/key-codes-check.ts compares every entry with it).
+ */
+const SDL_KEYS: Record<string, number> = {
+  NONE: 0, ADD: 87, APOSTROPHE: 52, BACK: 42, BACKSLASH: 49, DECIMAL: 99, DELETE: 76, DIVIDE: 84, DOWN: 81, END: 77,
+  EQUALS: 46, ESCAPE: 41, HOME: 74, INSERT: 73, LCONTROL: 224, LEFT: 80, LSHIFT: 225, LWIN: 227, MOUSELEFT: 1, MOUSERIGHT: 3,
+  MOUSEMIDDLE: 2, MINUS: 45, NUMLOCK: 83, NUMPADCOMMA: 220, NUMPADENTER: 88, NUMPADEQUALS: 103, PERIOD: 55, RCONTROL: 228,
+  ENTER: 40, RIGHT: 79, RSHIFT: 229, RWIN: 231, SCROLL: 71, SLASH: 56, SPACE: 44, TAB: 43, UP: 82,
+};
+
+/** The number the game of Minecraft version `mc` uses for a key of the editor's list; unknown names are unbound. */
+export function keyCode(key: string, mc: string): number {
+  const sdl = mc === "26.3";
+  const table = sdl ? SDL_KEYS : KEYS;
+  if (key in table) return table[key];
+  // SDL order: A-Z from 4, then 1-9 and 0 from 30; F1-F12 from 58, F13-F24 from 104; keypad 1-9 and 0 from 89.
+  if (/^[A-Z]$/.test(key)) return sdl ? key.charCodeAt(0) - 61 : key.charCodeAt(0);
+  if (/^[0-9]$/.test(key)) return sdl ? 30 + ((Number(key) + 9) % 10) : key.charCodeAt(0);
   const f = /^F(\d+)$/.exec(key);
-  if (f) return 289 + Number(f[1]);
+  if (f) return sdl ? (Number(f[1]) <= 12 ? 57 : 91) + Number(f[1]) : 289 + Number(f[1]);
   const pad = /^NUMPAD(\d)$/.exec(key);
-  if (pad) return 320 + Number(pad[1]);
-  return -1;
+  if (pad) return sdl ? 89 + ((Number(pad[1]) + 9) % 10) : 320 + Number(pad[1]);
+  return table.NONE;
 }
 
 /**
@@ -78,7 +95,7 @@ function source(env: GenEnv, keys: ElementContext[]): { path: string; code: stri
     const type = name.startsWith("MOUSE") ? "MOUSE" : env.mc === "26.3" ? "KEYBOARD" : "KEYSYM";
     const cat = str(key.keyBindingCategoryKey);
     const category = env.mc === "26.3" ? `${KM}.Category.${cat.toUpperCase()}` : jstr(`key.categories.${cat}`);
-    return `    public static final ${KM} ${key.constant} = new ${KM}(${jstr(`key.${env.modId}.${key.id}`)}, ${input}.Type.${type}, ${keyCode(name)}, ${category});
+    return `    public static final ${KM} ${key.constant} = new ${KM}(${jstr(`key.${env.modId}.${key.id}`)}, ${input}.Type.${type}, ${keyCode(name, env.mc)}, ${category});
     private static boolean ${derivedConstant(String(key.constant), "Down")};
     private static long ${derivedConstant(String(key.constant), "Pressed")};`;
   });

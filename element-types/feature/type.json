@@ -3,7 +3,7 @@
   "id": "feature",
   "folder": "features",
   "name": "Feature",
-  "description": "A world generation feature (ore, tree, patch, structure...) built with blocks.",
+  "description": "A world generation feature: a crater, spike, blob or scattered blocks, or an imported definition.",
   "icon": "mountain",
   "langKey": null,
   "mcreator": "feature",
@@ -12,6 +12,256 @@
       "id": "main",
       "title": "Feature",
       "groups": [
+        {
+          "title": "Shape",
+          "fields": [
+            {
+              "key": "shape",
+              "type": "select",
+              "label": "Shape",
+              "help": "A terrain shape made of the settings below. None uses the imported feature definition.",
+              "default": "",
+              "options": [
+                {
+                  "value": "",
+                  "label": "None"
+                },
+                {
+                  "value": "crater",
+                  "label": "Crater"
+                },
+                {
+                  "value": "spike",
+                  "label": "Spike or pillar"
+                },
+                {
+                  "value": "blob",
+                  "label": "Blob"
+                },
+                {
+                  "value": "scatter",
+                  "label": "Scattered blocks"
+                }
+              ]
+            },
+            {
+              "key": "shapeBlock",
+              "type": "block",
+              "label": "Block",
+              "help": "What the shape is made of.",
+              "default": "minecraft:stone",
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "spike",
+                  "blob",
+                  "scatter"
+                ]
+              }
+            },
+            {
+              "key": "shapeRadius",
+              "type": "range",
+              "label": "Radius",
+              "help": "In blocks; each one gets its own size between the two. Craters go up to 64, the others to 16 (less when rough). For scattered blocks, how far they spread.",
+              "default": {
+                "min": 4,
+                "max": 8
+              },
+              "showIf": {
+                "key": "shape",
+                "notEquals": ""
+              },
+              "min": 1,
+              "max": 64,
+              "step": 1
+            },
+            {
+              "key": "shapeRoughness",
+              "type": "integer",
+              "label": "Roughness (%)",
+              "help": "How uneven the outline is; 0 is a circle.",
+              "default": 25,
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "crater",
+                  "spike",
+                  "blob"
+                ]
+              },
+              "min": 0,
+              "max": 100
+            },
+            {
+              "key": "craterDepth",
+              "type": "integer",
+              "label": "Depth",
+              "help": "Blocks from the ground to the middle of the largest crater; smaller ones are shallower in proportion.",
+              "default": 5,
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "crater"
+                ]
+              },
+              "min": 1,
+              "max": 64
+            },
+            {
+              "key": "craterRim",
+              "type": "integer",
+              "label": "Rim height",
+              "help": "Blocks the edge of the largest crater rises above the ground; 0 for none.",
+              "default": 2,
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "crater"
+                ]
+              },
+              "min": 0,
+              "max": 32
+            },
+            {
+              "key": "rimBlock",
+              "type": "block",
+              "label": "Rim block",
+              "help": "Empty: the ground's own blocks.",
+              "default": "",
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "crater"
+                ]
+              }
+            },
+            {
+              "key": "floorBlock",
+              "type": "block",
+              "label": "Floor block",
+              "help": "The layer the crater leaves open. Empty: the ground's own top block.",
+              "default": "",
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "crater"
+                ]
+              }
+            },
+            {
+              "key": "shapeHeight",
+              "type": "range",
+              "label": "Height",
+              "help": "In blocks above the ground.",
+              "default": {
+                "min": 6,
+                "max": 14
+              },
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "spike"
+                ]
+              },
+              "min": 1,
+              "max": 128,
+              "step": 1
+            },
+            {
+              "key": "spikeTip",
+              "type": "select",
+              "label": "Top",
+              "default": "pointed",
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "spike"
+                ]
+              },
+              "options": [
+                {
+                  "value": "pointed",
+                  "label": "Pointed"
+                },
+                {
+                  "value": "flat",
+                  "label": "Flat (pillar)"
+                }
+              ]
+            },
+            {
+              "key": "blobFlat",
+              "type": "integer",
+              "label": "Height (% of the width)",
+              "help": "100 is a ball, less is flatter.",
+              "default": 100,
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "blob"
+                ]
+              },
+              "min": 10,
+              "max": 200
+            },
+            {
+              "key": "blobSink",
+              "type": "integer",
+              "label": "Under the ground (%)",
+              "help": "How much of the blob is in the ground: 0 stands on it, 100 is all below.",
+              "default": 40,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "shape",
+                    "equals": "blob"
+                  },
+                  {
+                    "key": "shapeWhere",
+                    "notEquals": "underground"
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 100
+            },
+            {
+              "key": "scatterPieces",
+              "type": "integer",
+              "label": "Pieces",
+              "help": "Spots per group.",
+              "default": 12,
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "scatter"
+                ]
+              },
+              "min": 1,
+              "max": 128
+            },
+            {
+              "key": "scatterHeight",
+              "type": "range",
+              "label": "Piece height",
+              "help": "Blocks on top of each other in a spot.",
+              "default": {
+                "min": 1,
+                "max": 1
+              },
+              "showIf": {
+                "key": "shape",
+                "in": [
+                  "scatter"
+                ]
+              },
+              "min": 1,
+              "max": 16,
+              "step": 1
+            }
+          ]
+        },
         {
           "title": "Placement",
           "fields": [
@@ -116,7 +366,104 @@
                 "world"
               ],
               "returns": "logic",
-              "mcreator": "generateCondition"
+              "mcreator": "generateCondition",
+              "showIf": {
+                "key": "shape",
+                "equals": ""
+              }
+            }
+          ]
+        },
+        {
+          "title": "How often and where",
+          "fields": [
+            {
+              "key": "shapeChunks",
+              "type": "integer",
+              "label": "One chunk in",
+              "help": "1: every chunk has some, 10: one chunk in ten.",
+              "default": 4,
+              "showIf": {
+                "key": "shape",
+                "notEquals": ""
+              },
+              "min": 1,
+              "max": 10000
+            },
+            {
+              "key": "shapeCount",
+              "type": "integer",
+              "label": "Per chunk",
+              "help": "How many such a chunk gets.",
+              "default": 1,
+              "showIf": {
+                "key": "shape",
+                "notEquals": ""
+              },
+              "min": 1,
+              "max": 32
+            },
+            {
+              "key": "shapeWhere",
+              "type": "select",
+              "label": "Where",
+              "help": "On the surface leaves out places under water. Sea floor takes both. Underground is for blobs only and replaces solid blocks between the two heights below.",
+              "default": "surface",
+              "showIf": {
+                "key": "shape",
+                "notEquals": ""
+              },
+              "options": [
+                {
+                  "value": "surface",
+                  "label": "On the surface"
+                },
+                {
+                  "value": "sea_floor",
+                  "label": "On the ground, also under water"
+                },
+                {
+                  "value": "underground",
+                  "label": "Underground (blob)"
+                }
+              ]
+            },
+            {
+              "key": "shapeY",
+              "type": "range",
+              "label": "Height of the ground",
+              "help": "Only where the ground is between these two (y).",
+              "default": {
+                "min": -64,
+                "max": 320
+              },
+              "showIf": {
+                "key": "shape",
+                "notEquals": ""
+              },
+              "min": -2032,
+              "max": 2032,
+              "step": 1
+            },
+            {
+              "key": "shapeGround",
+              "type": "list",
+              "label": "Only on these blocks",
+              "help": "Blocks or block tags. Empty: any ground. A crater leaves out the columns of other blocks.",
+              "default": [],
+              "showIf": {
+                "key": "shape",
+                "notEquals": ""
+              },
+              "fields": [
+                {
+                  "key": "block",
+                  "type": "block",
+                  "label": "Block",
+                  "default": "",
+                  "allowTags": true
+                }
+              ]
             }
           ]
         },
@@ -129,7 +476,11 @@
               "label": "Feature definition",
               "help": "Blocks describing the feature, its configuration and its placement.",
               "default": "<xml xmlns=\"https://developers.google.com/blockly/xml\"><block type=\"feature_container\" deletable=\"false\" x=\"40\" y=\"40\"></block></xml>",
-              "mcreator": "featurexml"
+              "mcreator": "featurexml",
+              "showIf": {
+                "key": "shape",
+                "equals": ""
+              }
             }
           ]
         }

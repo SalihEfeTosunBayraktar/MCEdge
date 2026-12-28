@@ -72,8 +72,8 @@ contents("read_take_hopper", [24, 99, 10], 1);
 
 // ---- Generated code on every engine
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-const engines = listEngines();
-assert.equal(engines.length, 6, "six engines");
+const engines = listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id));
+assert.equal(engines.length, runEngines.length || 6, "every engine asked for");
 for (const e of engines) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);

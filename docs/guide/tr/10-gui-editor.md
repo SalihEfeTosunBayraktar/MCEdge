@@ -8,16 +8,17 @@ Arayüz, görsel olarak yerleştirdiğiniz bir ekrandır: bir tuval üzerinde et
 
 ## 2. Bileşenler
 
-**Bileşen ekle** (tuvalin sol altında) şunlardan birini ekler: **Etiket**, **Düğme**, **Dokulu düğme**, **Görünmez düğme**, **Açma kapama düğmesi**, **Metin alanı**, **Onay kutusu**, **Görsel**, **Durumlu görsel** ve **Yuva**. Bir bileşeni sürükleyerek taşıyın; birkaçını seçmek için Shift+tık ya da Ctrl+tık, kaydırmak için ok tuşları, kaldırmak için **Delete** kullanın. **Çoğalt**, **Kopyala** ve **Yapıştır** sağ tık menüsündedir. Yan paneldeki **Bileşen** sekmesi seçili bileşenin alanlarını tutar (**Tüm özellikler** ya da **Yalnız ana özellikler**); birkaçı seçiliyken bir alan hepsini değiştirir.
+**Bileşen ekle** (tuvalin sol altında) şunlardan birini ekler: **Etiket**, **Düğme**, **Dokulu düğme**, **Görünmez düğme**, **Açma kapama düğmesi**, **Metin alanı**, **Onay kutusu**, **Görsel**, **Durumlu görsel**, **Çubuk** ve **Yuva**. Bir bileşeni sürükleyerek taşıyın; birkaçını seçmek için Shift+tık ya da Ctrl+tık, kaydırmak için ok tuşları, kaldırmak için **Delete** kullanın. **Çoğalt**, **Kopyala** ve **Yapıştır** sağ tık menüsündedir. Yan paneldeki **Bileşen** sekmesi seçili bileşenin alanlarını tutar (**Tüm özellikler** ya da **Yalnız ana özellikler**); birkaçı seçiliyken bir alan hepsini değiştirir.
 
 | Bileşen | Ana alanlar |
 | --- | --- |
 | Etiket | **Metin** (ya da bir **Metin prosedürü**), **Renk**, **Yazı boyutu**, **Hizalama**, **Arka plan**. |
 | Düğme, Dokulu düğme, Açma kapama düğmesi | **Metin** ya da dokular (**Normal doku**, **Üzerine gelince doku**; açma kapama düğmesinde ayrıca kapalı ve açık dokular) ve **Tıklanınca**: sunucuda çalışan prosedür. Açma kapama düğmesinin **Açık olduğu durum** prosedürü düğmenin ne zaman açık görüneceğini söyler. |
-| Görsel, Durumlu görsel | Bir proje PNG'si; durumlu görsel, bir prosedüre ya da her durumun koşuluna göre resimler arasında geçer (örneğin bir ilerleme çubuğu). Animasyonlu dokular oynar. |
+| Görsel, Durumlu görsel | Bir proje PNG'si; durumlu görsel, bir prosedüre ya da her durumun koşuluna göre resimler arasında geçer (örneğin çizilmiş adımlardan oluşan bir gösterge). Animasyonlu dokular oynar. |
+| Çubuk | Can, enerji ya da ilerlemeyi dolu kısım olarak gösterir: **Değer prosedürü** ve **En yüksek değer prosedürü** (ya da sabit **Değer** ve **En yüksek değer**), **Dolma yönü**, **Dolgu rengi** ya da **Dolgu dokusu**, arkasındaki **Boş kısım rengi** ve yeni değere kayarak ulaşması için **Yumuşak geçiş**. |
 | Yuva | Aşağıya bakın. |
 
-Bir bileşenin **Adı** ve, uygun olduğunda, bir **Görünme koşulu** (istemcide çalışan mantık prosedürü) ile bir **Z sırası** (etiket ve görsellerde) olabilir. Resim çizen bileşenlerde **Opaklık** ve **Renk filtresi** vardır.
+Bir bileşenin **Adı** ve, uygun olduğunda, bir **Görünme koşulu** (istemcide çalışan mantık prosedürü) ile bir **Z sırası** (etiket, görsel ve çubuklarda) olabilir. Resim çizen bileşenlerde **Opaklık** ve **Renk filtresi** vardır.
 
 ### Katmanlar ve gruplar
 

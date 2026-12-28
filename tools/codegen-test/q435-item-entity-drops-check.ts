@@ -111,8 +111,8 @@ const INSERT: Record<string, RegExp[]> = {
   "fabric-1.21.5": [/net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemStorage\.SIDED\.find\(level, pos\(x, y, z\), side\)/, /StorageUtil\.tryInsertStacking\(storage, net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemVariant\.of\(stack\), stack\.getCount\(\), transaction\)/],
   "fabric-26.3": [/net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemStorage\.SIDED\.find\(level, pos\(x, y, z\), side\)/, /StorageUtil\.tryInsertStacking\(storage, net\.fabricmc\.fabric\.api\.transfer\.v1\.item\.ItemVariant\.of\(stack\), stack\.getCount\(\), transaction\)/],
 };
-const engines = listEngines();
-assert.equal(engines.length, 6, "six engines");
+const engines = listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id));
+assert.equal(engines.length, runEngines.length || 6, "every engine asked for");
 for (const e of engines) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);

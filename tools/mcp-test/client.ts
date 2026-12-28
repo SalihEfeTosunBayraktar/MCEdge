@@ -2,7 +2,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { listEngines } from "../../src/engines/registry.ts";
+import { fastRuns } from "../fast-run/launch.ts";
 import { sharedToolchains } from "../shared-toolchains.ts";
 
 const REPO = resolve(import.meta.dirname, "..", "..");
@@ -21,10 +23,11 @@ export interface Mcp {
 /**
  * The server: `node src/cli.ts mcp <dir>` from this checkout, or with MCEDGE_MCP_EXE set an installed or packaged app's
  * exe run as Node on its bundled CLI, the command the app's Connect an AI agent dialog gives (Q201).
+ * From the checkout its game servers start without Gradle (tools/fast-run, Q528); MCEDGE_TEST_FAST=0 keeps Gradle.
  */
 function serverCommand(projectDir: string, flags: string[]): { command: string; args: string[]; env?: Record<string, string> } {
   const exe = process.env.MCEDGE_MCP_EXE;
-  if (!exe) return { command: process.execPath, args: ["src/cli.ts", "mcp", projectDir, ...flags] };
+  if (!exe) return { command: process.execPath, args: [...(fastRuns() ? ["--import", pathToFileURL(join(REPO, "tools", "fast-run", "server.ts")).href] : []), "src/cli.ts", "mcp", projectDir, ...flags] };
   return { command: exe, args: [join(dirname(exe), "resources", "app.asar", "out", "cli", "index.js"), "mcp", projectDir, ...flags], env: { ELECTRON_RUN_AS_NODE: "1" } };
 }
 
@@ -37,6 +40,7 @@ export async function connect(projectDir: string, env?: Record<string, string>, 
   // and without GRADLE_USER_HOME a run with a Gradle home of its own would download into the user's.
   const toolchains = sharedToolchains();
   const extra = { MCEDGE_ALLOW_HEADLESS_RUNS: "1", MCEDGE_ACTIVE_ENGINES: process.env.MCEDGE_ACTIVE_ENGINES ?? "all", ...(toolchains ? { MCEDGE_TOOLCHAINS: toolchains } : {}),
+    ...Object.fromEntries(["MCEDGE_TEST_LAUNCH_DIR", "MCEDGE_TEST_WORLD", "MCEDGE_TEST_RECORD", "MCEDGE_TEST_REPLAY", "MCEDGE_TEST_CHECK"].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))),
     ...(process.env.GRADLE_USER_HOME ? { GRADLE_USER_HOME: process.env.GRADLE_USER_HOME } : {}), ...server.env, ...env };
   await client.connect(new StdioClientTransport({ command: server.command, args: server.args, cwd: REPO, stderr: "inherit",
     ...(Object.keys(extra).length ? { env: { ...getDefaultEnvironment(), ...extra } } : {}) }));

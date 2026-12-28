@@ -6,10 +6,15 @@ import { DEPENDENCIES, type Dependency } from "../procedures/model.ts";
 import { compileScope, globalVars, syncsVariables, type FieldUse } from "../procedures/project.ts";
 import { BLOCK_PLACE_LISTENERS, HOE_USE_LISTENERS } from "../procedures/triggers.ts";
 import { FABRIC_HOOKS, hookMixins, hookSource, usedHooks } from "../procedures/fabricHooks.ts";
+import { itemPathSource } from "./itemTransport.ts";
 import { structurePartSource } from "./structures.ts";
 import { blockDataHolderSource, blockPlaceEventsSource, blockPlaceMixin, helperSources, hoeUseEventsSource, hoeUseMixin, networkSources, procedureSources, registrationSource, SYNC_SEGMENT, variablesSource, type JavaSource } from "../procedures/runtime.ts";
 import { elementTriggers, GLOBAL_TRIGGERS_BY_ID, triggerCode, type ElementTrigger, type ElementTriggerCtx } from "../procedures/triggers.ts";
 import { commonTag } from "./commonTags.ts";
+import { travelSource, travelTick, usesTravel } from "./entityTravel.ts";
+import { cameraClientInit, cameraEffectsMixin, cameraSegments, cameraSources, usesCamera } from "./cameraEffects.ts";
+import { riderLockClientInit, riderLockInit, riderLockMixin, riderLockSegment, riderLockSources, usesRiderLock } from "./riderLock.ts";
+import { entityAnimationsSource, unknownAnimations, usesEntityAnimations } from "./mob/animations.ts";
 import { bubbleClientInit, bubbleRenderMixin, bubbleRenderSource, bubbleSegment, bubblesSource, bubbleTick, usesBubbles } from "./bubbles.ts";
 import { hologramClientInit, hologramRenderSource, hologramSegment, hologramsSource, hologramTick, usesHolograms } from "./holograms.ts";
 import { hologramSignRendererSource, hologramSignScreenSource, hologramSignsSource, signClientInit, signSegments, usesHologramSigns } from "./hologramSigns.ts";
@@ -17,6 +22,9 @@ import { toastClientInit, toastRenderSource, toastSegment, toastsSource, usesToa
 import { guiSessionsClass, guiSessionsSource, sessionGuis, usesSessions } from "./guiSessions.ts";
 import { transitionsSource } from "./transitions.ts";
 import { radialClientInit, radialSegments, radialServerHooks, radialSources, radialUsed } from "./radial.ts";
+import { worldMapSegments, worldMapSettings, worldMapSources, worldMapTick, worldMapUsed } from "./worldMap.ts";
+import { worldMapClientInit } from "./worldMapClient.ts";
+import { isHover, isSeated } from "./mob/vehicle.ts";
 import { pascal } from "./java.ts";
 import type { GenEnv } from "./typeModule.ts";
 
@@ -38,14 +46,20 @@ export interface ProcedureBuild {
   mixins: { id: string; code: string; client?: boolean }[];
   /** Whether the mod has the bubble runtime (<Mod>Bubbles), which reads bubbles.json. */
   bubbles: boolean;
+  /** The world map's runtime is written (Q518). */
+  worldMap: boolean;
+  /** Whether a procedure plays entity animations (Q517), so <Mod>EntityAnimations is there. */
+  entityAnimations: boolean;
   uses: FieldUse[];
   scope: CompileScope;
+  /** A procedure changes the damage of a hit (Q514): ProcedureHelpers has beginDamage / endDamage. */
+  changesDamage: boolean;
 }
 
 const builds = new WeakMap<object, Map<string, ProcedureBuild>>();
 
 export function procEnv(env: GenEnv): ProcEnv {
-  return { gen: env.mc, loader: env.loader, modId: env.modId, pkg: env.project.mod.package, modClass: `${pascal(env.modId)}Mod`, tag: (id) => commonTag(env, id), ...(env.probe?.profile ? { profile: true } : {}), ...(env.probe && !env.probe.profile ? { probe: true } : {}) };
+  return { gen: env.mc, loader: env.loader, modId: env.modId, pkg: env.project.mod.package, modClass: `${pascal(env.modId)}Mod`, tag: (id) => commonTag(env, id), element: (typeId, id) => env.generated[typeId]?.find((e) => e.id === id), ...(env.probe?.profile ? { profile: true } : {}), ...(env.probe && !env.probe.profile ? { probe: true } : {}) };
 }
 
 /**
@@ -87,6 +101,7 @@ function createBuild(env: GenEnv): ProcedureBuild {
     for (const issue of summarize(result.issues)) warnings.push(`procedure/${unit.id}: ${issue}`);
   }
   // Global triggers; client ones (Q300) are registered by the client initialisation.
+  const changesDamage = helpers.has("setDamageAmount");
   const triggers: string[] = [];
   const clientTriggers: string[] = [];
   for (const element of env.generated.procedure ?? []) {
@@ -101,15 +116,18 @@ function createBuild(env: GenEnv): ProcedureBuild {
     const imports = new ImportSet(penv.gen);
     const call = `${penv.pkg}.procedures.${unit.className}.execute(${unit.deps.map((d) => "%" + d).join(", ")})`;
     const text = code({
-      run: (deps, cancel) => {
+      changesDamage,
+      run: (deps, cancel, setAmount) => {
         const args = call.replace(/%(\w+)/g, (_, d: Dependency) => deps[d] ?? defaultValue(DEPENDENCIES[d].type === "world" ? undefined : (DEPENDENCIES[d].type as never), imports));
         // The cancel flag is scoped to this dispatch (Q281); finally keeps it balanced when the procedure throws.
         const h = `${penv.pkg}.procedures.ProcedureHelpers`;
-        return `boolean mcedgeCancel = ${h}.beginEvent();\ntry {\n${args};\n} finally {\nmcedgeCancel = ${h}.endEvent(mcedgeCancel);\n}${cancel ? `\nif (mcedgeCancel) {\n${cancel}\n}` : ""}`;
+        const damage = setAmount && changesDamage;
+        return `boolean mcedgeCancel = ${h}.beginEvent();\n${damage ? `float[] mcedgeOuter = ${h}.beginDamage();\nfloat mcedgeAmount = Float.NaN;\n` : ""}try {\n${args};\n} finally {\n${damage ? `mcedgeAmount = ${h}.endDamage(mcedgeOuter);\n` : ""}mcedgeCancel = ${h}.endEvent(mcedgeCancel);\n}${cancel ? `\nif (mcedgeCancel) {\n${cancel}\n}` : ""}${damage ? `\nif (!Float.isNaN(mcedgeAmount)) {\n${setAmount("mcedgeAmount")}\n}` : ""}`;
       },
     });
     if (text) (trigger.side === "client" ? clientTriggers : triggers).push(text);
   }
+  if (changesDamage && penv.gen === "1.16.5") triggers.push("ProcedureHelpers.incomingDamageEvents();");
   // Defaults of missing dependencies reference simple names; qualify the few that can appear.
   const qualified = triggers.map((t) => qualifyDefaults(t, penv));
   // Client registrations sit in the mod's client class (another package, one method): a hook's events class is named in full
@@ -121,14 +139,14 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
   const elementHooks = penv.loader === "fabric" ? elementFabricHooks(env) : new Set<string>();
   const hooks = penv.loader === "fabric" ? FABRIC_HOOKS.filter((h) => usedHooks([...qualified, ...qualifiedClient]).includes(h) || elementHooks.has(h.id)) : [];
   const vars = env.project.variables.map((v) => ({ ...globalVars(project).get(v.name)!, initial: v.initial, scope: v.scope }));
-  // The runtime is written for procedures, and for radial menus and hologram signs even in a mod without any.
+  // The runtime is written for procedures, and for radial menus, the world map and hologram signs even in a mod without any.
   const signs = usesHologramSigns(env);
-  const hasProcedures = compiled.size > 0 || (env.generated.radial_menu?.length ?? 0) > 0 || signs;
+  const hasProcedures = compiled.size > 0 || (env.generated.radial_menu?.length ?? 0) > 0 || (env.generated.world_map?.length ?? 0) > 0 || signs;
   if (signs) segments.push(...signSegments(penv));
   const listensToPlace = qualified.some((t) => t.includes(BLOCK_PLACE_LISTENERS));
   const listensToHoe = qualified.some((t) => t.includes(HOE_USE_LISTENERS));
   const syncsVars = syncsVariables(project);
-  // GUI labels whose text procedure runs on the server: the menu sends each text when it changes (KUYRUK 105).
+  // GUI labels and bars whose procedure runs on the server: the menu sends each text when it changes (KUYRUK 105, Q516).
   const syncsGuiText = (env.generated.gui ?? []).some((g) => guiServerTexts(g, scope).length > 0);
   if (syncsGuiText) segments.push({ name: GUI_TEXT_SEGMENT, path: "gui_text", direction: "toClient", fields: [{ name: "menu", type: "number" }, { name: "index", type: "number" }, { name: "text", type: "text" }], method: "receive", owner: guiTextClass(penv) });
   // Session GUIs (Q205): each menu sends its session's id and values to its player when they change.
@@ -147,6 +165,21 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
     segments.push(bubbleSegment(penv));
     qualified.push(bubbleTick(penv));
   }
+  // Entity animations (Q517): what procedures play on living entities with their own model.
+  const entityAnimations = usesEntityAnimations(penv, procedureCode);
+  if (entityAnimations) warnings.push(...unknownAnimations(env, (env.generated.procedure ?? []).filter((e) => compiled.has(e.id))));
+  // Moving entities to another dimension (Q520).
+  const travels = usesTravel(penv, procedureCode);
+  if (travels && penv.gen === "1.16.5") qualified.push(travelTick(penv));
+  // Riders who cannot get off by sneaking (Q523): a mixin, on 1.16.5 events and a packet.
+  const locksRiders = usesRiderLock(procedureCode);
+  if (locksRiders && penv.gen === "1.16.5") {
+    segments.push(riderLockSegment(penv));
+    qualified.push(...riderLockInit(penv));
+  }
+  // Camera shake, flash and fade (Q521): packets the client plays.
+  const camera = usesCamera(penv, procedureCode);
+  if (camera) segments.push(...cameraSegments(penv));
   // Holograms (Q288): placed by procedures, kept on the server and sent to each dimension's clients.
   const holograms = usesHolograms(penv, procedureCode);
   if (holograms) {
@@ -156,6 +189,13 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
   // Toasts (Q289): sent to players by procedures, drawn on each client's HUD.
   const toasts = usesToasts(penv, procedureCode);
   if (toasts) segments.push(toastSegment(penv));
+  // The world map (Q518): waypoints kept and sent by the server, the picture painted by each client.
+  const worldMap = worldMapUsed(env, procedureCode, qualified);
+  if (worldMap) {
+    segments.push(...worldMapSegments(penv));
+    qualified.push(worldMapTick(penv));
+    if (!env.generated.world_map?.length) warnings.push("the map blocks and the waypoint trigger need a World map element: without one there is no minimap and no key, only the Open map block");
+  }
   if (syncsVars) segments.push({ name: SYNC_SEGMENT, path: "variables_sync", direction: "toClient", fields: [{ name: "scope", type: "number" }, { name: "data", type: "tag" }], method: "receive", owner: `${penv.pkg}.procedures.${penv.modClass}Variables` });
   const sources: JavaSource[] = [];
   const init: string[] = [];
@@ -164,6 +204,8 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
     for (const c of compiled.values()) sources.push(...procedureSources(penv, c));
     sources.push(...helperSources(penv, helpers));
     if (penv.gen !== "1.16.5") sources.push(blockDataHolderSource(penv.pkg));
+    // The blocks about carried stacks (Q472) ask the block entity through an interface.
+    if ([...helpers].some((name) => name.startsWith("transport"))) sources.push(itemPathSource(env));
     // The structure blocks (Q441) read the controller and member block entities through their interface.
     if (helpers.has("structureFormed") || helpers.has("structureMembers")) sources.push(structurePartSource(env));
     sources.push(...networkSources(penv, segments));
@@ -174,8 +216,18 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
     if (bubbles) sources.push(bubblesSource(penv), bubbleRenderSource(penv));
     if (holograms) sources.push(hologramsSource(penv), hologramRenderSource(penv));
     if (toasts) sources.push(toastsSource(penv), toastRenderSource(penv));
+    if (entityAnimations) sources.push(entityAnimationsSource(penv));
+    if (travels) sources.push(travelSource(penv, { seats: (env.generated.living_entity ?? []).some(isSeated), animations: entityAnimations }));
+    if (camera) sources.push(...cameraSources(penv));
+    if (locksRiders && penv.gen === "1.16.5") sources.push(...riderLockSources(penv, (env.generated.living_entity ?? []).some(isHover)));
     if (signs) sources.push(hologramSignsSource(penv), hologramSignScreenSource(penv), hologramSignRendererSource(penv));
     if (radial) sources.push(...radialSources(env, penv, (id, deps, returns) => callIn({ env: penv, compiled, scope, warnings }, id, deps, "radial_menu", returns)));
+    if (worldMap) {
+      const { element } = worldMapSettings(env);
+      const condition = typeof element?.displayCondition === "string" && element.displayCondition
+        ? callIn({ env: penv, compiled, scope, warnings }, element.displayCondition, { x: "player.getX()", y: "player.getY()", z: "player.getZ()", world: penv.gen === "1.16.5" ? "player.level" : "player.level()", entity: "player" }, `world_map/${element.id}`, "logic") : undefined;
+      sources.push(...worldMapSources(env, penv, condition));
+    }
     sources.push(registrationSource(penv, qualified, usesQueue, vars.some((v) => v.player), syncsVars, [...helpers].some((name) => /^(set)?[eE]ntitySaved/.test(name))));
     if (listensToPlace) sources.push(blockPlaceEventsSource(penv.pkg));
     if (listensToHoe) sources.push(hoeUseEventsSource(penv.pkg));
@@ -188,10 +240,15 @@ ${qualifyDefaults(t, penv).replace(/\b(\w+Events)\.LISTENERS/g, `${penv.pkg}.pro
     if (bubbles) clientInit.push(...bubbleClientInit(penv));
     if (holograms) clientInit.push(...hologramClientInit(penv));
     if (toasts) clientInit.push(...toastClientInit(penv));
+    if (camera) clientInit.push(...cameraClientInit(penv));
+    if (locksRiders && penv.gen === "1.16.5") clientInit.push(...riderLockClientInit(penv));
     if (signs) clientInit.push(...signClientInit(env, penv));
     if (radial) clientInit.push(...radialClientInit(penv));
+    if (worldMap) clientInit.push(...worldMapClientInit(penv));
   }
-  return { env: penv, compiled, sources, init, clientInit, warnings, uses, scope, bubbles: bubbles && hasProcedures, mixins: [...(listensToPlace ? [blockPlaceMixin(penv.pkg, env.modId)] : []), ...(listensToHoe ? [hoeUseMixin(penv.pkg, env.modId)] : []),
+  return { env: penv, compiled, sources, init, clientInit, warnings, uses, scope, changesDamage, bubbles: bubbles && hasProcedures, worldMap: worldMap && hasProcedures, entityAnimations, mixins: [...(listensToPlace ? [blockPlaceMixin(penv.pkg, env.modId)] : []), ...(listensToHoe ? [hoeUseMixin(penv.pkg, env.modId)] : []),
+    ...(camera && penv.loader === "fabric" ? [cameraEffectsMixin(penv)] : []),
+    ...(locksRiders && penv.gen !== "1.16.5" ? [riderLockMixin(penv)] : []),
     ...(bubbles && hasProcedures && penv.loader === "fabric" ? [bubbleRenderMixin(penv)] : []),
     ...(hasProcedures ? hooks.flatMap((hook) => hookMixins(penv.pkg, env.modId, hook, penv.gen)) : [])] };
 }
@@ -211,24 +268,30 @@ function elementFabricHooks(env: GenEnv): Set<string> {
   return ids;
 }
 
-/** Packet carrying a server-computed GUI label text: menu container id, widget index, text. */
+/** Packet carrying a server-computed GUI label text or bar number: menu container id, index, text. */
 export const GUI_TEXT_SEGMENT = "GuiTextSync";
 /** Packet carrying a session menu's session id and values (Q205): menu container id, session id, values. */
 export const GUI_SESSION_SEGMENT = "GuiSessionSync";
 
-/** Client class holding the label texts the open menu's server sent. */
+/** Client class holding the label texts and bar numbers the open menu's server sent. */
 const guiTextClass = (env: ProcEnv) => `${env.pkg}.procedures.client.${env.modClass}GuiText`;
 
-/** Widget indexes and procedure ids of a GUI's labels whose text procedure runs on the server. */
-export function guiServerTexts(gui: Element, scope: CompileScope): { index: number; procedure: string }[] {
+/** A bar's number procedures (Q516), and the index each one's synced number has: the widget's for the value, a negative one for the maximum. */
+export const BAR_PROCEDURES = ["valueProcedure", "maxProcedure"] as const;
+export const barIndex = (widget: number, key: (typeof BAR_PROCEDURES)[number]) => (key === "valueProcedure" ? widget : -1 - widget);
+
+/** The label texts and bar numbers of a GUI whose procedure runs on the server: the index they are sent under and the procedure. */
+export function guiServerTexts(gui: Element, scope: CompileScope): { index: number; procedure: string; returns?: "number" }[] {
   const widgets = (Array.isArray(gui.components) ? gui.components : []) as Record<string, unknown>[];
+  const onServer = (id: unknown): id is string => typeof id === "string" && scope.procedures.get(id)?.home === "server";
   return widgets.flatMap((w, index) => {
+    if (w.kind === "bar") return BAR_PROCEDURES.flatMap((key) => (onServer(w[key]) ? [{ index: barIndex(index, key), procedure: w[key] as string, returns: "number" as const }] : []));
     const id = w.textProcedure;
-    return w.kind === "label" && typeof id === "string" && scope.procedures.get(id)?.home === "server" ? [{ index, procedure: id }] : [];
+    return w.kind === "label" && onServer(id) ? [{ index, procedure: id }] : [];
   });
 }
 
-/** Client read of a synced label text, for the screen. */
+/** Client read of a synced label text or bar number ("" until it arrives), for the screen. */
 export function guiTextRead(env: GenEnv, menu: string, index: number): string {
   return `${guiTextClass(procEnv(env))}.text(${menu}, ${index})`;
 }

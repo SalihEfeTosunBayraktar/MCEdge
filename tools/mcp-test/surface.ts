@@ -135,6 +135,15 @@ try {
     { kind: "state_image", x: 0, y: 0 }, { kind: "image", x: 0, y: 0, image: "textures/ruby.png", updateTicks: 2 }] }, true);
   assert(String(badState).includes("state 0 image \"textures/nope.png\" not in the project") && String(badState).includes("state 0: no procedure \"nope\"")
     && String(badState).includes("1: a state_image needs states") && String(badState).includes("2: states, stateValue"), `state_image checks: ${badState}`);
+  // Q516: a bar, its number procedures are references; checks on its keys, image and procedures; overlays take one.
+  const bar = { kind: "bar", x: 8, y: 8, width: 80, height: 6, valueProcedure: "lamp_on", value: 25, maximum: 50, direction: "left", image: "textures/ruby.png", background: "#000000", backgroundOpacity: 60, smooth: true };
+  await mcp.call("write_gui_layout", { type: "gui", id: "forge_gui", widgets: [bar] });
+  const barred = (await mcp.call("read_gui_layout", { type: "gui", id: "forge_gui" })).widgets[0];
+  assert(JSON.stringify(barred) === JSON.stringify({ ...barred, ...bar }), `bar written and read: ${JSON.stringify(barred)}`);
+  assert(JSON.stringify(await mcp.call("find_references", { type: "procedure", id: "lamp_on" })).includes("valueProcedure"), "a bar's value procedure is a reference");
+  const badBar = await mcp.call("write_gui_layout", { type: "gui", id: "forge_gui", widgets: [{ ...bar, image: "textures/nope.png", maxProcedure: "nope", backgroundPadding: 2 }, { kind: "image", x: 0, y: 0, image: "textures/ruby.png", smooth: true }] }, true);
+  assert(String(badBar).includes("0: image \"textures/nope.png\" not in the project") && String(badBar).includes("0: no procedure \"nope\"")
+    && String(badBar).includes("0: backgroundPadding is for labels only") && String(badBar).includes("1: valueProcedure, value"), `bar checks: ${badBar}`);
   const dupSlot = await mcp.call("write_gui_layout", { type: "gui", id: "forge_gui", widgets: [{ kind: "slot", x: 0, y: 0, id: 0 }, { kind: "slot", x: 20, y: 0, id: 0 }] }, true);
   assert(String(dupSlot).includes("used twice"), "duplicate slot index refused");
   // Q203: a GUI's onSlotChanged procedure, given the slot id, is in the schema; update_element sets it.
@@ -146,7 +155,7 @@ try {
   assert(JSON.stringify(await mcp.call("find_references", { type: "procedure", id: "on_craft" })).includes("onSlotChanged"), "onSlotChanged is a reference");
   await mcp.call("create_element", { type: "overlay", id: "hud" });
   const overlayButton = await mcp.call("write_gui_layout", { type: "overlay", id: "hud", widgets: [{ kind: "button", x: 0, y: 0 }] }, true);
-  assert(String(overlayButton).includes("labels, images and state images only"), "overlays refuse buttons");
+  assert(String(overlayButton).includes("labels, images, state images and bars only"), "overlays refuse buttons");
   // KUYRUK 170: anchors and scale modes, as the generated code places the widgets.
   await mcp.call("write_gui_layout", { type: "overlay", id: "hud", widgets: [
     { kind: "label", x: 4, y: 4, text: "Hi", anchor: "top_left" }, { kind: "image", x: 400, y: 220, width: 16, height: 16, image: "textures/item/sapphire.png", anchor: "bottom_right" },
@@ -161,7 +170,7 @@ try {
   await mcp.call("write_gui_layout", { type: "overlay", id: "hud", widgets: [{ kind: "label", x: 4, y: 4, text: "Hi", background: "#000000", backgroundOpacity: 40, backgroundPadding: 2 }] });
   assert((await mcp.call("read_gui_layout", { type: "overlay", id: "hud" })).widgets[0].backgroundOpacity === 40, "write_gui_layout keeps a label background");
   const badBackground = await mcp.call("write_gui_layout", { type: "overlay", id: "hud", widgets: [{ kind: "image", x: 0, y: 0, image: "textures/item/sapphire.png", background: "#000000" }] }, true);
-  assert(String(badBackground).includes("labels only"), "background refused on an image");
+  assert(String(badBackground).includes("labels and bars only"), "background refused on an image");
   // KUYRUK 183: a centred label stands around its point, also in overlay_layout.
   await mcp.call("create_element", { type: "overlay", id: "hud2" });
   await mcp.call("write_gui_layout", { type: "overlay", id: "hud2", widgets: [{ kind: "label", x: 200, y: 100, text: "Mid", align: "center" }] });

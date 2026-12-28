@@ -108,9 +108,8 @@ public final class ${cls} {
   };
 }
 
-/** The HUD hook per engine: calls draw(g) once a frame after the vanilla HUD. */
-function hookMethods(env: ProcEnv): string {
-  const cls = `${env.modClass}ToastRender`;
+/** The HUD hook per engine: calls draw(g) once a frame after the vanilla HUD. `id` names the layer where a loader wants one. */
+export function hookMethods(env: ProcEnv, id = "toasts"): string {
   if (env.gen === "1.16.5") {
     return `    public static void register() {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, net.minecraftforge.client.event.RenderGameOverlayEvent.Post.class, event -> {
@@ -121,7 +120,7 @@ function hookMethods(env: ProcEnv): string {
   const register = env.loader === "neoforge"
     ? "net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.client.event.RenderGuiEvent.Post.class, event -> draw(event.getGuiGraphics()));"
     : env.gen === "26.3"
-      ? `net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.parse(${JSON.stringify(`${env.modId}:toasts`)}), (g, delta) -> draw(g));`
+      ? `net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(net.minecraft.resources.Identifier.parse(${JSON.stringify(`${env.modId}:${id}`)}), (g, delta) -> draw(g));`
       : "net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((g, delta) -> draw(g));";
   return `    /** After the vanilla HUD. */
     public static void register() {
@@ -130,7 +129,7 @@ function hookMethods(env: ProcEnv): string {
 }
 
 /** GUI drawing calls that differ between generations. */
-function guiNames(env: ProcEnv) {
+export function guiNames(env: ProcEnv) {
   const N = storeNames(env);
   if (env.gen === "1.16.5") {
     return {

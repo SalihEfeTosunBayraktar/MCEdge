@@ -48,7 +48,8 @@ export async function runProbe(host: ProbeHost, engineDir: string, scenario: Sce
   if (scenario.freshWorld) removeDevWorld(engineDir);
   writeScenario(engineDir, scenario);
   // Its own free port (Q427): probe runs of other agents or worktrees, or the user's server, may hold 25565 at the same time.
-  const restorePort = await useFreeServerPort(engineDir);
+  // Q510: from 1.21.2 on a server without players pauses after a minute, and a scenario may have none.
+  const restorePort = await useFreeServerPort(engineDir, { "pause-when-empty-seconds": "0" });
   try {
     await host.start();
     const deadline = Date.now() + timeoutSeconds * 1000;

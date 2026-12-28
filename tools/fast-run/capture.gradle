@@ -1,0 +1,43 @@
+// Writes how Gradle compiles the project and starts its server to build/mcedge-launch.json, without starting the server.
+// Used by tools/fast-run/launch.ts (Q528), which then does both itself.
+import groovy.json.JsonOutput
+
+class McedgeLaunch { static Map data = [:] }
+def paths = { files -> files.collect { it.absolutePath } }
+allprojects {
+  tasks.withType(JavaCompile).matching { it.name == 'compileJava' }.configureEach { task ->
+    // Always runs, so its settings are always recorded.
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    doFirst {
+      McedgeLaunch.data.compile = [
+        javac: task.javaCompiler.get().executablePath.asFile.absolutePath,
+        classpath: paths(task.classpath.files),
+        processorPath: task.options.annotationProcessorPath ? paths(task.options.annotationProcessorPath.files) : [],
+        args: task.options.allCompilerArgs.collect { it.toString() },
+        encoding: task.options.encoding,
+        release: task.options.release.orNull,
+        source: task.sourceCompatibility, target: task.targetCompatibility,
+        output: task.destinationDirectory.get().asFile.absolutePath,
+      ]
+    }
+  }
+  tasks.withType(JavaExec).matching { it.name == 'runServer' }.configureEach { task ->
+    // Registered first, so it runs after the plugin's own doFirst actions; the server itself does not start.
+    doFirst {
+      def own = System.getenv()
+      McedgeLaunch.data.run = [
+        java: task.javaLauncher.orNull?.executablePath?.asFile?.absolutePath ?: task.executable,
+        jvmArgs: task.allJvmArgs.collect { it.toString() }.findAll { !it.startsWith('-Dmcedge.run=') },
+        // ModDevGradle adds its class path only while the task starts the game.
+        classpath: paths(task.classpath.files) + (task.hasProperty('classpathProvider') ? paths(task.classpathProvider.files) : []),
+        main: task.mainClass.get(),
+        args: (task.args ?: []).collect { it.toString() } + task.argumentProviders.collectMany { it.asArguments().collect { a -> a.toString() } },
+        env: task.environment.findAll { k, v -> own[k] != v?.toString() }.collectEntries { k, v -> [(k): v.toString()] },
+        resources: project.sourceSets.main.output.resourcesDir.absolutePath,
+      ]
+      new File(project.projectDir, 'build/mcedge-launch.json').setText(JsonOutput.prettyPrint(JsonOutput.toJson(McedgeLaunch.data)), 'UTF-8')
+      throw new StopExecutionException()
+    }
+  }
+}

@@ -62,6 +62,7 @@ const KNOWN: CatalogEntry[] = [
   { typeId: "tool", key: "t", group: "blocks", sprite: "pick", label: "tool" },
   { typeId: "villager_profession", key: "", group: "entities", sprite: "villager", label: "villagerProfession" },
   { typeId: "villager_trade", key: "", group: "entities", sprite: "emerald", label: "villagerTrade" },
+  { typeId: "world_map", key: "", group: "interface", sprite: "gui", label: "worldMap" },
 ];
 
 const FALLBACK_SPRITE: SpriteName = "cmd";

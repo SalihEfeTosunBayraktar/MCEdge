@@ -1,9 +1,10 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Scenario, ScenarioStep } from "../build/scenario.ts";
 import EN from "../../config/ui-strings/en.json" with { type: "json" };
 import { ROOT } from "../paths.ts";
 import { applyBatch, fillPairs, replaceText, templateToOps, type BatchOp, type BatchResult, type ElementTemplate } from "./batch.ts";
+import { loadProject, saveModInfo } from "./storage.ts";
 import { UserError } from "../userError.ts";
 
 /**
@@ -32,6 +33,8 @@ interface GalleryFile {
 /** A starter's own file: an element template, its textures (files of its folder -> project textures/), its smoke scenario. */
 export interface StarterFile extends Pick<ElementTemplate, "params" | "elements"> {
   id: string;
+  /** Project add-ons its elements use; adding the starter turns them on. */
+  addons?: string[];
   textures: { from: string; to: string }[];
   /** Steps of the smoke test; {{mod}} is the mod id, the other placeholders the starter's parameters. */
   scenario: ScenarioStep[];
@@ -109,7 +112,8 @@ export function starterScenario(id: string, params: Record<string, string>, modI
 
 /**
  * Adds a starter to a project as one atomic batch (checked like batch_elements). Its textures go in first, because the
- * check wants them there, and are taken out again when the batch is not applied (or is a dry run). A texture file that
+ * check wants them there, and are taken out again when the batch is not applied (or is a dry run); the same goes for the
+ * add-ons it turns on. A texture file that
  * already exists is never replaced: the batch is refused instead.
  */
 export function applyStarter(dir: string, id: string, params: Record<string, string>, options: { folder?: string; dryRun?: boolean; allowProblems?: boolean } = {}): BatchResult & { textures: string[] } {
@@ -118,11 +122,19 @@ export function applyStarter(dir: string, id: string, params: Record<string, str
   if (taken.length) throw new UserError("error.starter.taken", { names: taken.map((t) => t.to).join(", ") });
   mkdirSync(join(dir, "textures"), { recursive: true });
   for (const t of textures) copyFileSync(t.from, join(dir, t.to));
+  const modFile = join(dir, "mcedge.json");
+  const before = readFileSync(modFile);
+  const { mod } = loadProject(dir);
+  const addons = (loadStarter(id).addons ?? []).filter((addon) => !mod.addons?.includes(addon));
+  if (addons.length) saveModInfo(dir, { ...mod, addons: [...(mod.addons ?? []), ...addons] });
   let result: BatchResult | undefined;
   try {
     result = applyBatch(dir, starterOps(id, params, options.folder), { dryRun: options.dryRun, allowProblems: options.allowProblems });
   } finally {
-    if (!result?.applied) for (const t of textures) rmSync(join(dir, t.to), { force: true });
+    if (!result?.applied) {
+      for (const t of textures) rmSync(join(dir, t.to), { force: true });
+      if (addons.length) writeFileSync(modFile, before);
+    }
   }
   return { ...result, textures: result.applied ? textures.map((t) => t.to) : [] };
 }

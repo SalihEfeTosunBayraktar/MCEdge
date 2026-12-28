@@ -106,7 +106,7 @@ const KEY = animationKey("open");
 assert.equal(KEY, ("open".split("").reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 0)) & 0xffff);
 assert.equal(animationKey("open"), 3417674 & 0xffff, "Java \"open\".hashCode() is 3417674");
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const gen = e.minecraft === "1.16.5" ? "1.16.5" : e.minecraft === "26.3" ? "26.3" : "1.21.5";
   assert.ok(generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric").has("block_play_animation"), `${e.id}: block_play_animation is generated`);
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });

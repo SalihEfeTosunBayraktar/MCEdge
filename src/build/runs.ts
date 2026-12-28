@@ -90,13 +90,13 @@ export function testServerPort(projectDir: string): number {
  * Points the server of a tool's own run at a free loopback port: the publish smoke server (Q344) and the probe servers
  * of run_scenario / tick_profile (Q427). With the port of run/server.properties (25565 by default) any other server on
  * the machine, e.g. the user's test server or another agent's probe run, makes it fail to bind. Returns a function that
- * puts the user's file back (or removes it when there was none).
+ * puts the user's file back (or removes it when there was none). `extra`: other properties of that run's server.
  */
-export async function useFreeServerPort(projectDir: string): Promise<() => void> {
+export async function useFreeServerPort(projectDir: string, extra: Record<string, string> = {}): Promise<() => void> {
   const file = join(projectDir, "run", "server.properties");
   const original = existsSync(file) ? readFileSync(file, "utf8") : undefined;
-  const lines = (original ?? "").split(/\r?\n/).filter((l) => l && !/^(server-port|server-ip)=/.test(l));
-  writeFileSync(file, [...lines, `server-port=${await freePort()}`, "server-ip=127.0.0.1"].join("\n") + "\n");
+  const lines = (original ?? "").split(/\r?\n/).filter((l) => l && !/^(server-port|server-ip)=/.test(l) && !(l.split("=")[0] in extra));
+  writeFileSync(file, [...lines, `server-port=${await freePort()}`, "server-ip=127.0.0.1", ...Object.entries(extra).map(([key, value]) => `${key}=${value}`)].join("\n") + "\n");
   return () => (original === undefined ? rmSync(file, { force: true }) : writeFileSync(file, original));
 }
 

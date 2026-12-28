@@ -1,0 +1,1030 @@
+{
+  "$schema": "../../schemas/element-type.schema.json",
+  "id": "world_map",
+  "folder": "world_maps",
+  "name": "World map",
+  "icon": "map",
+  "langKey": null,
+  "description": "A minimap on the screen and a large map a key opens, filled in as the player explores, with waypoints players and procedures add. One per project.",
+  "pages": [
+    {
+      "id": "map",
+      "title": "Map",
+      "groups": [
+        {
+          "title": "Minimap",
+          "fields": [
+            {
+              "key": "minimap",
+              "type": "boolean",
+              "label": "Show the minimap",
+              "default": true,
+              "help": "Off: only the large map."
+            },
+            {
+              "key": "anchor",
+              "type": "select",
+              "label": "Place",
+              "default": "top_right",
+              "help": "The corner or edge of the screen it sits at.",
+              "options": [
+                {
+                  "value": "top_left",
+                  "label": "Top left"
+                },
+                {
+                  "value": "top",
+                  "label": "Top"
+                },
+                {
+                  "value": "top_right",
+                  "label": "Top right"
+                },
+                {
+                  "value": "left",
+                  "label": "Left"
+                },
+                {
+                  "value": "center",
+                  "label": "Center"
+                },
+                {
+                  "value": "right",
+                  "label": "Right"
+                },
+                {
+                  "value": "bottom_left",
+                  "label": "Bottom left"
+                },
+                {
+                  "value": "bottom",
+                  "label": "Bottom"
+                },
+                {
+                  "value": "bottom_right",
+                  "label": "Bottom right"
+                }
+              ],
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            },
+            {
+              "key": "offsetX",
+              "type": "integer",
+              "label": "Distance across (pixels)",
+              "default": 6,
+              "help": "From that corner or edge, in GUI pixels.",
+              "min": 0,
+              "max": 400,
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            },
+            {
+              "key": "offsetY",
+              "type": "integer",
+              "label": "Distance down (pixels)",
+              "default": 6,
+              "min": 0,
+              "max": 400,
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            },
+            {
+              "key": "size",
+              "type": "integer",
+              "label": "Size (pixels)",
+              "default": 96,
+              "help": "Side of the square in GUI pixels; at most half the screen.",
+              "min": 48,
+              "max": 192,
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            },
+            {
+              "key": "zoom",
+              "type": "select",
+              "label": "Zoom at the start",
+              "default": "1",
+              "help": "Players change it on the large map.",
+              "options": [
+                {
+                  "value": "0.5",
+                  "label": "Half a block per pixel"
+                },
+                {
+                  "value": "1",
+                  "label": "1 block per pixel"
+                },
+                {
+                  "value": "2",
+                  "label": "2 blocks per pixel"
+                },
+                {
+                  "value": "4",
+                  "label": "4 blocks per pixel"
+                }
+              ]
+            },
+            {
+              "key": "frameColor",
+              "type": "color",
+              "label": "Frame color",
+              "default": "#202020",
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            },
+            {
+              "key": "showCoordinates",
+              "type": "boolean",
+              "label": "Show coordinates",
+              "default": true,
+              "help": "The player's X, Y and Z under the minimap.",
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            }
+          ]
+        },
+        {
+          "title": "Opening",
+          "fields": [
+            {
+              "key": "openKey",
+              "type": "select",
+              "label": "Key of the large map",
+              "default": "M",
+              "help": "Players can change it in the controls menu. None: only the Open map block opens it.",
+              "options": [
+                {
+                  "value": "NONE",
+                  "label": "None"
+                },
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                },
+                {
+                  "value": "5",
+                  "label": "5"
+                },
+                {
+                  "value": "6",
+                  "label": "6"
+                },
+                {
+                  "value": "7",
+                  "label": "7"
+                },
+                {
+                  "value": "8",
+                  "label": "8"
+                },
+                {
+                  "value": "9",
+                  "label": "9"
+                },
+                {
+                  "value": "A",
+                  "label": "A"
+                },
+                {
+                  "value": "ADD",
+                  "label": "Add"
+                },
+                {
+                  "value": "APOSTROPHE",
+                  "label": "Apostrophe"
+                },
+                {
+                  "value": "B",
+                  "label": "B"
+                },
+                {
+                  "value": "BACK",
+                  "label": "Back"
+                },
+                {
+                  "value": "BACKSLASH",
+                  "label": "Backslash"
+                },
+                {
+                  "value": "C",
+                  "label": "C"
+                },
+                {
+                  "value": "D",
+                  "label": "D"
+                },
+                {
+                  "value": "DECIMAL",
+                  "label": "Decimal"
+                },
+                {
+                  "value": "DELETE",
+                  "label": "Delete"
+                },
+                {
+                  "value": "DIVIDE",
+                  "label": "Divide"
+                },
+                {
+                  "value": "DOWN",
+                  "label": "Down"
+                },
+                {
+                  "value": "E",
+                  "label": "E"
+                },
+                {
+                  "value": "END",
+                  "label": "End"
+                },
+                {
+                  "value": "EQUALS",
+                  "label": "Equals"
+                },
+                {
+                  "value": "ESCAPE",
+                  "label": "Escape"
+                },
+                {
+                  "value": "F",
+                  "label": "F"
+                },
+                {
+                  "value": "F1",
+                  "label": "F1"
+                },
+                {
+                  "value": "F10",
+                  "label": "F10"
+                },
+                {
+                  "value": "F11",
+                  "label": "F11"
+                },
+                {
+                  "value": "F12",
+                  "label": "F12"
+                },
+                {
+                  "value": "F13",
+                  "label": "F13"
+                },
+                {
+                  "value": "F14",
+                  "label": "F14"
+                },
+                {
+                  "value": "F15",
+                  "label": "F15"
+                },
+                {
+                  "value": "F16",
+                  "label": "F16"
+                },
+                {
+                  "value": "F17",
+                  "label": "F17"
+                },
+                {
+                  "value": "F18",
+                  "label": "F18"
+                },
+                {
+                  "value": "F19",
+                  "label": "F19"
+                },
+                {
+                  "value": "F2",
+                  "label": "F2"
+                },
+                {
+                  "value": "F3",
+                  "label": "F3"
+                },
+                {
+                  "value": "F4",
+                  "label": "F4"
+                },
+                {
+                  "value": "F5",
+                  "label": "F5"
+                },
+                {
+                  "value": "F6",
+                  "label": "F6"
+                },
+                {
+                  "value": "F7",
+                  "label": "F7"
+                },
+                {
+                  "value": "F8",
+                  "label": "F8"
+                },
+                {
+                  "value": "F9",
+                  "label": "F9"
+                },
+                {
+                  "value": "G",
+                  "label": "G"
+                },
+                {
+                  "value": "H",
+                  "label": "H"
+                },
+                {
+                  "value": "HOME",
+                  "label": "Home"
+                },
+                {
+                  "value": "I",
+                  "label": "I"
+                },
+                {
+                  "value": "INSERT",
+                  "label": "Insert"
+                },
+                {
+                  "value": "J",
+                  "label": "J"
+                },
+                {
+                  "value": "K",
+                  "label": "K"
+                },
+                {
+                  "value": "L",
+                  "label": "L"
+                },
+                {
+                  "value": "LCONTROL",
+                  "label": "Lcontrol"
+                },
+                {
+                  "value": "LEFT",
+                  "label": "Left"
+                },
+                {
+                  "value": "LSHIFT",
+                  "label": "Lshift"
+                },
+                {
+                  "value": "LWIN",
+                  "label": "Lwin"
+                },
+                {
+                  "value": "M",
+                  "label": "M"
+                },
+                {
+                  "value": "MINUS",
+                  "label": "Minus"
+                },
+                {
+                  "value": "N",
+                  "label": "N"
+                },
+                {
+                  "value": "NUMLOCK",
+                  "label": "Numlock"
+                },
+                {
+                  "value": "NUMPAD0",
+                  "label": "Numpad0"
+                },
+                {
+                  "value": "NUMPAD1",
+                  "label": "Numpad1"
+                },
+                {
+                  "value": "NUMPAD2",
+                  "label": "Numpad2"
+                },
+                {
+                  "value": "NUMPAD3",
+                  "label": "Numpad3"
+                },
+                {
+                  "value": "NUMPAD4",
+                  "label": "Numpad4"
+                },
+                {
+                  "value": "NUMPAD5",
+                  "label": "Numpad5"
+                },
+                {
+                  "value": "NUMPAD6",
+                  "label": "Numpad6"
+                },
+                {
+                  "value": "NUMPAD7",
+                  "label": "Numpad7"
+                },
+                {
+                  "value": "NUMPAD8",
+                  "label": "Numpad8"
+                },
+                {
+                  "value": "NUMPAD9",
+                  "label": "Numpad9"
+                },
+                {
+                  "value": "NUMPADCOMMA",
+                  "label": "Numpadcomma"
+                },
+                {
+                  "value": "NUMPADENTER",
+                  "label": "Numpadenter"
+                },
+                {
+                  "value": "NUMPADEQUALS",
+                  "label": "Numpadequals"
+                },
+                {
+                  "value": "O",
+                  "label": "O"
+                },
+                {
+                  "value": "P",
+                  "label": "P"
+                },
+                {
+                  "value": "PERIOD",
+                  "label": "Period"
+                },
+                {
+                  "value": "Q",
+                  "label": "Q"
+                },
+                {
+                  "value": "R",
+                  "label": "R"
+                },
+                {
+                  "value": "RCONTROL",
+                  "label": "Rcontrol"
+                },
+                {
+                  "value": "ENTER",
+                  "label": "Enter"
+                },
+                {
+                  "value": "RIGHT",
+                  "label": "Right"
+                },
+                {
+                  "value": "RSHIFT",
+                  "label": "Rshift"
+                },
+                {
+                  "value": "RWIN",
+                  "label": "Rwin"
+                },
+                {
+                  "value": "S",
+                  "label": "S"
+                },
+                {
+                  "value": "SCROLL",
+                  "label": "Scroll"
+                },
+                {
+                  "value": "SLASH",
+                  "label": "Slash"
+                },
+                {
+                  "value": "SPACE",
+                  "label": "Space"
+                },
+                {
+                  "value": "T",
+                  "label": "T"
+                },
+                {
+                  "value": "TAB",
+                  "label": "Tab"
+                },
+                {
+                  "value": "U",
+                  "label": "U"
+                },
+                {
+                  "value": "UP",
+                  "label": "Up"
+                },
+                {
+                  "value": "V",
+                  "label": "V"
+                },
+                {
+                  "value": "W",
+                  "label": "W"
+                },
+                {
+                  "value": "X",
+                  "label": "X"
+                },
+                {
+                  "value": "Y",
+                  "label": "Y"
+                },
+                {
+                  "value": "Z",
+                  "label": "Z"
+                }
+              ]
+            },
+            {
+              "key": "toggleKey",
+              "type": "select",
+              "label": "Key that shows or hides the minimap",
+              "default": "NONE",
+              "help": "Players can change it in the controls menu.",
+              "options": [
+                {
+                  "value": "NONE",
+                  "label": "None"
+                },
+                {
+                  "value": "0",
+                  "label": "0"
+                },
+                {
+                  "value": "1",
+                  "label": "1"
+                },
+                {
+                  "value": "2",
+                  "label": "2"
+                },
+                {
+                  "value": "3",
+                  "label": "3"
+                },
+                {
+                  "value": "4",
+                  "label": "4"
+                },
+                {
+                  "value": "5",
+                  "label": "5"
+                },
+                {
+                  "value": "6",
+                  "label": "6"
+                },
+                {
+                  "value": "7",
+                  "label": "7"
+                },
+                {
+                  "value": "8",
+                  "label": "8"
+                },
+                {
+                  "value": "9",
+                  "label": "9"
+                },
+                {
+                  "value": "A",
+                  "label": "A"
+                },
+                {
+                  "value": "ADD",
+                  "label": "Add"
+                },
+                {
+                  "value": "APOSTROPHE",
+                  "label": "Apostrophe"
+                },
+                {
+                  "value": "B",
+                  "label": "B"
+                },
+                {
+                  "value": "BACK",
+                  "label": "Back"
+                },
+                {
+                  "value": "BACKSLASH",
+                  "label": "Backslash"
+                },
+                {
+                  "value": "C",
+                  "label": "C"
+                },
+                {
+                  "value": "D",
+                  "label": "D"
+                },
+                {
+                  "value": "DECIMAL",
+                  "label": "Decimal"
+                },
+                {
+                  "value": "DELETE",
+                  "label": "Delete"
+                },
+                {
+                  "value": "DIVIDE",
+                  "label": "Divide"
+                },
+                {
+                  "value": "DOWN",
+                  "label": "Down"
+                },
+                {
+                  "value": "E",
+                  "label": "E"
+                },
+                {
+                  "value": "END",
+                  "label": "End"
+                },
+                {
+                  "value": "EQUALS",
+                  "label": "Equals"
+                },
+                {
+                  "value": "ESCAPE",
+                  "label": "Escape"
+                },
+                {
+                  "value": "F",
+                  "label": "F"
+                },
+                {
+                  "value": "F1",
+                  "label": "F1"
+                },
+                {
+                  "value": "F10",
+                  "label": "F10"
+                },
+                {
+                  "value": "F11",
+                  "label": "F11"
+                },
+                {
+                  "value": "F12",
+                  "label": "F12"
+                },
+                {
+                  "value": "F13",
+                  "label": "F13"
+                },
+                {
+                  "value": "F14",
+                  "label": "F14"
+                },
+                {
+                  "value": "F15",
+                  "label": "F15"
+                },
+                {
+                  "value": "F16",
+                  "label": "F16"
+                },
+                {
+                  "value": "F17",
+                  "label": "F17"
+                },
+                {
+                  "value": "F18",
+                  "label": "F18"
+                },
+                {
+                  "value": "F19",
+                  "label": "F19"
+                },
+                {
+                  "value": "F2",
+                  "label": "F2"
+                },
+                {
+                  "value": "F3",
+                  "label": "F3"
+                },
+                {
+                  "value": "F4",
+                  "label": "F4"
+                },
+                {
+                  "value": "F5",
+                  "label": "F5"
+                },
+                {
+                  "value": "F6",
+                  "label": "F6"
+                },
+                {
+                  "value": "F7",
+                  "label": "F7"
+                },
+                {
+                  "value": "F8",
+                  "label": "F8"
+                },
+                {
+                  "value": "F9",
+                  "label": "F9"
+                },
+                {
+                  "value": "G",
+                  "label": "G"
+                },
+                {
+                  "value": "H",
+                  "label": "H"
+                },
+                {
+                  "value": "HOME",
+                  "label": "Home"
+                },
+                {
+                  "value": "I",
+                  "label": "I"
+                },
+                {
+                  "value": "INSERT",
+                  "label": "Insert"
+                },
+                {
+                  "value": "J",
+                  "label": "J"
+                },
+                {
+                  "value": "K",
+                  "label": "K"
+                },
+                {
+                  "value": "L",
+                  "label": "L"
+                },
+                {
+                  "value": "LCONTROL",
+                  "label": "Lcontrol"
+                },
+                {
+                  "value": "LEFT",
+                  "label": "Left"
+                },
+                {
+                  "value": "LSHIFT",
+                  "label": "Lshift"
+                },
+                {
+                  "value": "LWIN",
+                  "label": "Lwin"
+                },
+                {
+                  "value": "M",
+                  "label": "M"
+                },
+                {
+                  "value": "MINUS",
+                  "label": "Minus"
+                },
+                {
+                  "value": "N",
+                  "label": "N"
+                },
+                {
+                  "value": "NUMLOCK",
+                  "label": "Numlock"
+                },
+                {
+                  "value": "NUMPAD0",
+                  "label": "Numpad0"
+                },
+                {
+                  "value": "NUMPAD1",
+                  "label": "Numpad1"
+                },
+                {
+                  "value": "NUMPAD2",
+                  "label": "Numpad2"
+                },
+                {
+                  "value": "NUMPAD3",
+                  "label": "Numpad3"
+                },
+                {
+                  "value": "NUMPAD4",
+                  "label": "Numpad4"
+                },
+                {
+                  "value": "NUMPAD5",
+                  "label": "Numpad5"
+                },
+                {
+                  "value": "NUMPAD6",
+                  "label": "Numpad6"
+                },
+                {
+                  "value": "NUMPAD7",
+                  "label": "Numpad7"
+                },
+                {
+                  "value": "NUMPAD8",
+                  "label": "Numpad8"
+                },
+                {
+                  "value": "NUMPAD9",
+                  "label": "Numpad9"
+                },
+                {
+                  "value": "NUMPADCOMMA",
+                  "label": "Numpadcomma"
+                },
+                {
+                  "value": "NUMPADENTER",
+                  "label": "Numpadenter"
+                },
+                {
+                  "value": "NUMPADEQUALS",
+                  "label": "Numpadequals"
+                },
+                {
+                  "value": "O",
+                  "label": "O"
+                },
+                {
+                  "value": "P",
+                  "label": "P"
+                },
+                {
+                  "value": "PERIOD",
+                  "label": "Period"
+                },
+                {
+                  "value": "Q",
+                  "label": "Q"
+                },
+                {
+                  "value": "R",
+                  "label": "R"
+                },
+                {
+                  "value": "RCONTROL",
+                  "label": "Rcontrol"
+                },
+                {
+                  "value": "ENTER",
+                  "label": "Enter"
+                },
+                {
+                  "value": "RIGHT",
+                  "label": "Right"
+                },
+                {
+                  "value": "RSHIFT",
+                  "label": "Rshift"
+                },
+                {
+                  "value": "RWIN",
+                  "label": "Rwin"
+                },
+                {
+                  "value": "S",
+                  "label": "S"
+                },
+                {
+                  "value": "SCROLL",
+                  "label": "Scroll"
+                },
+                {
+                  "value": "SLASH",
+                  "label": "Slash"
+                },
+                {
+                  "value": "SPACE",
+                  "label": "Space"
+                },
+                {
+                  "value": "T",
+                  "label": "T"
+                },
+                {
+                  "value": "TAB",
+                  "label": "Tab"
+                },
+                {
+                  "value": "U",
+                  "label": "U"
+                },
+                {
+                  "value": "UP",
+                  "label": "Up"
+                },
+                {
+                  "value": "V",
+                  "label": "V"
+                },
+                {
+                  "value": "W",
+                  "label": "W"
+                },
+                {
+                  "value": "X",
+                  "label": "X"
+                },
+                {
+                  "value": "Y",
+                  "label": "Y"
+                },
+                {
+                  "value": "Z",
+                  "label": "Z"
+                }
+              ],
+              "showIf": {
+                "key": "minimap",
+                "equals": true
+              }
+            },
+            {
+              "key": "displayCondition",
+              "type": "procedure",
+              "label": "Display condition",
+              "default": "",
+              "help": "While it returns false the minimap is hidden and the key does nothing, for example until the player holds a compass. Explored land is still recorded.",
+              "trigger": "overlay_display",
+              "dependencies": [
+                "x",
+                "y",
+                "z",
+                "world",
+                "entity"
+              ],
+              "returns": "logic"
+            }
+          ]
+        },
+        {
+          "title": "Exploring",
+          "fields": [
+            {
+              "key": "revealRadius",
+              "type": "integer",
+              "label": "Filled in around the player (chunks)",
+              "default": 8,
+              "help": "Only chunks the client has loaded are drawn.",
+              "min": 1,
+              "max": 32
+            }
+          ]
+        },
+        {
+          "title": "Waypoints",
+          "fields": [
+            {
+              "key": "playerWaypoints",
+              "type": "boolean",
+              "label": "Players may add waypoints",
+              "default": true,
+              "help": "Off: players only see, hide and click the waypoints procedures give."
+            },
+            {
+              "key": "deathPoint",
+              "type": "boolean",
+              "label": "Mark the last death",
+              "default": true,
+              "help": "A waypoint where the player last died; they can delete it."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

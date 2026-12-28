@@ -1,6 +1,7 @@
 import type { Element } from "../../elements/model.ts";
 import ROUTERS from "../data/noise-routers.json" with { type: "json" };
 import { idExpr, list, qualify, str } from "../java.ts";
+import { hills, hillsGenerator, hillsRouter, hillsRuntime } from "../hills.ts";
 import { fixedTimeline } from "../fixedTime.ts";
 import { procedureCall } from "../procedures.ts";
 import { portalContext, portalRuntime } from "../dimensionPortal.ts";
@@ -14,6 +15,8 @@ import type { ElementContext, GenEnv, ResourceFile, TypeModule } from "../typeMo
  * noise router, or void) and a multi-noise biome source over the chosen biomes. Biomes of this mod lay their
  * ground, underground and underwater blocks through the dimension's surface rule and place themselves with their
  * generation parameters. Entering and leaving run their procedures.
+ *
+ * A plain or hilly ground at a chosen height (Q522) takes the place of the overworld's shape: src/generator/hills.ts.
  *
  * The portal block, its igniter item and their procedures come from dimensionPortal.ts. Before 26.x the sky kind,
  * clouds and fog are client dimension effects (dimensionSky.ts); 26.x describes sky, fog and clouds with environment
@@ -122,7 +125,8 @@ function modern(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
   }
   const rule = { type: "minecraft:sequence", sequence };
 
-  const router = kind === "void" ? zeroRouter(routers[env.mc].end) : routers[env.mc][kind];
+  const plain = hills(dim);
+  const router = plain ? hillsRouter(env, plain, routers[env.mc].overworld) : kind === "void" ? zeroRouter(routers[env.mc].end) : routers[env.mc][kind];
   const filler = kind === "void" ? "minecraft:air" : qualify(env, str(dim.mainFillerBlock));
   const fluid = qualify(env, str(dim.fluidBlock));
   let settings: Json;
@@ -130,7 +134,7 @@ function modern(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
     files.push({ path: `data/${env.modId}/worldgen/material_rule/${dim.id}.json`, json: json(rule) });
     settings = {
       sea_level: Number(dim.seaLevel), legacy_random_source: kind !== "overworld", disable_mob_generation: kind === "end",
-      ...(kind === "overworld" && dim.generateAquifers === true ? { aquifers: {
+      ...(kind === "overworld" && dim.generateAquifers === true && !plain ? { aquifers: {
         barrier: { type: "minecraft:noise", noise: "minecraft:aquifer_barrier", xz_scale: 1, y_scale: 0.5 },
         fluid_level_floodedness: { type: "minecraft:noise", noise: "minecraft:aquifer_fluid_level_floodedness", xz_scale: 1, y_scale: 0.67 },
         fluid_level_spread: { type: "minecraft:noise", noise: "minecraft:aquifer_fluid_level_spread", xz_scale: 1, y_scale: 0.7142857142857143 },
@@ -143,7 +147,7 @@ function modern(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
   } else {
     settings = {
       sea_level: Number(dim.seaLevel), disable_mob_generation: kind === "end", legacy_random_source: kind !== "overworld",
-      aquifers_enabled: kind === "overworld" && dim.generateAquifers === true, ore_veins_enabled: kind === "overworld" && dim.generateOreVeins === true,
+      aquifers_enabled: kind === "overworld" && dim.generateAquifers === true && !plain, ore_veins_enabled: kind === "overworld" && dim.generateOreVeins === true,
       default_block: { Name: filler }, default_fluid: { Name: fluid },
       noise: { ...height, size_horizontal: Number(dim.horizontalNoiseSize), size_vertical: Number(dim.verticalNoiseSize) },
       noise_router: router, spawn_target: [], surface_rule: rule,
@@ -243,6 +247,7 @@ function legacy(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
   const biomes = biomeRefs(env, dim.biomesInDimension);
   const s = seed(id);
   const noise = (n: number) => ({ firstOctave: n, amplitudes: [1.0, 1.0] });
+  const plain = hills(dim);
   const generator = kind === "void"
     ? { type: "minecraft:flat", settings: { layers: [], biome: biomes[0]?.id ?? "minecraft:the_void", structures: { structures: {} } } }
     : {
@@ -266,6 +271,7 @@ function legacy(dim: Element, env: GenEnv, kind: string, files: ResourceFile[]):
         })),
       },
     };
+  if (plain) Object.assign(generator, hillsGenerator(env, plain));
   files.push({ path: `data/${env.modId}/dimension/${dim.id}.json`, json: json({ type: id, generator }) });
   files.push({ path: `data/${env.modId}/dimension_type/${dim.id}.json`, json: json({
     ultrawarm: dim.doesWaterVaporize === true, natural: dim.imitateOverworldBehaviour === true, coordinate_scale: Number(dim.coordinateScale),
@@ -321,7 +327,8 @@ function runtime(contexts: ElementContext[], env: GenEnv) {
   const portals = portalRuntime(env, dims);
   const sky = skyRuntime(env, dims);
   const box = skyboxRuntime(env, dims);
-  return { sources: [...portals.sources, ...sky.sources, ...box.sources], init: portals.init, clientInit: [...sky.clientInit, ...box.clientInit] };
+  const ground = hillsRuntime(env);
+  return { sources: [...portals.sources, ...sky.sources, ...box.sources, ...ground.sources], init: [...portals.init, ...ground.init], clientInit: [...sky.clientInit, ...box.clientInit] };
 }
 
 export default { element, runtime } satisfies TypeModule;

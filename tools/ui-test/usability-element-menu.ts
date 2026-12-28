@@ -52,6 +52,9 @@ await run(async (app) => {
   await app.click(".abtn", "Element");
   await app.waitFor(`document.querySelector(".elementmenu .menulist")`);
   await app.shot(`${OUT}/after-element-menu-procedure.png`);
+  // The whole menu lies over the block toolbox (Q535): what is hit at a button's left edge is the button itself.
+  const covered = await app.eval<string[]>(`[...document.querySelectorAll(".elementmenu .menulist button")].filter((b) => { const r = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(r.left + 12, r.top + r.height / 2)); }).map((b) => b.textContent)`);
+  assert(covered.length === 0, `the toolbox covers menu entries: ${covered}`);
   await app.click(".elementmenu .menulist button", "Delete");
   // Delete asks first (DeleteElementDialog): confirm it.
   await app.waitFor(`document.querySelector(".dialog .abtn.danger:not([disabled])")`);

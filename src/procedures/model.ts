@@ -85,6 +85,10 @@ export function booleanField(value: unknown): boolean | undefined {
 export const isNode = (value: unknown): value is BlockNode =>
   !!value && typeof value === "object" && !Array.isArray(value) && typeof (value as BlockNode).block === "string";
 
+/** Names of a node's inputs its block does not have: no code is made for them (Q536). */
+export const unknownInputs = (node: BlockNode, def: { inputs?: { name: string }[] }): string[] =>
+  Object.keys(node.inputs ?? {}).filter((name) => !def.inputs?.some((input) => input.name === name));
+
 /** The stack that runs: the one starting with the start block. */
 export function mainStack(ir: ProcedureIR): Stack | undefined {
   return ir.stacks.find((s) => s.blocks[0]?.block === "start");
@@ -104,25 +108,47 @@ export function* walkNodes(ir: ProcedureIR): Generator<Walked> {
   yield* list;
 }
 
-type Walked = { node: BlockNode; path: string; stack: number };
+/**
+ * A block of a walk. Its path is put together when it is read: the kept walks of a big project held 135 000 pieces of
+ * path text, 2.5 MB, that nobody looks at again (Q526).
+ */
+class Walked {
+  readonly node: BlockNode;
+  readonly stack: number;
+  private readonly parent: Walked | undefined;
+  private readonly input: string;
+  private readonly index: number;
+  constructor(node: BlockNode, stack: number, parent: Walked | undefined, input: string, index: number) {
+    this.node = node;
+    this.stack = stack;
+    this.parent = parent;
+    this.input = input;
+    this.index = index;
+  }
+  get path(): string {
+    if (!this.parent) return `stacks[${this.stack}].blocks[${this.index}]`;
+    return `${this.parent.path}.inputs.${this.input}${this.index < 0 ? "" : `[${this.index}]`}`;
+  }
+}
 const walked = new WeakMap<object, Walked[]>();
 
 function* walkFresh(ir: ProcedureIR): Generator<Walked> {
-  const work: [BlockNode, string, number][] = [];
+  const work: Walked[] = [];
   // Pushed backwards, so popping gives stack 0, block 0 first.
   for (let s = ir.stacks.length - 1; s >= 0; s--) {
     const blocks = ir.stacks[s].blocks ?? [];
-    for (let i = blocks.length - 1; i >= 0; i--) work.push([blocks[i], `stacks[${s}].blocks[${i}]`, s]);
+    for (let i = blocks.length - 1; i >= 0; i--) work.push(new Walked(blocks[i], s, undefined, "", i));
   }
   while (work.length) {
-    const [node, path, stack] = work.pop()!;
+    const at = work.pop()!;
+    const { node, stack } = at;
     if (!isNode(node)) continue;
-    yield { node, path, stack };
+    yield at;
     const inputs = Object.entries(node.inputs ?? {});
     for (let n = inputs.length - 1; n >= 0; n--) {
       const [name, value] = inputs[n];
-      if (Array.isArray(value)) for (let i = value.length - 1; i >= 0; i--) work.push([value[i], `${path}.inputs.${name}[${i}]`, stack]);
-      else if (isNode(value)) work.push([value, `${path}.inputs.${name}`, stack]);
+      if (Array.isArray(value)) for (let i = value.length - 1; i >= 0; i--) work.push(new Walked(value[i], stack, at, name, i));
+      else if (isNode(value)) work.push(new Walked(value, stack, at, name, -1));
     }
   }
 }
@@ -169,6 +195,8 @@ export const DEPENDENCIES = {
   menu: { type: "text" },
   tab: { type: "text" },
   slice: { type: "text" },
+  // The world map (Q518): the clicked waypoint's id.
+  waypoint: { type: "text" },
   // Particle rotation (Q394): the particle's motion, spin and age, for the rotation provider.
   speedX: { type: "number" },
   speedY: { type: "number" },

@@ -1,6 +1,7 @@
 @wait 5
 forceload add -16 -16 31 31
 @wait 3
+fill 5 97 5 11 130 11 minecraft:air
 kill @e[type=minecraft:firework_rocket]
 @wait 1
 skyprobe

@@ -12,6 +12,9 @@ import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
 import { makeTempDir } from "../test-temp.ts";
 
+// This check is about runs through Gradle, the way the app starts them (Q528).
+process.env.MCEDGE_TEST_FAST = "0";
+
 if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on; the test must not start anything heavy");
 const toolchains = makeTempDir("mcedge-busy-toolchains-");
 for (const name of ["gradle-7.6.4", "gradle-9.8.2", "jdk8-fake", "jdk-21-fake", "jdk-25-fake"]) {

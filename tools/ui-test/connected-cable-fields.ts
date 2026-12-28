@@ -36,7 +36,7 @@ for (const language of ["en", "tr"] as const) {
     await app.waitFor(`document.querySelector(".form [data-field=connectedPattern]")`);
     const select = `.form [data-field=connectedPattern] select`;
     const options = await app.eval<string[]>(`[...document.querySelector(${JSON.stringify(select)}).options].map((o) => o.textContent.trim())`);
-    assert(options.length === 4, `${language}: four choices ${JSON.stringify(options)}`);
+    assert(options.length === 5, `${language}: five choices ${JSON.stringify(options)}`);
     assert(options[3] === (language === "en" ? "Cable or pipe" : trType.fields.connectedPattern.options!.Cable), `${language}: cable choice ${options[3]}`);
     const shown = (key: string) => app.eval<boolean>(`!!document.querySelector(".form [data-field=${key}]")`);
     for (const key of ["connectedArmModel", "connectedEnergy", "connectedItems", "connectedSame"]) assert(!(await shown(key)), `${language}: ${key} hidden before choosing Cable`);

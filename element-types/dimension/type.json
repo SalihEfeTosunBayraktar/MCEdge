@@ -42,6 +42,90 @@
               "mcreator": "worldGenType"
             },
             {
+              "key": "terrainShape",
+              "type": "select",
+              "label": "Ground shape",
+              "help": "Hills makes a plain ground at the height you choose, without caves; the sea level still fills what is lower.",
+              "default": "",
+              "showIf": {
+                "key": "worldGenType",
+                "equals": "Normal world gen"
+              },
+              "options": [
+                {
+                  "value": "",
+                  "label": "As in the Overworld"
+                },
+                {
+                  "value": "hills",
+                  "label": "Plain or hills"
+                }
+              ]
+            },
+            {
+              "key": "terrainHeight",
+              "type": "integer",
+              "label": "Ground height",
+              "help": "The height (y) in the middle between hill and valley.",
+              "default": 64,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "worldGenType",
+                    "equals": "Normal world gen"
+                  },
+                  {
+                    "key": "terrainShape",
+                    "equals": "hills"
+                  }
+                ]
+              },
+              "min": -48,
+              "max": 256
+            },
+            {
+              "key": "terrainHills",
+              "type": "integer",
+              "label": "Hill height",
+              "help": "Blocks the ground goes up and down from there; 0 is flat.",
+              "default": 8,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "worldGenType",
+                    "equals": "Normal world gen"
+                  },
+                  {
+                    "key": "terrainShape",
+                    "equals": "hills"
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 100
+            },
+            {
+              "key": "terrainHillWidth",
+              "type": "integer",
+              "label": "Hill width",
+              "help": "About how many blocks from hill to hill.",
+              "default": 128,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "worldGenType",
+                    "equals": "Normal world gen"
+                  },
+                  {
+                    "key": "terrainShape",
+                    "equals": "hills"
+                  }
+                ]
+              },
+              "min": 16,
+              "max": 4096
+            },
+            {
               "key": "mainFillerBlock",
               "type": "block",
               "label": "Main filler block",

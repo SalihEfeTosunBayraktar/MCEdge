@@ -48,7 +48,7 @@ const report = `there.updateSkyBrightness(); return there.dimensionType().hasFix
 read("night", report);
 read("day", report);
 
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
   const data = join(dir, "out", e.id, "src/main/resources/data", MOD);

@@ -10,7 +10,9 @@ import { procedureBuild, procedureCallById } from "./procedures.ts";
 import { modClassName } from "./registries.ts";
 import { frameIndexExpr } from "./textureAnimations.ts";
 import type { ElementContext, GenEnv, JavaSourceFile } from "./typeModule.ts";
-import { imageStates, labelAlign, labelBackground, stateExpression, stateTextures, textScaleOf, zOf, type GuiWidget } from "./types/gui.ts";
+import { barColor } from "../elements/barWidget.ts";
+import { BAR_PART, BAR_STATE, barQuads, hasBar, overlayBarNumbers } from "./bars.ts";
+import { drawnTexture, imageStates, labelAlign, labelBackground, stateExpression, stateTextures, textScaleOf, zOf, type GuiWidget } from "./types/gui.ts";
 
 /**
  * Overlays above players and entities (Q355, overlayTarget "AboveEntity"): the overlay's widgets drawn in the world,
@@ -100,6 +102,10 @@ function drawMethod(env: GenEnv, overlay: ElementContext): string {
             int state = ${expression};
             ${cases.join(" else ")}
         }`);
+    } else if (w.kind === "bar") {
+      const own = `screens/${id}_${i}`;
+      draw(barQuads(env, w, x, y, z, { numbers: overlayBarNumbers(env, w, deps, `overlay/${id}`), state: `${id}${i}Bar.computeIfAbsent(entity, e -> ${BAR_STATE})`,
+        ...(labelBackground(w) ? { track: texture(`${own}_track`) } : {}), ...(str(w.image) ? { texture: drawnTexture(env.projectDir, str(w.image), own) } : {}) }, texture(`${own}_fill`)));
     }
   }
   const scale = num(overlay.worldScale, 0.5, 0.05, 8);
@@ -141,6 +147,7 @@ export function worldOverlayOutputs(env: GenEnv, overlays: ElementContext[]): { 
     const tests = [`distance <= ${distance(o) ** 2}D`, targetTest(env, o), ...(o.worldShowSelf === true ? [] : ["entity != viewer"]), ...(o.worldLookAt === true ? ["entity == looked"] : []), ...(condition ? [condition] : [])];
     return `            if (${tests.map((t) => (/&&|\|\|/.test(t) && !t.startsWith("(") ? `(${t})` : t)).join(" && ")}) ${o.id}(pose, buffers, entity, viewer, x, y, z);`;
   });
+  const smoothBars = overlays.flatMap((o) => list<GuiWidget>(o.components).flatMap((w, i) => (w.kind === "bar" && w.smooth === true ? [`${o.id}${i}Bar`] : [])));
   const font = legacy ? "net.minecraft.client.gui.FontRenderer" : "net.minecraft.client.gui.Font";
   const drawText = legacy ? "font.drawInBatch(text, 0.0F, 0.0F, color, false, pose.last().pose(), buffers, false, background, FULL_BRIGHT);"
     : v26 ? `buffers.submitText(pose, 0.0F, 0.0F, text.getVisualOrderText(), false, ${font}.DisplayMode.NORMAL, FULL_BRIGHT, color, background, 0);`
@@ -210,7 +217,12 @@ ${look ? `
     }
 ` : ""}
 ${overlays.map((o) => drawMethod(env, o)).join("\n\n")}
-
+${hasBar(overlays) ? `
+${smoothBars.map((name) => `    /** Smooth bar: the part shown over each entity and when. */
+    private static final java.util.Map<${N.Entity}, double[]> ${name} = new java.util.WeakHashMap<>();
+`).join("")}
+${BAR_PART}
+` : ""}
     /** A label with its top at y; \`align\` 0 starts at x, 0.5 is centred on it, 1 ends there. */
     private static void label(${R.Pose} pose, ${R.Buffers} buffers, ${N.Component} text, float x, float y, float z, float align, float size, int color, int background) {
         ${font} font = net.minecraft.client.Minecraft.getInstance().font;
@@ -225,6 +237,16 @@ ${drawingMethods(penv)}
 }
 `;
   return { sources: [{ path: `${pkg.replaceAll(".", "/")}/${cls}.java`, code }], clientInit: [`${pkg}.${cls}.register();`] };
+}
+
+/** The one-pixel textures of a bar's colours, its track and (without an image) its fill. */
+export function worldBarColors(w: GuiWidget, overlay: string, index: number): { from: string; to: string; fill: [number, number, number, number] }[] {
+  const hex = (color: string, at: number) => parseInt(color.slice(at, at + 2), 16);
+  const track = labelBackground(w), color = barColor(w);
+  return [
+    ...(track ? [{ from: "", to: `screens/${overlay}_${index}_track`, fill: [hex(track, 4), hex(track, 6), hex(track, 8), hex(track, 2)] as [number, number, number, number] }] : []),
+    ...(str(w.image) ? [] : [{ from: "", to: `screens/${overlay}_${index}_fill`, fill: [hex(color, 1), hex(color, 3), hex(color, 5), 255] as [number, number, number, number] }]),
+  ];
 }
 
 /** Warns about what an overlay above entities cannot have. */

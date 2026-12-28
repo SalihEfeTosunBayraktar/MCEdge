@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { writeProjectFonts } from "./fonts.ts";
 import { join, relative, resolve } from "node:path";
-import { displayNameField, nameLangKey, typeFields, type Element } from "../elements/model.ts";
+import { checkIssue, displayNameField, nameLangKey, typeFields, validateElement, type Element } from "../elements/model.ts";
 import { typeRegistry } from "../elements/registry.ts";
 import { loadIntegrations } from "../elements/integrations.ts";
 import { addonSkipReason } from "../ir/addons.ts";
@@ -12,7 +12,7 @@ import { dependencyGradle } from "../build/modDependencies.ts";
 import { layerDirs, type Engine } from "../engines/registry.ts";
 import type { Dependency, ModProject } from "../ir/types.ts";
 import { commonTag } from "./commonTags.ts";
-import { copyDatapack, ownTags } from "./datapack.ts";
+import { copyDatapack, copyStructure, ownTags } from "./datapack.ts";
 import { list, pascal, tagFolder } from "./java.ts";
 import { genOf } from "../procedures/javaNames.ts";
 import { procedureBuild } from "./procedures.ts";
@@ -24,9 +24,11 @@ import { bubbleDataPath, bubbleOutputs } from "./bubbles.ts";
 import { hologramDataPath, hologramOutputs } from "./holograms.ts";
 import { toastDataPath, toastOutputs } from "./toasts.ts";
 import { radialDataPath, radialOutputs } from "./radial.ts";
+import { worldMapImages, worldMapTexts } from "./worldMap.ts";
 import { usesHologramSigns } from "./hologramSigns.ts";
 import { usesMachineRecipes } from "./types/machine_recipe.ts";
 import { displayOutputs } from "./blockDisplay.ts";
+import { transportOutputs } from "./itemTransportRenderer.ts";
 import { seatOutputs } from "./seats.ts";
 import { multiBlockBase, procedureUsesMultiBlocks } from "./multiBlock.ts";
 import { vehicleOutputs } from "./vehicles.ts";
@@ -97,16 +99,21 @@ function generateInto(project: ModProject, projectDir: string, engine: Engine, o
       emitTemplate(path, readFileSync(file, "utf8").replace(/\r\n/g, "\n"), context, outDir);
     }
   }
-  copyTextures(project, elementContexts, projectDir, outDir);
+  const textureProblems = copyTextures(env, elementContexts, outDir);
   // Textures of project block/item models.
   const modelTextures = join(outDir, "src/main/resources/assets", project.mod.id, "textures");
   for (const { from, to } of models.textures) {
     copyTexture(resolve(projectDir, from), join(modelTextures, `${to}.png`));
   }
   for (const { to, bytes } of models.images) writeOutput(join(modelTextures, `${to}.png`), bytes);
-  for (const ctx of Object.values(elementContexts).flat()) {
-    for (const { from, to } of ctx.copies ?? []) {
-      copyTexture(resolve(projectDir, from), join(outDir, "src/main/resources", to));
+  for (const [typeId, contexts] of Object.entries(elementContexts)) {
+    for (const ctx of contexts) {
+      for (const { from, to } of ctx.copies ?? []) {
+        const missing = missingFile(env, typeId, ctx.id, from);
+        if (missing.length) missing.forEach((m) => textureProblems.add(m));
+        else if (from.endsWith(".nbt")) copyStructure(env, resolve(projectDir, from), join(outDir, "src/main/resources", to));
+        else copyTexture(resolve(projectDir, from), join(outDir, "src/main/resources", to));
+      }
     }
   }
   // Status bubbles (Q206, Q216): their images and bubbles.json, the data one renderer draws every bubble from.
@@ -121,11 +128,13 @@ function generateInto(project: ModProject, projectDir: string, engine: Engine, o
     for (const { to, bytes } of outputs.images) writeOutput(join(modelTextures, `${to}.png`), bytes);
     if (outputs.json) writeOutput(join(outDir, "src/main/resources", dataPath), outputs.json);
   }
+  // The world map (Q518): its marker icons and the player's arrow.
+  if (procedureBuild(env).worldMap) for (const { to, bytes } of worldMapImages()) writeOutput(join(modelTextures, `${to}.png`), bytes);
   for (const { from, to } of projectSounds(env).copies) copyOutput(resolve(projectDir, from), join(outDir, "src/main/resources", to));
   // Project structure templates ship with the mod whether or not a structure element uses them: procedures read them by id (Q265).
   const structures = join(projectDir, "structures");
   for (const name of existsSync(structures) ? readdirSync(structures).filter((n) => n.endsWith(".nbt")) : []) {
-    copyOutput(join(structures, name), join(outDir, "src/main/resources/data", project.mod.id, env.mc === "1.16.5" ? "structures" : "structure", name));
+    copyStructure(env, join(structures, name), join(outDir, "src/main/resources/data", project.mod.id, env.mc === "1.16.5" ? "structures" : "structure", name));
   }
   // Project fonts ship with the mod whether or not a text uses them (Q359).
   writeProjectFonts(env, outDir);
@@ -141,7 +150,7 @@ function generateInto(project: ModProject, projectDir: string, engine: Engine, o
   writeSourceMap(env, outDir, locked, edits.edited);
   const unresolved = dependencyGradle(project.mod.dependencies, engine).unresolved.filter((r) => r.required)
     .map((r) => `required mod ${r.modId} has no jar for dev runs on ${engine.id} (${r.message ?? r.status}); resolve_dependencies downloads it`);
-  return { skipped, warnings: [...procedureBuild(env).warnings, ...bubbles.problems, ...radial.problems, ...holograms.problems, ...toasts.problems, ...projectTags(env).skipped, ...lockedTextures, ...unresolved,
+  return { skipped, warnings: [...textureProblems, ...procedureBuild(env).warnings, ...bubbles.problems, ...radial.problems, ...holograms.problems, ...toasts.problems, ...projectTags(env).skipped, ...lockedTextures, ...unresolved,
     ...edits.results.filter((r) => r.status === "conflict").map(conflictWarning)], ...(edits.results.length ? { codeEdits: edits.results } : {}) };
 }
 
@@ -226,8 +235,8 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   // A command's argument program is a procedure unit: the procedure runtime writes its class even when the project
   // has no procedure elements.
   if (byType.command?.length) byType.procedure ??= [];
-  // Radial menus (Q227) run on the procedure runtime (packets, bubbles) even in a mod without procedures.
-  if (byType.radial_menu?.length || usesHologramSigns(env)) byType.procedure ??= [];
+  // Radial menus (Q227) and the world map (Q518) run on the procedure runtime (packets, bubbles) even in a mod without procedures.
+  if (byType.radial_menu?.length || byType.world_map?.length || usesHologramSigns(env)) byType.procedure ??= [];
   // Machine recipes (Q438): the recipe_find blocks need the recipe class even in a mod without a machine recipe of its own.
   if (usesMachineRecipes(env)) byType.machine_recipe ??= [];
   for (const [typeId, elements] of Object.entries(byType)) {
@@ -286,6 +295,10 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
   const displays = displayOutputs(env);
   javaSources.push(...displays.sources);
   clientInit.push(...displays.clientInit);
+  // Stacks on the path blocks that carry them (Q472).
+  const transport = transportOutputs(env);
+  javaSources.push(...transport.sources);
+  clientInit.push(...transport.clientInit);
   // Item properties computed by procedures (item states, 1.21.5+).
   const itemProperties = itemPropertyOutputs(env);
   javaSources.push(...itemProperties.sources);
@@ -355,7 +368,7 @@ function buildContext(env: GenEnv): { context: Context; elementContexts: Record<
       bothSideDependencies: dependencies.filter((d) => d.required && d.side === "both"),
       oneSideDependencies: dependencies.filter((d) => d.required && d.side !== "both"),
       optionalDependencies: dependencies.filter((d) => !d.required),
-      languages: buildLanguages(project, env.generated, elementContexts, (code) => energyTexts(env, code)),
+      languages: buildLanguages(project, env.generated, elementContexts, (code) => ({ ...energyTexts(env, code), ...(procedureBuild(env).worldMap ? worldMapTexts(env.modId, code) : {}) })),
       modClass: pascal(mod.id) + "Mod",
       packagePath: mod.package.replaceAll(".", "/"),
       authorsJson: JSON.stringify(mod.authors),
@@ -425,8 +438,8 @@ function buildLanguages(project: ModProject, generated: Record<string, Element[]
   for (const ctx of Object.values(elementContexts).flat()) Object.assign(names, ctx.lang);
   const languages = { [BASE_LANGUAGE]: {}, ...project.localization };
   return Object.entries(languages).map(([code, entries]) => {
-    // Another language gets the built-in texts of the generator (the energy line) unless the project translates them.
-    const merged = code === BASE_LANGUAGE ? { ...names, ...entries } : { ...builtIn(code), ...entries };
+    // Every language gets the built-in texts of the generator (the energy line, the map screen) unless the project translates them.
+    const merged = code === BASE_LANGUAGE ? { ...builtIn(code), ...names, ...entries } : { ...builtIn(code), ...entries };
     return {
       id: code,
       entries: Object.entries(merged)
@@ -458,9 +471,11 @@ function toDependencyContext(dep: Dependency): Context {
 
 /**
  * Textures of generated elements: the "texture" field goes to textures/<its textureKind>/<id>.png unless the
- * type module lists the element's textures itself.
+ * type module lists the element's textures itself. Returns the problems of textures that are not there.
  */
-function copyTextures(project: ModProject, elementContexts: Record<string, ElementContext[]>, projectDir: string, outDir: string): void {
+function copyTextures(env: GenEnv, elementContexts: Record<string, ElementContext[]>, outDir: string): Set<string> {
+  const { project, projectDir } = env;
+  const problems = new Set<string>();
   const assets = join(outDir, "src/main/resources/assets", project.mod.id, "textures");
   const registry = typeRegistry();
   for (const [typeId, contexts] of Object.entries(elementContexts)) {
@@ -468,7 +483,16 @@ function copyTextures(project: ModProject, elementContexts: Record<string, Eleme
     for (const ctx of contexts) {
       const copies = ctx.textures ?? (field && typeof ctx.texture === "string" && ctx.texture
         ? [{ from: ctx.texture, to: `${field.textureKind ?? "other"}/${ctx.id}` }] : []);
-      for (const { from, to, remap, half, below, filter } of copies) {
+      for (const { from, to, fill, remap, half, below, filter } of copies) {
+        if (fill) {
+          writeOutput(join(assets, `${to}.png`), writePng({ width: 1, height: 1, data: Buffer.from(fill) }));
+          continue;
+        }
+        const missing = [from, ...(below === undefined ? [] : [below])].flatMap((path) => missingFile(env, typeId, ctx.id, path));
+        if (missing.length) {
+          missing.forEach((m) => problems.add(m));
+          continue;
+        }
         const target = join(assets, `${to}.png`);
         const png = (path: string) => readPngFile(resolve(projectDir, path));
         const image = remap ? remapTexture(png(from), remap) : half ? halfOf(png(from), half) : below ? stacked(png(from), png(below)) : undefined;
@@ -481,6 +505,27 @@ function copyTextures(project: ModProject, elementContexts: Record<string, Eleme
       }
     }
   }
+  return problems;
+}
+
+/**
+ * Q511: the problems of an element's texture (or other copied file) that is empty or not a file of the project, as
+ * validation words them; none when it is there. The generation leaves the file out and goes on (the game shows its missing
+ * texture); copying it would end in a raw file system error.
+ */
+function missingFile(env: GenEnv, contextType: string, id: unknown, from: string): string[] {
+  const exists = (path: string) => projectFileExists(resolve(env.projectDir, path));
+  if (from && exists(from)) return [];
+  // A plant is generated among the blocks: the element is the one of its own type.
+  const of = (typeId: string) => env.generated[typeId]?.find((e) => e.id === id);
+  const typeId = of(contextType) ? contextType : Object.keys(env.generated).find(of) ?? contextType;
+  const type = typeRegistry().byId.get(typeId)!;
+  const element = of(typeId);
+  const textures = new Set(typeFields(type).filter((f) => f.type === "texture").map((f) => f.key));
+  const issues = (element ? validateElement(type, element, { elementIds: () => new Set(), fileExists: exists }) : [])
+    .filter((i) => (from ? i.code === "fileNotFound" && i.values?.path === from : i.code === "required" && textures.has(i.path)));
+  if (issues.length) return issues.map((i) => `${typeId}/${id}.${i.path}: ${i.message}`);
+  return [`${typeId}/${id}: ${(from ? checkIssue("", "fileNotFound", { path: from }) : checkIssue("", "required")).message}`];
 }
 
 /** The top or bottom half of an image; an image one pixel high stays whole. */

@@ -22,6 +22,7 @@ import { PixelText } from "./PixelText.tsx";
 import { FontSourceContext, useFontSource, useTextFont } from "../fonts/textFont.ts";
 import { freeLayerName, hiddenIn, layerOf, layersOf, pinned, sortByLayer, type Layer } from "./layers.ts";
 import { t, type StringKey } from "../strings.ts";
+import { barColor, barFill } from "../../../../src/elements/barWidget.ts";
 import { anchorOffset, guiScaleFor, overheadHead, overlayScreen, RESOLUTIONS, widgetAnchor } from "../../../../src/elements/overlayLayout.ts";
 import {
   asWidgets, imageStates, previewStateOf, CLIPBOARD_TAG, sharedFields, sharedValue, labelBackgroundCss, cloneWidgets, drawOrder, fieldChange, hoverFile, toggleTextures, freeGroupName, gridCells, withGroups, gridOf, inventoryFrames, newWidget, num, OVERLAY_KINDS, OVERLAY_SIZE, SIZED, snapX, snapY, textScaleOf, widgetBox, widgetFields,
@@ -58,7 +59,8 @@ const fitZoom = (box: { w: number; h: number }, w: number, h: number) =>
   Math.min(ZOOMS.at(-1)!, Math.max(ZOOMS[0], Math.floor(Math.min((box.w - 44) / w, (box.h - 44) / h) * 4) / 4));
 const MAX_UNDO = 100;
 /** Fields the properties card lists before "All properties" (the rest are look, conditions and procedures). */
-const ESSENTIAL = ["name", "text", "image", "id", "x", "y", "width", "height", "procedure", "checked"];
+const ESSENTIAL = ["name", "text", "image", "id", "x", "y", "width", "height", "procedure", "checked",
+  "valueProcedure", "value", "maxProcedure", "maximum", "direction"];
 const HUD_KEY = "overlayHud";
 
 /** Widgets copied with Ctrl+C, kept while the app runs so they paste into another GUI too (the system clipboard has them as JSON). */
@@ -1037,7 +1039,7 @@ const WidgetView = memo(function WidgetView({ index, widget: w, zoom, shift, dir
   onMenu: (index: number) => (e: React.MouseEvent) => void;
 }) {
   const shownState = w.kind === "state_image" ? imageStates(w)[previewStateOf(w)] : undefined;
-  const url = useTexture(dir, w.kind === "image" || w.kind === "image_button" || w.kind === "toggle_button" ? w.image ?? "" : shownState?.image ?? "");
+  const url = useTexture(dir, w.kind === "image" || w.kind === "image_button" || w.kind === "toggle_button" || w.kind === "bar" ? w.image ?? "" : shownState?.image ?? "");
   const hoverUrl = useTexture(dir, w.kind === "image_button" ? hoverFile(w) : w.kind === "toggle_button" ? toggleTextures(w)[1] : "");
   const [natural, setNatural] = useState<{ w: number; h: number }>();
   const box = widgetBox(w, natural);
@@ -1106,6 +1108,19 @@ const WidgetView = memo(function WidgetView({ index, widget: w, zoom, shift, dir
       body = url ? <span className="gimg gstate" data-state={previewStateOf(w)} data-texture={shownState?.image ?? ""}><WidgetTexture dir={dir} path={shownState?.image ?? ""} rule="state" widget={{ frame: shownState?.frame }} look={w} /></span>
         : <span className="gmissing">{t("gui.noImage")}</span>;
       break;
+    case "bar": {
+      // Q516: the track and the part its own numbers fill, whole GUI pixels as in the game; a texture is cropped to it.
+      const track = labelBackgroundCss(w), part = barFill(w, box.w, box.h);
+      const px = (n: number) => n * zoom;
+      body = (
+        <span className="gbar" style={{ background: track?.color }}>
+          <span className="gbarfill" style={{ left: px(part.x), top: px(part.y), width: px(part.width), height: px(part.height), background: w.image ? undefined : barColor(w) }}>
+            {url && <span style={{ left: -px(part.x), top: -px(part.y), width: px(box.w), height: px(box.h) }}><WidgetTexture dir={dir} path={w.image ?? ""} rule="state" /></span>}
+          </span>
+        </span>
+      );
+      break;
+    }
     case "slot":
       body = <span className="gslot own"><span className="gslotid">{num(w.id)}</span>{w.output === true && <span className="gout" />}</span>;
       break;
@@ -1144,7 +1159,7 @@ function WidgetList({ only, widgets, layers, selection, onSelect, onSelectGroup,
   if (!widgets.some(mine)) return null;
   const row = (w: Widget, i: number, inGroup: boolean) => {
     const detail = w.kind === "slot" ? `#${num(w.id)}` : w.kind === "image" || w.kind === "image_button" || w.kind === "toggle_button" ? w.image
-      : w.kind === "state_image" ? t("gui.field.states") + ` ${imageStates(w).length}` : w.text;
+      : w.kind === "state_image" ? t("gui.field.states") + ` ${imageStates(w).length}` : w.kind === "bar" ? w.valueProcedure : w.text;
     const rest = <>
       {pinned(layers, w) && <Icon name="lock" size={12} />}
       {layers.length > 1 && <span className="dim">{layerOf(layers, w).name}</span>}

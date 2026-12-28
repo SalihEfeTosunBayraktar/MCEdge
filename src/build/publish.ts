@@ -164,7 +164,8 @@ async function uploadModrinth(mod: ModInfo, jars: UploadJar[], options: UploadOp
 interface CfGameVersion { id: number; gameVersionTypeID: number; name: string }
 interface CfVersionType { id: number; name: string; slug: string }
 
-/** CurseForge names game versions and loaders by id: the Minecraft version among the "minecraft-*" types, the loader among "modloader". */
+/** CurseForge names game versions and loaders by id: the Minecraft version among the "minecraft-*" types, the loader among "modloader".
+ *  It also refuses a file without an "environment"; a mod made here goes on both sides. */
 async function curseforgeVersionIds(engine: Engine, headers: Record<string, string>): Promise<number[] | string> {
   const [typesRes, versionsRes] = await Promise.all([
     fetch(`${curseforgeUploadApi()}/game/version-types`, { headers }),
@@ -176,11 +177,13 @@ async function curseforgeVersionIds(engine: Engine, headers: Record<string, stri
   const versions = (await versionsRes.json()) as CfGameVersion[];
   const minecraftTypes = new Set(types.filter((t) => t.slug.startsWith("minecraft-")).map((t) => t.id));
   const loaderTypes = new Set(types.filter((t) => t.slug === "modloader").map((t) => t.id));
+  const environmentTypes = new Set(types.filter((t) => t.slug === "environment").map((t) => t.id));
+  const environments = versions.filter((v) => environmentTypes.has(v.gameVersionTypeID) && ["client", "server"].includes(v.name.toLowerCase()));
   const game = versions.find((v) => minecraftTypes.has(v.gameVersionTypeID) && v.name === engine.minecraft);
   const loader = versions.find((v) => loaderTypes.has(v.gameVersionTypeID) && v.name.toLowerCase() === engine.loader);
   if (!game) return `CurseForge has no Minecraft version ${engine.minecraft}`;
   if (!loader) return `CurseForge has no loader ${loaderTitle(engine.loader)}`;
-  return [game.id, loader.id];
+  return [game.id, loader.id, ...environments.map((v) => v.id)];
 }
 
 async function uploadCurseforge(mod: ModInfo, jars: UploadJar[], options: UploadOptions): Promise<UploadResult[]> {

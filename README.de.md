@@ -10,10 +10,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.5-4CC2FF?style=flat-square" alt="Release v0.1.5" /></a>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.9-4CC2FF?style=flat-square" alt="Release v0.1.9" /></a>
   <img src="https://img.shields.io/badge/Plattform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
   <a href="#unterst%C3%BCtzte-engines"><img src="https://img.shields.io/badge/Engines-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Engines: Forge, NeoForge, Fabric" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20Tools-E5942C?style=flat-square" alt="MCP 183 Tools" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-193%20Tools-E5942C?style=flat-square" alt="MCP 193 Tools" /></a>
   <img src="https://img.shields.io/badge/gebaut%20mit-TypeScript-3178C6?style=flat-square" alt="Gebaut mit TypeScript" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 Lizenz" /></a>
 </p>
@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
-    <img src="https://img.shields.io/badge/Download-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="MCEdge (v0.1.5) herunterladen" />
+    <img src="https://img.shields.io/badge/Download-MCEdge%20(v0.1.9)-0067C0?style=for-the-badge" alt="MCEdge (v0.1.9) herunterladen" />
   </a>
 </p>
 
@@ -73,7 +73,7 @@
 
 **Mod-Elemente**
 
-- 41 Elementtypen: Item, Block, Werkzeug, Rüstung, Rezept, Kreativ-Tab, Loot-Tabelle, GUI, Overlay, Prozedur,
+- 43 Elementtypen: Item, Block, Werkzeug, Rüstung, Rezept, Kreativ-Tab, Loot-Tabelle, GUI, Overlay, Prozedur,
   Befehl, lebende Entity, Projektil, Flüssigkeit, Pflanze, Verzauberung, Trankeffekt, Partikel, Gemälde, Biom,
   Struktur, Dimension, Dorfbewohner-Beruf und -Handel, Spielregel, Tastenbelegung, Fortschritt und mehr.
 - Formulare mit Hilfetexten, Live-Vorschau und Prüfung pro Feld; ein Problems-Panel mit Schweregraden und
@@ -85,7 +85,7 @@
 
 **Prozeduren**
 
-- Blockly-Editor mit rund 430 Blöcken in Kategorien (Ablauf, Logik, Mathematik, Welt, Entities, Spieler, Items,
+- Blockly-Editor mit mehr als 500 Blöcken in Kategorien (Ablauf, Logik, Mathematik, Welt, Entities, Spieler, Items,
   Effekte, Partikel, Sounds, GUI und Client, KI-Ziele...).
 - Globale Trigger (Spielereignisse), Client- und Serverseite mit erzeugten Paketen, Rückgabewerte und lokale
   Variablen.
@@ -101,8 +101,9 @@
 
 **Bauen und starten**
 
-- Ein Projekt, sechs Engines (siehe unten). JDK und Gradle jeder Engine werden bei der ersten Nutzung
+- Ein Projekt, sechs Engines (siehe unten). Du wählst die Engines, die du brauchst; nur diese werden
   heruntergeladen.
+- Add-ons: in der App aus einer Liste pro Projekt einschalten, zusammen mit den Engines.
 - Eine Engine oder alle bauen, Client und dedizierten Server starten, mehrere Clients mit verschiedenen
   Spielernamen für Multiplayer-Tests, Debug-Client.
 - Build-Fehler im erzeugten Code verweisen auf das Element, das sie verursacht hat.
@@ -119,7 +120,7 @@
 
 **KI-Agenten (MCP)**
 
-- Ein Model-Context-Protocol-Server mit 172 Tools deckt ab, was die App kann: Elemente, Prozeduren, Texturen,
+- Ein Model-Context-Protocol-Server mit 193 Tools deckt ab, was die App kann: Elemente, Prozeduren, Texturen,
   GUI-Layouts, Lokalisierung, Tags, Builds, Client- und Serverläufe, Logs, Screenshots des Spielfensters, Git.
 - Live-Co-Editing: du und der Agent arbeitet gleichzeitig am selben Projekt; offene Editoren übernehmen die
   Änderungen des Agenten Feld für Feld.

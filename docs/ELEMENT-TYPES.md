@@ -79,11 +79,12 @@ widget's lang key `gui.<modid>.<gui>.<name>`.
 | `checkbox` | `text`, `checked` |
 | `image` | `image` (project PNG), `width`, `height` (default: the image size, one frame of an animation), `condition`, `z`. A vertical strip with a `.mcmeta` animation (or `animated`, with `frameTime` ticks per frame and `frameCount` frames) plays one frame at a time, in the game and on the editor canvas |
 | `state_image` | KUYRUK 186: `width`, `height` (default 16), `states` (one or more `{ image, frame, condition }`: each state its own picture, a `.mcmeta` animation playing; `frame` shows only that square frame of a vertical strip, still), `stateProcedure` (number, read on the client: the state's index from 0, kept inside the list; with `stateValue` `percent` 0-100 spread evenly over the states), without it the first state whose `condition` (logic) holds, a state without one always qualifies, none: nothing drawn; `updateTicks` (read once every N ticks, default 0: every frame), `restartAnimation` (an animated state starts from its first frame when it becomes the shown one), `condition`, `z`; overlays too (a gauge of N pictures is one widget with a number `stateProcedure`, e.g. a fuel percentage with `stateValue` `percent`; the procedure may read the player, the world and its position). The editor lists the states with their previews, shows the chosen one (`previewState`, editor only) on the canvas and splits a strip into one state per frame |
+| `bar` | Q516, GUI and overlays: `width` (default 80), `height` (default 8), `valueProcedure` (number; without one `value`, which the editor and `preview_gui` draw) and `maxProcedure` (number; without one `maximum`, default 100), `direction` it grows (`right` default, `left`, `up`, `down`), `color` of the filled part (default `#4caf50`) or `image` (project PNG of the full bar, cropped to the filled part, not squeezed; a `.mcmeta` animation plays), `background` and `backgroundOpacity` (the track over the whole bar, as a label's), `smooth` (glides to a new value in about a quarter of a second), `condition`, `z`. The value is kept between 0 and the maximum. The procedures are read every frame on the client; in a GUI one with a server-side block is computed by the menu every tick and sent only when it changes. An overlay has nothing sent by the server: such a procedure gives a build warning and the fixed number is shown (keep the number in a synced variable). In an overlay above entities the procedures get the entity it stands over and `smooth` is kept per entity. The recipe viewer's background leaves bars out |
 | `slot` | `id` (inventory slot), `output` (no placing), `limit` (only this item), `allowed` (place filter: rows `{ "item": "etreco:ticket" }` or `{ "item": "#forge:battery" }`, an item id or an item tag, `#forge:` tags become `#c:` from 1.21; any row matches, with `limit` too; none: anything; it adds to `locked`/`lockCondition`: a locked slot takes nothing, and shift click only moves a stack into a slot that accepts it), `locked` (no placing or taking), `lockCondition` (logic procedure: locked while it is true), `filterCondition` (Q447: logic procedure with `itemstack`, `world`, `x`, `y`, `z`: the slot accepts an item only while it returns true, e.g. `item_burn_time > 0` for a fuel slot or `recipe_find` not empty for an input slot; it adds to `limit`/`allowed`, applies to players, shift click and, in a block's bound GUI, to hoppers and pipes through the block's insert rules; the client does not ask it, the server decides); x, y is the 18x18 frame |
 
-`z` (image, state_image, label; integer -99 to 99, default 0) is the drawing order: higher draws on top, list order among equal
+`z` (image, state_image, bar, label; integer -99 to 99, default 0) is the drawing order: higher draws on top, list order among equal
 ones. Above 0 draws over slots, items and buttons; 0 and below keeps the normal place (images under buttons and items,
-labels under items). Overlays (HUD) draw in z order too; a `state_image` takes part like an image.
+labels under items). Overlays (HUD) draw in z order too; a `state_image` and a `bar` take part like an image.
 `opacity` (0-100, default 100), `tint` (`#rrggbb`, `""` none) and `tintStrength` (0-100, default 100) on `image`,
 `image_button`, `toggle_button` and `state_image` (Q273) fade or colour the picture: opacity scales the alpha of its
 visible pixels, the tint is multiplied into their colour (shading kept, white changes nothing). Fully transparent
@@ -194,6 +195,17 @@ its holograms when they change and once a second; <Mod>HologramRender draws them
 RenderWorldLastEvent, NeoForge 1.21.5 RenderLevelStageEvent (AFTER_ENTITIES), NeoForge 26.3 SubmitCustomGeometryEvent,
 Fabric 1.21.5 WorldRenderEvents.AFTER_ENTITIES, Fabric 26.3 LevelRenderEvents.COLLECT_SUBMITS.
 
+Terrain shapes (Q522, `src/generator/shapes.ts`): a `feature` element with a `shape` is a registered Feature of the mod,
+not a definition: craters, spikes, blobs and scattered blocks with the curves of `src/elements/featureShape.ts`, which the
+editor's cross-section draws too. The game lets a feature write one chunk around its own, so the feature runs once in every
+chunk and paints only that chunk's part of every shape in reach; the shapes of a chunk come from the world seed, the chunk
+and the element's id, their height from the generator's noise column. For that reason it is added to every biome and asks
+the biome itself. A feature without a `shape` is generated from `featurexml` as before.
+
+Ground of a dimension (Q522, `src/generator/hills.ts`): `terrainShape` `hills` (normal world type) replaces the overworld's
+density by a plain or hilly ground at `terrainHeight`, without caves and aquifers. 1.21.1 and later get density functions
+in the noise settings, 1.16.5 a chunk generator `<modid>:hills`. Empty: the overworld's shape, as before.
+
 Toasts (Q289, `src/generator/toasts.ts`): a `toast` element is a small notification in a corner of the screen, designed
 with a live preview like a bubble; its box rule is `src/elements/toastLayout.ts`, shared by the generator and the editor
 canvas. Fields: `title`, `text` (multiline, one row per line), `icon` (a project PNG, a strip of square frames with a
@@ -211,6 +223,21 @@ passed title or text fills the designed `{title}` / `{text}`, or replaces the de
 the designed one. <Mod>Toasts sends the ToastShow packet (toast id, title, text) to each player; <Mod>ToastRender (client)
 fills the texts, plays the sound and draws the toasts on the HUD: forge-1.16.5 RenderGameOverlayEvent.Post (ALL),
 NeoForge RenderGuiEvent.Post, Fabric 1.21.5 HudRenderCallback, Fabric 26.3 HudElementRegistry.addLast.
+
+World map (Q518, `src/generator/worldMap.ts`, `worldMapPainter.ts`, `worldMapClient.ts`, guide:
+[World map](guide/en/14-world-map.md)): a `world_map` element (at most one) gives the mod a minimap, a large map on a key and
+waypoints; its place, edge and zoom rules are `src/elements/worldMapLayout.ts`, shared with the editor's preview, and the texts of
+the map screen are `config/world-map.json` (lang keys `map.<modid>.<key>`). Nothing is generated without the element or its blocks.
+- Server (`procedures/WorldMap`): all waypoints are in the overworld's saved data `<modid>_world_map`: per player at most 64
+  own and 64 given ones, 128 for everyone, which of those a player hid, and the last death. The list goes to the client whole
+  when it changes. The client asks (`add`, `edit`, `delete`, `hide`, `click`); each request is checked again on the server, 20 a second.
+- Picture (`WorldMapPainter`, no Minecraft types; `WorldMapColumns` reads a loaded chunk): the block's map colour, water by its
+  depth, a column brighter or darker than the one north of it. `dimensionType().hasCeiling()` chooses the layer around the
+  player (16 blocks high, each kept as a map of its own) instead of the surface; no dimension is known by name.
+- Client (`WorldMapTiles`): tiles of 256 x 256 blocks, at most 4 chunks or 1 ms of painting a tick, 2 uploads a frame,
+  128 tiles kept; saved off the game thread under `<game folder>/<modid>/map/<world id>/<dimension>/`.
+- Large map (Q533): names never touch (`WorldMapPainter.labelSides`: under the marker, else over, right, left, else none until
+  the mouse is on it); the help line breaks into as many lines as it needs.
 
 Seatable blocks (Q225, `src/generator/seats.ts`, guide: [Seatable blocks](guide/en/06-seats.md)): the Seat group of the block's Extra settings page.
 `seatable` turns it on; `seats` lists the seat points, `x`, `y`, `z` in block pixels from the north-west bottom corner
@@ -411,7 +438,9 @@ for each engine itself (`src/generator/mob/models.ts`), so one file works on eve
 draw the entity's model or another project model with their own texture. Animations (`animations.animation`) name an
 animation of the model by its full name (`RubyBeastAnimation.WALK`, `animation.beast.walk`) or its last part
 (`walk`); Blockbench animation exports in any `models/*.java` file count. MCEdge plays them with its own keyframe
-sampler (`<Mod>Animator`), also on 1.16.5. AI goals (`aixml`) are the `ai_*` blocks (category "ai") under the start
+sampler (`<Mod>Animator`), also on 1.16.5. A row with a `blendTime` comes in and leaves softly, one with `takesOver` replaces
+the rows above on the bones it moves; the blocks `entity_animation_*` play animations from procedures (Q517,
+`src/generator/mob/animations.ts`). AI goals (`aixml`) are the `ai_*` blocks (category "ai") under the start
 block, highest priority first; an empty program keeps the default goals. `ai_work` is a job written as procedures: a start condition (`condition`), a `procedure` run every tick while the goal is active, and a keep-going condition (`continueCondition`, the start condition when empty). `ai_stay_near_home` (`radius`, `speed`; no conditions) keeps the mob near
 the block where it first spawned, saved with the mob (`McedgeHome`): outside the radius it walks back, and `ai_wander` / `ai_wander_avoid_water`
 stay inside (the vanilla home restriction; `ai_fly_random` picks its targets without it, so a flying mob only turns back). Check:
@@ -577,6 +606,52 @@ when it takes or gives energy on the face toward the block (`connectedEnergy`, d
 built-in centre, the matching hitbox (one shape per combination) and an inventory model with two arms; a custom model
 keeps the block's `boundingBoxes`. Needs a plain block of one cell without rotation. Code:
 `src/generator/connectedBlock.ts`; check: `node tools/codegen-test/q448-tool-cable-energy-check.ts [--run <engine>]`.
+
+Path (Q472). `connectedPattern` = `Path` (belts, gutters, rails, roads): `facing` is the direction the block flows in, which
+is the way the player looks when placing it, and `shape` follows the path blocks around it: `straight`, or `left` / `right`
+when the only path block flowing into it comes from that side. Blocks fed from both sides or from behind stay straight.
+`up` and `down` are slopes of one block; the lower block carries them. A path climbs to the path block in front and one
+above unless one is straight ahead: then it goes on, under the upper one. It comes down from the path block behind and one
+above when that one flows the same way and has no other way to go, and nothing comes from straight behind. So a path
+crossing above does not disturb the lower one; a lower path that ends there climbs and joins it from the side. A path block
+that flows back is never climbed, and a valley of a single block climbs (its upper neighbour then ends open).
+Models are drawn for a block facing north; `connectedLeftCurveModel`, `connectedRightCurveModel`, `connectedUpModel` and
+`connectedDownModel` replace the built-in ones (a 2 px plate; a curve's incoming half shows the turned texture). A block
+with its own model keeps its `boundingBoxes`; its slopes always get the stepped hitbox. The game updates only the six direct
+neighbours, so placing, turning and removing a path block also updates the diagonal ones and the one two below. Different path blocks of the mod join while both have
+`connectedPaths` on (default). The rotation is always the player's direction. Rules: the generated
+`block.path.FlowBlock`, from `src/generator/connectedBlock.ts`; check: `node tools/codegen-test/q472-path-check.ts [--run <engine>]`.
+
+Item transport (Q472, project add-on `item_transport`). `transportItems` on a `Path` block without an inventory of its own makes
+it carry stacks: `transportSpeed` (blocks per second), `transportCapacity` (stacks per block, which is also their distance) and
+`transportStackSize`. The stacks are the slots of an ordinary container, so breaking the block drops them and hoppers, pipes and
+comparators work as with any inventory: a face takes a stack while there is room where it enters, the front never does, and
+nothing can be pulled out through a face. Where each stack is (block entity tag `transport`, per slot: progress in millionths
+times four, plus the side it came in from, plus 2^23 times the way out; -1 empty; last the turn) is kept by the generated `block.path.ItemCarrier`.
+At the end of a block a stack goes to the path block ahead (also around corners, up, down and in from the side; sides that
+wait take turns) or into the inventory in front, through the engine's item API. What does not fit stays: at a full or partly
+full target, at an open end, in front of a path block that flows back or carries nothing, beside a slope and at a chunk that
+is not loaded. A closed loop in which every slot is full stands still until something is taken out.
+`transportOutputs` (`Front`, `All`: front, left and right, `Sides`: left and right) gives it several ways out: half way along, a
+stack picks the next one in turn that leads to a path that carries stacks or to an inventory and passes the filter, rather one that
+has not just refused; refused at the end it tries the others. A slope only leads on ahead. `transportFilter` is a logic procedure
+with the item stack and the world direction it would leave in (compare it with the block state's facing for left and right).
+`transportEnd` `Drop`: a stack falls off where nothing is ahead, but only when no way out leads anywhere; at a wall or a full
+inventory it waits. `transportRedstone` `Stop` or `Run`: a powered block stands still, or only a powered one moves.
+`transportStoppedTexture`: shown in place of the top texture (or the main one) while it stands still, on every shape; the block
+then has the state `running`. A project JSON model shows it in the slots that hold that top or main texture; an OBJ model does not.
+With `transportPickup` (default on) a dropped item in the block becomes a carried stack where it lies, when there is room. With
+`transportEntities` (default on) creatures and dropped items are carried along at the belt's speed and pulled to its middle, players
+on their own client; sneaking and flying players and riders are left alone. Both run in `entityInside`, beside the block's own
+`onEntityCollides`.
+Procedure blocks: `transport_count`, `transport_stack` (index 0 is the one furthest along), `transport_put` (gives back the rest),
+`transport_take`, `transport_set_running` and `transport_running`, through the generated interface `procedures.ItemPath`.
+A client moves the stacks by the same code and hands them from path block to path block itself. The server sends a block when a
+stack comes in or leaves otherwise, meets another line, picks a way out or passes a filter, and every 100 ticks all blocks on which
+something moved, in one tick. A block entity renderer (`src/generator/itemTransportRenderer.ts`) draws them at
+`transportItemScale` (blocks), blocks standing, other items lying, turned in curves and tilted on slopes. The update holds the stacks, their places and numbers, and the block data only when that changed. Code:
+`src/generator/itemTransport.ts`; checks: `node tools/codegen-test/q472-transport-check.ts [--run <engine>]` and, for client and
+server side by side without the game, `node tools/codegen-test/q472-belt-sync-check.ts`.
 
 Energy between blocks of one mod (Q450). Roles decide: nothing is pushed into a block set to Push only and nothing is
 pulled from one set to Pull only, so a generator is never filled back. Two blocks set to Push and pull (a cable and a

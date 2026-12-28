@@ -18,9 +18,11 @@ import { usePerformance } from "../preferences.ts";
 import { typeGenerated, typeOf, typeUnavailable } from "../types.ts";
 import { FieldList, RefDatalists, type FormContext } from "./ElementFields.tsx";
 import { BubblePreview } from "./BubblePreview.tsx";
+import { FeatureShapePreview } from "./FeatureShapePreview.tsx";
 import { HologramPreview } from "./HologramPreview.tsx";
 import { ToastPreview } from "./ToastPreview.tsx";
 import { RadialPreview } from "./RadialPreview.tsx";
+import { MapPreview } from "./MapPreview.tsx";
 import { DeleteElementDialog } from "./DeleteElementDialog.tsx";
 import { InspectorToggle, ViewShell, type DockSection } from "../dock/Dock.tsx";
 import { Icon } from "./Icon.tsx";
@@ -334,7 +336,7 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
 
   // The generic form page (Q279, Q352): one 40 px bar (identity, Element menu, inspector toggle), the form as one scroll with the
   // pages as sections and the page index beside it, and the inspector with the live preview and the problems of the element.
-  const generic = type.id !== "bubble" && type.id !== "hologram" && type.id !== "toast" && type.id !== "radial_menu";
+  const generic = type.id !== "bubble" && type.id !== "hologram" && type.id !== "toast" && type.id !== "radial_menu" && type.id !== "world_map";
   const sections: DockSection[] = [
     ...(previews && generic ? [{ id: "editor.preview", icon: "image" as const, title: t("dock.preview"), body: <FormPreview snapshot={snapshot} type={type} draft={draft} name={elementName(type.id, draft)} /> }] : []),
     { id: "editor.problems", icon: "warn" as const, title: t("dock.problems"), badge: issues.length ? String(issues.length) : undefined, defaultOpen: issues.length > 0,
@@ -395,8 +397,10 @@ export function ElementEditor({ snapshot, target, coverage, engineName, engine, 
             textures in the inspector. */}
         {type.id === "bubble" ? <BubblePreview snapshot={snapshot} draft={draft} onChange={setField} />
           : type.id === "hologram" ? <HologramPreview snapshot={snapshot} draft={draft} />
+          : type.id === "feature" ? <FeatureShapePreview draft={draft} />
           : type.id === "toast" ? <ToastPreview snapshot={snapshot} draft={draft} />
           : type.id === "radial_menu" ? (previews ? <RadialPreview snapshot={snapshot} draft={draft} /> : null)
+          : type.id === "world_map" ? <MapPreview draft={draft} />
           : null}
       </div>
     </div>

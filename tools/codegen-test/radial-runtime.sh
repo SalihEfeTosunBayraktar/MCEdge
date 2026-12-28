@@ -29,7 +29,7 @@ EXPECT=(
 )
 status=0
 for e in $E; do
-  out=tools/codegen-test/project/out/$e
+  out=${RUN_PROJECT:-tools/codegen-test/project}/out/$e
   probe=$out/src/main/java/dev/mcedge/wavethree/custom/RadialProbe.java
   mkdir -p "$(dirname $probe)" $out/run/config/wavethree/emotes
   cp tools/codegen-test/radialprobe/$e/RadialProbe.java $probe

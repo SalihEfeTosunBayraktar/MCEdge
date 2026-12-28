@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { engineSetup } from "../../src/build/gradle.ts";
+import { compileProject, fastRuns, launchOf, startServer } from "../fast-run/launch.ts";
 import { muteClient } from "../../src/build/runs.ts";
 import { listEngines } from "../../src/engines/registry.ts";
 const [id, task, cmdFile] = process.argv.slice(2);
@@ -132,10 +133,20 @@ const services = join ? createServer((req, res) => {
   else if (req.url?.startsWith("/session/minecraft/profile/")) res.end(JSON.stringify({ id: req.url.split("/")[4]?.split("?")[0], name: "Dev", properties: [] }));
   else { res.statusCode = 404; res.end("{}"); }
 }).listen(entry.servicesPort, "127.0.0.1") : undefined;
-const s = engineSetup(engine, dir);
-const child = spawn("cmd.exe", ["/d", "/c", s.launcher, task, "--no-daemon", "--console=plain", `-Dorg.gradle.java.installations.paths=${s.installations.join(",")}`], { cwd: dir, env: { ...process.env, JAVA_HOME: s.javaHome, ...(s.gradleUserHome ? { GRADLE_USER_HOME: s.gradleUserHome } : {}) } });
 const lines: string[] = [];
 const flush = () => writeFileSync(log, lines.join("\n"));
+// A server is compiled and started without Gradle (tools/fast-run, Q528); MCEDGE_TEST_FAST=0 and clients go through Gradle.
+async function start() {
+  if (task === "runServer" && fastRuns()) {
+    const note = (line: string) => void lines.push(line);
+    const launch = await launchOf(engine, dir, note);
+    if (await compileProject(launch, dir, note)) { flush(); console.error(`compile failed, see ${log}`); process.exit(1); }
+    return startServer(launch, dir);
+  }
+  const s = engineSetup(engine, dir);
+  return spawn("cmd.exe", ["/d", "/c", s.launcher, task, "--no-daemon", "--console=plain", `-Dorg.gradle.java.installations.paths=${s.installations.join(",")}`], { cwd: dir, env: { ...process.env, JAVA_HOME: s.javaHome, ...(s.gradleUserHome ? { GRADLE_USER_HOME: s.gradleUserHome } : {}) } });
+}
+const child = await start();
 const stop = () => spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
 const timer = setTimeout(() => { lines.push("TIMEOUT"); flush(); stop(); }, 900000);
 let started = false;
@@ -182,7 +193,7 @@ async function drive() {
     flush();
   }
 }
-for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on("line", (line) => {
+for (const stream of [child.stdout!, child.stderr!]) createInterface({ input: stream }).on("line", (line) => {
   lines.push(line);
   if (!started && /Done \(|Minecraft finished loading|Created: .*minecraft:textures|Sound engine started/.test(line)) { started = true; flush(); void drive(); }
   // A world with custom dimensions asks before it opens ("experimental settings"): the second button opens it.

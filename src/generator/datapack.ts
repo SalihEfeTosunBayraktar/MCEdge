@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { withPaletteNames } from "../resources/structureNbt.ts";
 import { copyOutput, writeOutput } from "./output.ts";
 import type { GenEnv } from "./typeModule.ts";
 
@@ -30,6 +32,16 @@ function modernPath(path: string): string {
   return renamed ? `${path.slice(0, slash + 1)}${renamed[1]}${rest.slice(renamed[0].length)}` : path;
 }
 
+/** Copies a structure template, its palette in the names this engine's game reads (Q532); a file that is not one as it is. */
+export function copyStructure(env: GenEnv, from: string, to: string): void {
+  let renamed: Uint8Array | undefined;
+  try {
+    renamed = withPaletteNames(gunzipSync(readFileSync(from)), env.mc === "26.3");
+  } catch { /* the game reports a broken file */ }
+  if (renamed) writeOutput(to, gzipSync(renamed));
+  else copyOutput(from, to);
+}
+
 /** Copies datapack/ into the mod's data folder for the engine's version. */
 export function copyDatapack(env: GenEnv, dataDir: string): void {
   const source = join(env.projectDir, "datapack");
@@ -45,6 +57,8 @@ export function copyDatapack(env: GenEnv, dataDir: string): void {
         delete icon.item;
       }
       writeOutput(target, JSON.stringify(advancement, null, 2));
+    } else if (/^[^/]+\/structures?\/.+\.nbt$/.test(path)) {
+      copyStructure(env, file, target);
     } else {
       copyOutput(file, target);
     }

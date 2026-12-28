@@ -389,6 +389,27 @@ function flatten(parts: Part[], parent?: Part, out: { part: Part; parent?: Part 
 
 // ---- Writing Java
 
+/** Numbers as text without their F, split so that each piece fits a Java string constant (65535 bytes). */
+function textChunks(values: string[]): string[] {
+  const chunks: string[] = [];
+  for (let i = 0; i < values.length; i += 2000) chunks.push(values.slice(i, i + 2000).join(" ").replaceAll("F", ""));
+  return chunks;
+}
+
+const NUMBER_READERS = `    private static float[] floats(String... text) {
+        String[] parts = String.join(" ", text).split(" ");
+        float[] values = new float[parts.length];
+        for (int i = 0; i < values.length; i++) values[i] = Float.parseFloat(parts[i]);
+        return values;
+    }
+
+    private static int[] ints(String... text) {
+        String[] parts = String.join(" ", text).split(" ");
+        int[] values = new int[parts.length];
+        for (int i = 0; i < values.length; i++) values[i] = Integer.parseInt(parts[i]);
+        return values;
+    }`;
+
 /** The Java model class of a project model for this engine. */
 export function modelSource(env: GenEnv, name: string): JavaSourceFile {
   const m = loadModel(env, name);
@@ -396,13 +417,21 @@ export function modelSource(env: GenEnv, name: string): JavaSourceFile {
   const all = flatten(m.parts);
   // Generated names must be unique per parent for getChild; Blockbench names already are.
   const A = animatorClass(env);
+  // Java allows 64 KB of code to a method, and all these fields are set in one, and 65535 constants to a class (Q530). An
+  // array element takes about 8 bytes of code: past the limit the numbers are text, each animation in a method of its own.
+  const large = m.animations.flatMap((a) => a.channels).reduce((bytes, c) => bytes + 40 * (c.keys.length + 1), 0) > 48_000;
+  const numbers = (type: "float" | "int", values: string[]) => (large && values.length
+    ? `${type}s(${textChunks(values).map((t) => `"${t}"`).join(", ")})` : `new ${type}[] {${values.join(", ")}}`);
   const anims = m.animations.map((a, i) => {
     const channels = a.channels.map((c) => {
       const bone = all.findIndex((b) => b.part.name === c.bone);
-      return `new ${A}.Channel(${bone}, ${c.kind}, new float[] {${c.keys.map((k) => f(k.time)).join(", ")}}, new float[] {${c.keys.flatMap((k) => k.value.map(f)).join(", ")}}, new int[] {${c.keys.map((k) => k.interp).join(", ")}})`;
+      return `new ${A}.Channel(${bone}, ${c.kind}, ${numbers("float", c.keys.map((k) => f(k.time)))}, ${numbers("float", c.keys.flatMap((k) => k.value.map(f)))}, ${numbers("int", c.keys.map((k) => String(k.interp)))})`;
     });
-    return `    /** ${a.name.replace(/\*\//g, "")} */\n    public static final ${A}.Animation ANIMATION_${i} = new ${A}.Animation(${f(a.length)}, ${a.mode === "loop"}, ${a.mode === "hold"}, new ${A}.Channel[] {${channels.length ? `\n            ${channels.join(",\n            ")}\n    ` : ""}});`;
+    const doc = `    /** ${a.name.replace(/\*\//g, "")} */\n    public static final ${A}.Animation ANIMATION_${i} = `;
+    const value = (indent: string) => `new ${A}.Animation(${f(a.length)}, ${a.mode === "loop"}, ${a.mode === "hold"}, new ${A}.Channel[] {${channels.length ? `\n            ${channels.join(",\n            ")}\n${indent}` : ""}});`;
+    return large ? `${doc}animation${i}();\n\n    private static ${A}.Animation animation${i}() {\n        return ${value("        ")}\n    }` : `${doc}${value("    ")}`;
   });
+  if (large) anims.push(NUMBER_READERS);
   const table = `    /** Animations of this model, in source order. */\n    public static final ${A}.Animation[] ANIMATIONS = {${m.animations.map((_, i) => `ANIMATION_${i}`).join(", ")}};`;
   const boxArgs = (b: Box) => [...b.at, ...b.size].map(f).join(", ");
   // Per-face UV (Q408): written for each cube that has it on engines whose model parts can take it; 1.16.5's cannot.
@@ -429,7 +458,7 @@ export function modelSource(env: GenEnv, name: string): JavaSourceFile {
 public class ${m.className}<T extends net.minecraft.entity.Entity> extends net.minecraft.client.renderer.entity.model.EntityModel<T> {
     public static final String[] BONE_NAMES = {${all.map((b) => jstr(b.part.name)).join(", ")}};
     public final ${R}[] bones = new ${R}[${all.length}];
-    private final float[][] rest;
+    protected final float[][] rest;
 
 ${anims.join("\n\n")}
 
@@ -480,7 +509,7 @@ public class ${m.className}${old ? "<T extends net.minecraft.world.entity.Entity
     public static final net.minecraft.client.model.geom.ModelLayerLocation LAYER_LOCATION = new net.minecraft.client.model.geom.ModelLayerLocation(${idExpr(env, `${env.modId}:${name.toLowerCase()}`)}, "main");
     public static final String[] BONE_NAMES = {${all.map((b) => jstr(b.part.name)).join(", ")}};
     public final ${P}[] bones;${old ? `\n    private final ${P} root;` : ""}
-    private final float[][] rest;
+    protected final float[][] rest;
 
 ${anims.join("\n\n")}
 
@@ -716,6 +745,53 @@ ${legacy ? "" : faceUvHelper(env)}
                 p.zScale += v[2] * weight;
             }`}
         }
+    }
+
+    /**
+     * Brings the parts \`weight\` of the way to the animation (Q517). \`over\`: from the pose they have to the modelled
+     * pose plus the animation, only for what it moves, so a bone it leaves out goes on with what it did; else the
+     * animation is added. While \`next\` comes in (\`gone\` of the way) over this one, what \`next\` does not move leaves with it.
+     */
+    public static void layer(${P}[] parts, float[][] rest, Animation animation, float seconds, float weight, boolean over, Animation next, float gone) {
+        float t = animation.loop ? (animation.length > 0.0F ? seconds % animation.length : 0.0F) : Math.min(seconds, animation.length);
+        float[] v = new float[3];
+        for (Channel c : animation.channels) {
+            if (c.bone < 0 || c.bone >= parts.length || c.times.length == 0) continue;
+            float w = next != null && moves(next, c) ? weight : weight * (1.0F - gone);
+            if (w <= 0.0F) continue;
+            sample(c, t, v);
+            ${P} p = parts[c.bone];
+            float[] r = rest[c.bone];
+            if (c.kind == 0) {
+                p.xRot += over ? turn(r[3] + v[0] - p.xRot, w) : v[0] * w;
+                p.yRot += over ? turn(r[4] + v[1] - p.yRot, w) : v[1] * w;
+                p.zRot += over ? turn(r[5] + v[2] - p.zRot, w) : v[2] * w;
+            } else if (c.kind == 1) {
+                p.x += (over ? r[0] + v[0] - p.x : v[0]) * w;
+                p.y += (over ? r[1] + v[1] - p.y : v[1]) * w;
+                p.z += (over ? r[2] + v[2] - p.z : v[2]) * w;
+            }${legacy ? "" : ` else {
+                p.xScale += (over ? 1.0F + v[0] - p.xScale : v[0]) * w;
+                p.yScale += (over ? 1.0F + v[1] - p.yScale : v[1]) * w;
+                p.zScale += (over ? 1.0F + v[2] - p.zScale : v[2]) * w;
+            }`}
+        }
+    }
+
+    /** Part of a turn, the short way round while it is not complete (a spin that ended does not unwind). */
+    private static float turn(float angle, float w) {
+        return w >= 1.0F ? angle : (float) Math.IEEEremainder(angle, 2.0D * Math.PI) * w;
+    }
+
+    private static boolean moves(Animation animation, Channel c) {
+        for (Channel other : animation.channels) if (other.bone == c.bone && other.kind == c.kind && other.times.length > 0) return true;
+        return false;
+    }
+
+    /** Between two weights at a part of a tick, starting and ending softly. */
+    public static float blend(float from, float to, float part) {
+        float t = from + (to - from) * part;
+        return t * t * (3.0F - 2.0F * t);
     }
 
     private static void sample(Channel c, float t, float[] out) {

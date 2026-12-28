@@ -11,7 +11,7 @@ status=0
 expect() { grep -qF "[parity] $1" $log || { echo "MISSING: $1"; status=1; }; }
 for e in $E; do
   [ -e C:/BrainOS/.ingame ] && { echo "game mode on (C:/BrainOS/.ingame), not starting a server"; exit 9; }
-  out=tools/codegen-test/project/out/$e
+  out=${RUN_PROJECT:-tools/codegen-test/project}/out/$e
   java=$out/src/main/java/dev/mcedge/wavethree
   mixins=$out/src/main/resources/wavethree.mixins.json
   mkdir -p $java/custom

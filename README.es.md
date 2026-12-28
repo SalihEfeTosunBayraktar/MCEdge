@@ -10,10 +10,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/versi%C3%B3n-v0.1.5-4CC2FF?style=flat-square" alt="Versión v0.1.5" /></a>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/versi%C3%B3n-v0.1.9-4CC2FF?style=flat-square" alt="Versión v0.1.9" /></a>
   <img src="https://img.shields.io/badge/plataforma-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
   <a href="#motores-compatibles"><img src="https://img.shields.io/badge/motores-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Motores: Forge, NeoForge, Fabric" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20herramientas-E5942C?style=flat-square" alt="MCP 183 herramientas" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-193%20herramientas-E5942C?style=flat-square" alt="MCP 193 herramientas" /></a>
   <img src="https://img.shields.io/badge/hecho%20con-TypeScript-3178C6?style=flat-square" alt="Hecho con TypeScript" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-GPL--3.0-8b949e?style=flat-square" alt="Licencia GPL-3.0" /></a>
 </p>
@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
-    <img src="https://img.shields.io/badge/Descargar-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="Descargar MCEdge (v0.1.5)" />
+    <img src="https://img.shields.io/badge/Descargar-MCEdge%20(v0.1.9)-0067C0?style=for-the-badge" alt="Descargar MCEdge (v0.1.9)" />
   </a>
 </p>
 
@@ -73,7 +73,7 @@
 
 **Elementos del mod**
 
-- 41 tipos de elemento: ítem, bloque, herramienta, armadura, receta, pestaña creativa, tabla de botín, interfaz,
+- 43 tipos de elemento: ítem, bloque, herramienta, armadura, receta, pestaña creativa, tabla de botín, interfaz,
   overlay, procedimiento, comando, entidad viva, proyectil, fluido, planta, encantamiento, efecto de poción,
   partícula, cuadro, bioma, estructura, dimensión, profesión y comercio de aldeano, regla de juego, asignación de
   tecla, logro y más.
@@ -86,7 +86,7 @@
 
 **Procedimientos**
 
-- Editor Blockly con unos 430 bloques por categorías (flujo, lógica, matemáticas, mundo, entidades, jugadores,
+- Editor Blockly con más de 500 bloques por categorías (flujo, lógica, matemáticas, mundo, entidades, jugadores,
   ítems, efectos, partículas, sonidos, interfaz y cliente, objetivos de IA...).
 - Disparadores globales (eventos del juego), lado cliente y servidor con paquetes generados, valores de retorno y
   variables locales.
@@ -103,7 +103,8 @@
 
 **Compilar y ejecutar**
 
-- Un proyecto, seis motores (ver abajo). El JDK y Gradle de cada motor se descargan la primera vez que se usan.
+- Un proyecto, seis motores (ver abajo). Elige los motores que necesites; solo se descargan esos.
+- Complementos: actívalos por proyecto desde una lista en la aplicación, junto con los motores.
 - Compila un motor o todos, ejecuta el cliente y un servidor dedicado, abre varios clientes con distintos nombres de
   jugador para probar el multijugador, cliente de depuración.
 - Los errores de compilación del código generado señalan el elemento que los causó.
@@ -120,7 +121,7 @@
 
 **Agentes de IA (MCP)**
 
-- Un servidor Model Context Protocol con 181 herramientas cubre lo que hace la aplicación: elementos,
+- Un servidor Model Context Protocol con 193 herramientas cubre lo que hace la aplicación: elementos,
   procedimientos, texturas, diseños de interfaz, localización, etiquetas, compilaciones, ejecución de cliente y
   servidor, registros, capturas de la ventana del juego y Git.
 - Edición conjunta en vivo: tú y el agente podéis trabajar en el mismo proyecto a la vez; los editores abiertos

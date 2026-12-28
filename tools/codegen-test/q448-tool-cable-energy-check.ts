@@ -80,7 +80,7 @@ energyReading("line_b", [[20, 101, 4], [21, 101, 4], [22, 101, 4]]);
 
 // ---- Generated code on every engine
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const legacy = e.minecraft === "1.16.5";
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);

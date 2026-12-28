@@ -51,8 +51,8 @@ for (const [id, values] of Object.entries(procedures)) {
   writeFileSync(join(dir, "elements", type.folder, `${id}.json`), JSON.stringify({ ...newElement(type, id), title: id, returnType: "none", ...values }, null, 2));
 }
 
-const engines = listEngines();
-assert.equal(engines.length, 6);
+const engines = listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id));
+assert.equal(engines.length, runEngines.length || 6);
 const javaDir = `src/main/java/${pkg.replaceAll(".", "/")}/procedures`;
 const HELPERS = `${pkg}.procedures.ProcedureHelpers`;
 for (const e of engines) {

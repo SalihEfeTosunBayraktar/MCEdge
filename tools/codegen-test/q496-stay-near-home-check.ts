@@ -49,7 +49,7 @@ for (const [id, axis] of [["led_home_x", "getX"], ["led_home_z", "getZ"]]) {
 proc("drop_lead", "none", [led(...OLD116, "m.dropLeash(true, false);")]);
 
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
   assert.ok(!/ai_stay_near_home/.test(`${out.stdout}${out.stderr}`), `${e.id}: no warning about the goal\n${out.stdout}${out.stderr}`);

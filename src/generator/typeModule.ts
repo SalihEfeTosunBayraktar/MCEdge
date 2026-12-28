@@ -55,7 +55,8 @@ export interface ElementContext extends Context {
    */
   /** `half` keeps the top or bottom half of the image (button states stored one above the other). */
   /** `below` puts a second project PNG under the first, scaled to its size (two button states made into one texture). */
-  textures?: { from: string; to: string; remap?: Remap; half?: "top" | "bottom"; below?: string; filter?: ImageFilter }[];
+  /** `fill` makes a one-pixel texture of a colour [r, g, b, a] instead of copying a file. */
+  textures?: { from: string; to: string; fill?: [number, number, number, number]; remap?: Remap; half?: "top" | "bottom"; below?: string; filter?: ImageFilter }[];
   /** Tag memberships; tags with the same registry and id are merged into one file. */
   tags?: TagEntry[];
   /**

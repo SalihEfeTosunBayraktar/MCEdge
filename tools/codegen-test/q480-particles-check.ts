@@ -69,7 +69,7 @@ for (const gen of ["1.16.5", "1.21.1", "1.21.5", "26.3"]) {
 }
 
 const base = `src/main/java/${pkg.replaceAll(".", "/")}/procedures`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
   const read = (name: string) => readFileSync(join(dir, "out", e.id, base, `${name}.java`), "utf8");

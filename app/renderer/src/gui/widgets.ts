@@ -1,5 +1,6 @@
 import type { Element, FieldDef } from "../../../../src/elements/model.ts";
 import { t, type StringKey } from "../strings.ts";
+import { BAR_COLOR, BAR_DIRECTIONS, BAR_SIZE } from "../../../../src/elements/barWidget.ts";
 import { ANCHORS } from "../../../../src/elements/overlayLayout.ts";
 import { textWidth as pixelTextWidth } from "../../../../src/elements/pixelFont.ts";
 
@@ -39,6 +40,13 @@ export interface Widget {
   restartAnimation?: boolean;
   /** Editor only: the state the canvas shows. */
   previewState?: number;
+  /** bar (Q516): value and maximum, each from a number procedure or fixed (what the canvas draws); the way it grows; gliding to a new value. */
+  valueProcedure?: string;
+  value?: number;
+  maxProcedure?: string;
+  maximum?: number;
+  direction?: string;
+  smooth?: boolean;
   id?: number;
   output?: boolean;
   limit?: string;
@@ -111,20 +119,21 @@ export function labelBackgroundCss(w: Widget): { color: string; padding: number 
   return { color: `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`, padding: w.backgroundPadding !== undefined && Number.isFinite(p) ? Math.max(0, Math.min(8, p)) : 1 };
 }
 
-export const WIDGET_KINDS = ["label", "button", "image_button", "toggle_button", "text_field", "checkbox", "image", "state_image", "slot"] as const;
+export const WIDGET_KINDS = ["label", "button", "image_button", "toggle_button", "text_field", "checkbox", "image", "state_image", "bar", "slot"] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
 
-/** Overlays draw labels and images (still or by state) only (src/generator/types/overlay.ts). */
-export const OVERLAY_KINDS: WidgetKind[] = ["label", "image", "state_image"];
+/** Overlays draw labels, images (still or by state) and bars only (src/generator/types/overlay.ts). */
+export const OVERLAY_KINDS: WidgetKind[] = ["label", "image", "state_image", "bar"];
 
 /** Overlay widgets sit on a 427x240 canvas, placed on the game screen by their anchors. */
 export { OVERLAY_SIZE } from "../../../../src/elements/overlayLayout.ts";
 
 /** Kinds whose width and height the user sets (and drags). */
-export const SIZED: WidgetKind[] = ["button", "image_button", "toggle_button", "text_field", "image", "state_image"];
+export const SIZED: WidgetKind[] = ["button", "image_button", "toggle_button", "text_field", "image", "state_image", "bar"];
 
 const DEFAULT_SIZE: Partial<Record<WidgetKind, { w: number; h: number }>> = {
   button: { w: 60, h: 20 }, text_field: { w: 120, h: 20 }, checkbox: { w: 20, h: 20 }, slot: { w: 18, h: 18 },
+  bar: { w: BAR_SIZE.width, h: BAR_SIZE.height },
 };
 
 /** Minecraft's font: about 6 px per character and 9 px per line at GUI scale 1. */
@@ -172,7 +181,7 @@ export function drawOrder(widgets: Widget[]): number[] {
     const z = zOf(w);
     if (w.kind === "slot") return -1000;
     if (aboveSlots(w)) return 0;
-    const image = w.kind === "image" || w.kind === "state_image";
+    const image = w.kind === "image" || w.kind === "state_image" || w.kind === "bar";
     if (!image && w.kind !== "label") return -300;
     if (z > 0) return z;
     return (image ? -600 : -200) + z;
@@ -227,6 +236,8 @@ export function newWidget(kind: WidgetKind, at: { x: number; y: number }, existi
       return { kind, x: at.x, y: at.y, image: textures[0] ?? "" };
     case "state_image":
       return { kind, x: at.x, y: at.y, width: 16, height: 16, states: [{ image: textures[0] ?? "" }], stateProcedure: "" };
+    case "bar":
+      return { kind, x: at.x, y: at.y, ...BAR_SIZE, valueProcedure: "", value: 75, maxProcedure: "", maximum: 100, color: BAR_COLOR, background: "#000000" };
     case "slot": {
       const used = new Set(existing.filter((w) => w.kind === "slot").map((w) => num(w.id)));
       let id = 0;
@@ -404,6 +415,21 @@ export function widgetFields(kind: WidgetKind, overlay: boolean): FieldDef[] {
         f("updateTicks", "integer", "gui.field.updateTicks", { min: 0, max: 1200, step: 1, help: t("gui.field.updateTicksHelp") }),
         f("restartAnimation", "boolean", "gui.field.restartAnimation", { help: t("gui.field.restartAnimationHelp") }),
         ...look, ...pos, ...anchor, ...size, z, condition];
+    case "bar":
+      // Q516: the numbers, how it fills and what it is drawn with.
+      return [name,
+        f("valueProcedure", "procedure", "gui.field.valueProcedure", { help: t("gui.field.valueProcedureHelp"), ...deps }),
+        f("value", "number", "gui.field.value", { help: t("gui.field.valueHelp") }),
+        f("maxProcedure", "procedure", "gui.field.maxProcedure", { help: t("gui.field.maxProcedureHelp"), ...deps }),
+        f("maximum", "number", "gui.field.maximum", { min: 0, help: t("gui.field.maximumHelp") }),
+        f("direction", "select", "gui.field.direction", { default: "right",
+          options: BAR_DIRECTIONS.map((v) => ({ value: v, label: t(`gui.direction.${v}`) })) }),
+        f("color", "color", "gui.field.barColor"),
+        f("image", "texture", "gui.field.barImage", { help: t("gui.field.barImageHelp") }),
+        f("background", "color", "gui.field.barBackground", { help: t("gui.field.barBackgroundHelp") }),
+        f("backgroundOpacity", "integer", "gui.field.backgroundOpacity", { min: 0, max: 100, step: 5, help: t("gui.field.backgroundOpacityHelp") }),
+        f("smooth", "boolean", "gui.field.smooth", { help: t("gui.field.smoothHelp") }),
+        ...pos, ...anchor, ...size, z, condition];
     case "slot":
       return [f("id", "integer", "gui.field.slotId", { min: 0, step: 1, help: t("gui.field.slotIdHelp") }), ...pos,
         f("output", "boolean", "gui.field.output", { help: t("gui.field.outputHelp") }),

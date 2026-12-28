@@ -127,7 +127,7 @@ const MARKERS: Record<string, RegExp[]> = {
   "neoforge-26.3": [/new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<>\(CODEC, STREAM_CODEC\)/, /assemble\(Stacks input\) \{/, /Identifier\.parse\("machines:machine"\)/, /DeferredRegister\.create\(net\.minecraft\.core\.registries\.Registries\.RECIPE_SERIALIZER/],
   "fabric-26.3": [/new net\.minecraft\.world\.item\.crafting\.RecipeSerializer<>\(CODEC, STREAM_CODEC\)/, /assemble\(Stacks input\) \{/, /Registry\.register\(net\.minecraft\.core\.registries\.BuiltInRegistries\.RECIPE_SERIALIZER, ID, SERIALIZER\)/],
 };
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const gen = genOf(e.minecraft);
   const generated = generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric");
   for (const id of BLOCKS) assert.ok(generated.has(id), `${e.id}: ${id} is generated`);
@@ -166,7 +166,7 @@ viewerJson.mod.integrations = [{ id: "recipe_viewer", required: false }];
 writeFileSync(join(viewer.dir, "mcedge.json"), JSON.stringify(viewerJson, null, 2));
 viewer.write("machine_recipe", "mixer_glass", MIXER);
 viewer.write("machine_recipe", "mixer_logs", { ...GRINDER, machine: "mixer" });
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const log = generate(viewer.dir, e.id);
   assert.match(log, /machine_recipe\/mixer_logs: an input is an item tag/, `${e.id}: the tag recipe is reported as left out of the viewer`);
   const dir = join(viewer.dir, "out", e.id, base, "integration");

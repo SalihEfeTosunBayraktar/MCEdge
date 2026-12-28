@@ -10,10 +10,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.5-4CC2FF?style=flat-square" alt="Sürüm v0.1.5" /></a>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.9-4CC2FF?style=flat-square" alt="Sürüm v0.1.9" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
   <a href="#desteklenen-motorlar"><img src="https://img.shields.io/badge/motor-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Motor: Forge, NeoForge, Fabric" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20ara%C3%A7-E5942C?style=flat-square" alt="MCP 183 araç" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-193%20ara%C3%A7-E5942C?style=flat-square" alt="MCP 193 araç" /></a>
   <img src="https://img.shields.io/badge/dil-TypeScript-3178C6?style=flat-square" alt="TypeScript ile geliştirildi" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 Lisansı" /></a>
 </p>
@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
-    <img src="https://img.shields.io/badge/%C4%B0ndir-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="MCEdge (v0.1.5) İndir" />
+    <img src="https://img.shields.io/badge/%C4%B0ndir-MCEdge%20(v0.1.9)-0067C0?style=for-the-badge" alt="MCEdge (v0.1.9) İndir" />
   </a>
 </p>
 
@@ -73,7 +73,7 @@
 
 **Mod öğeleri**
 
-- 41 öğe türü: eşya, blok, alet, zırh, tarif, yaratıcı sekme, ganimet tablosu, arayüz, overlay, prosedür, komut,
+- 43 öğe türü: eşya, blok, alet, zırh, tarif, yaratıcı sekme, ganimet tablosu, arayüz, overlay, prosedür, komut,
   canlı varlık, mermi, sıvı, bitki, büyü, iksir etkisi, parçacık, tablo, biyom, yapı, boyut, köylü mesleği ve
   takası, oyun kuralı, tuş ataması, başarım ve daha fazlası.
 - Açıklamalı formlar, canlı önizleme ve alan bazında doğrulama; önem dereceli ve yok sayılabilen Sorunlar paneli.
@@ -83,7 +83,7 @@
 
 **Prosedürler**
 
-- Kategorilere ayrılmış yaklaşık 430 bloklu Blockly editörü (akış, mantık, matematik, dünya, varlıklar, oyuncular,
+- Kategorilere ayrılmış 500'den fazla bloklu Blockly editörü (akış, mantık, matematik, dünya, varlıklar, oyuncular,
   eşyalar, efektler, parçacıklar, sesler, arayüz ve istemci, yapay zeka hedefleri...).
 - Genel tetikleyiciler (oyun olayları), paketleri otomatik üretilen istemci ve sunucu tarafları, dönüş değerleri ve
   yerel değişkenler.
@@ -99,7 +99,8 @@
 
 **Derleme ve çalıştırma**
 
-- Tek proje, altı motor (aşağıya bak). Her motorun JDK'si ve Gradle'ı ilk kullanımda indirilir.
+- Tek proje, altı motor (aşağıya bak). İhtiyacın olan motorları seçersin, yalnız onlar indirilir.
+- Eklentiler: uygulamadaki listeden proje başına açılır, motorlarla aynı yerde durur.
 - Tek motoru ya da hepsini derle, istemciyi ve ayrık sunucuyu çalıştır, çok oyunculuyu denemek için farklı oyuncu
   adlarıyla birden çok istemci aç, hata ayıklama istemcisi başlat.
 - Üretilen koddaki derleme hataları, hataya yol açan öğeyi gösterir.
@@ -117,7 +118,7 @@
 
 **Yapay zeka ajanları (MCP)**
 
-- 181 araçlı bir Model Context Protocol sunucusu uygulamanın yaptığı işleri kapsar: öğeler, prosedürler, dokular,
+- 193 araçlı bir Model Context Protocol sunucusu uygulamanın yaptığı işleri kapsar: öğeler, prosedürler, dokular,
   arayüz yerleşimleri, yerelleştirme, etiketler, derleme, istemci ve sunucu çalıştırma, loglar, oyun penceresinin
   ekran görüntüsü, Git.
 - Canlı ortak düzenleme: sen ve ajan aynı projede aynı anda çalışabilirsiniz; açık editörler ajanın değişikliklerini

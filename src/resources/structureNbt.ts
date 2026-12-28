@@ -78,12 +78,12 @@ function ints(r: Reader): [number, number, number] {
   return [r.i32(), r.i32(), r.i32()];
 }
 
-/** One palette entry: its "Name" (block properties are skipped; the preview colours by block). */
+/** One palette entry: its "Name", "id" since 26.3 (block properties are skipped; the preview colours by block). */
 function paletteEntry(r: Reader): string {
   let name = "minecraft:air";
   for (let t = r.u8(); t !== END; t = r.u8()) {
     const key = r.string();
-    if (key === "Name" && t === STRING) name = r.string();
+    if ((key === "Name" || key === "id") && t === STRING) name = r.string();
     else r.skipPayload(t);
   }
   return name;
@@ -134,4 +134,54 @@ export function parseStructure(bytes: Uint8Array): StructureData {
   }
   if (!size) throw new Error("structure.invalid");
   return { size, palette, count, x, y, z, state };
+}
+
+/** Data version from which palette entries say "id" and "properties"; before, "Name" and "Properties". */
+const ID_NAMES_VERSION = 5006;
+
+/**
+ * Q532: a gunzipped structure template with the palette names the game reads: "id" and "properties" on 26.3 (`v26`), "Name"
+ * and "Properties" before. undefined when it needs no change. An old file on 26.3 needs none, the game updates it; it does
+ * not when the file says a new data version, and no game takes a newer file back. Only the names change.
+ */
+export function withPaletteNames(bytes: Uint8Array, v26: boolean): Uint8Array | undefined {
+  const names: Record<string, string> = v26 ? { Name: "id", Properties: "properties" } : { id: "Name", properties: "Properties" };
+  const r = new Reader(bytes);
+  if (r.u8() !== COMPOUND) throw new Error("structure.invalid");
+  r.string();
+  let version = 0;
+  const renames: { from: number; to: number; name: string }[] = [];
+  const palette = () => {
+    const [type, n] = r.list();
+    if (n > 0 && type !== COMPOUND) throw new Error("structure.invalid");
+    for (let i = 0; i < n; i++) {
+      for (let t = r.u8(); t !== END; t = r.u8()) {
+        const from = r.pos, name = names[r.string()];
+        if (name) renames.push({ from, to: r.pos, name });
+        r.skipPayload(t);
+      }
+    }
+  };
+  for (let t = r.u8(); t !== END; t = r.u8()) {
+    const key = r.string();
+    if (key === "DataVersion" && t === INT) version = r.i32();
+    else if (key === "palette" && t === LIST) palette();
+    else if (key === "palettes" && t === LIST) {
+      const [item, n] = r.list();
+      if (n > 0 && item !== LIST) throw new Error("structure.invalid");
+      for (let i = 0; i < n; i++) palette();
+    } else r.skipPayload(t);
+  }
+  if (!renames.length || v26 && version < ID_NAMES_VERSION) return undefined;
+  const parts: Uint8Array[] = [];
+  let at = 0;
+  for (const { from, to, name } of renames) {
+    parts.push(bytes.subarray(at, from), Uint8Array.of(0, name.length), new TextEncoder().encode(name));
+    at = to;
+  }
+  parts.push(bytes.subarray(at));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  at = 0;
+  for (const p of parts) (out.set(p, at), at += p.length);
+  return out;
 }

@@ -6,8 +6,9 @@ import type { ElementContext, GenEnv, TypeModule } from "../typeModule.ts";
 import { textureAnimationsSource } from "../textureAnimations.ts";
 import { imageFilterOf } from "../../resources/imageFilter.ts";
 import { withFont } from "../fonts.ts";
-import { checkWorldOverlay, isWorldOverlay, worldOverlayOutputs } from "../worldOverlays.ts";
-import { imageStates, labelText, stateDraw, stateExpression, stateMembers, stateTextures, zOf, type GuiWidget } from "./gui.ts";
+import { checkWorldOverlay, isWorldOverlay, worldBarColors, worldOverlayOutputs } from "../worldOverlays.ts";
+import { BAR_PART, BAR_STATE, barDraw, hasBar, overlayBarNumbers } from "../bars.ts";
+import { drawnTexture, imageStates, labelBackground, labelText, LEGACY_BLEND, stateDraw, stateExpression, stateMembers, stateTextures, zOf, type GuiWidget } from "./gui.ts";
 import SCREENS from "../data/screens.json" with { type: "json" };
 import { anchorParts, fixedScaleOf, scaleModeOf, widgetAnchor } from "../../elements/overlayLayout.ts";
 import { blit as blitCode } from "../../procedures/draw.ts";
@@ -45,6 +46,9 @@ function element(overlay: Element, env: GenEnv): ElementContext {
     // Q273: opacity and tint on the visible pixels, baked into the copy (legacy drawing blends already).
     const filter = imageFilterOf(w);
     if (w.kind === "image" && str(w.image)) textures.push({ from: str(w.image), to: `screens/${overlay.id}_${i}`, ...(filter ? { filter } : {}) });
+    if (w.kind === "bar" && str(w.image)) textures.push({ from: str(w.image), to: `screens/${overlay.id}_${i}` });
+    // Q516: in the world a bar's colours are one-pixel textures.
+    if (w.kind === "bar" && isWorldOverlay(overlay as unknown as Record<string, unknown>)) textures.push(...worldBarColors(w, String(overlay.id), i));
     if (w.kind === "state_image") textures.push(...stateTextures(env.projectDir, w, String(overlay.id), i).copies);
   });
   return { lang, textures };
@@ -69,7 +73,7 @@ function overlayScale(env: GenEnv, overlay: ElementContext): { open: string; clo
   };
 }
 
-/** Static members of an overlay's state images (KUYRUK 186), keeping each one's state between frames. */
+/** Static members of an overlay's state images and smooth bars (KUYRUK 186), keeping each one's state between frames. */
 const stateMembersOf = new Map<ElementContext, string[]>();
 
 function method(env: GenEnv, overlay: ElementContext): string {
@@ -118,6 +122,11 @@ function method(env: GenEnv, overlay: ElementContext): string {
       const expression = stateExpression(w, imageStates(w).length, (pid, returns) => procedureCallById(env, pid, deps, `overlay/${id}`, returns));
       members.push(stateMembers(w, prefix, expression, true, `Overlay ${id}, state image ${i}`, "net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();\n        "));
       draw(line);
+    } else if (w.kind === "bar") {
+      const state = `${id}${i}Bar`;
+      if (w.smooth === true) members.push(`    /** Overlay ${id}, bar ${i}: the part shown and when. */\n    private static final double[] ${state} = ${BAR_STATE};`);
+      draw(barDraw(env, w, x, y, { numbers: overlayBarNumbers(env, w, deps, `overlay/${id}`), state, track: labelBackground(w), ...(str(w.image) ? { texture: drawnTexture(env.projectDir, str(w.image), `screens/${id}_${i}`) } : {}) },
+        (rl) => `${LEGACY_BLEND}\n                mc.getTextureManager().bind(${rl});`) + (legacy ? `\n        ${LEGACY_BLEND}` : ""));
     }
   });
   let condition = "";
@@ -209,7 +218,7 @@ ${ordered.map((o) => `        ${registration(env, o, owner, anchors.get(o) ?? ""
     }
 
 ${overlays.map((o) => method(env, o)).join("\n\n")}
-${overlays.flatMap((o) => stateMembersOf.get(o) ?? []).map((m) => `\n${m}\n`).join("")}}
+${[...overlays.flatMap((o) => stateMembersOf.get(o) ?? []), ...(hasBar(overlays) ? [BAR_PART] : [])].map((m) => `\n${m}\n`).join("")}}
 `;
     return { sources: [{ path: `${pkg.replaceAll(".", "/")}/client/${cls}.java`, code }, textureAnimationsSource(env), ...world.sources], clientInit: [`${owner}.register();`, ...world.clientInit] };
   },

@@ -13,8 +13,10 @@ import { hookListeners } from "./fabricHooks.ts";
 type Deps = Partial<Record<Dependency, string>>;
 
 export interface TriggerCtx {
-  /** Statements calling the procedure with the given dependency expressions; `cancel` runs when it cancelled. */
-  run: (deps: Deps, cancel?: string) => string;
+  /** Statements calling the procedure with the given dependency expressions; `cancel` runs when it cancelled, `setAmount` when it changed a hit's amount (only where the event allows it, DAMAGE_TRIGGERS). */
+  run: (deps: Deps, cancel?: string, setAmount?: (amount: string) => string) => string;
+  /** A procedure of the project changes the damage of a hit (Q514). */
+  changesDamage?: boolean;
 }
 
 export interface GlobalTrigger {
@@ -39,6 +41,8 @@ export const BLOCK_PLACE_LISTENERS = "BlockPlaceEvents.LISTENERS";
 export const HOE_USE_LISTENERS = "HoeUseEvents.LISTENERS";
 /** Listeners of the radial menu runtime (Q227); a registration that names it needs that runtime. */
 export const RADIAL_LISTENERS = "RadialMenus.LISTENERS";
+/** Listeners of the world map runtime (Q518); a registration that names it needs that runtime. */
+export const WORLD_MAP_LISTENERS = "WorldMap.LISTENERS";
 
 /** NeoForge game-bus listener. */
 const nf = (event: string, body: string) => `net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(${event}.class, event -> {\n${body}\n});`;
@@ -52,14 +56,17 @@ const FG_DENY = "event.setResult(net.minecraftforge.eventbus.api.Event.Result.DE
  * A listener of one of MCEdge's own Fabric events (fabricHooks.ts, Q300): `args` names the listener's parameters,
  * `guard` returns early (with `return false;`); the procedure's cancel makes the listener return true.
  */
-const hook = (id: string, args: string, t: TriggerCtx, deps: Deps, guard = "") =>
-  `${hookListeners(id)}.add((${args}) -> {\n${guard}boolean[] cancelled = {false};\n${t.run(deps, "cancelled[0] = true;")}\nreturn cancelled[0];\n});`;
+const hook = (id: string, args: string, t: TriggerCtx, deps: Deps, guard = "", setAmount?: (amount: string) => string) =>
+  `${hookListeners(id)}.add((${args}) -> {\n${guard}boolean[] cancelled = {false};\n${t.run(deps, "cancelled[0] = true;", setAmount)}\nreturn cancelled[0];\n});`;
 
 /** Dependencies of an entity: its position, world and itself. */
 const at = (e: string, level: string): Deps => ({ x: `${e}.getX()`, y: `${e}.getY()`, z: `${e}.getZ()`, world: level, entity: e });
 const atPos = (pos: string, level: string): Deps => ({ x: `${pos}.getX()`, y: `${pos}.getY()`, z: `${pos}.getZ()`, world: level });
 const MODERN_LEVEL = (e: string) => `${e}.level()`;
 const LEGACY_LEVEL = (e: string) => `${e}.level`;
+
+/** Triggers whose event lets a procedure change the hit's amount (Q514); the living entity's hurt procedure is one too. */
+export const DAMAGE_TRIGGERS: ReadonlySet<string> = new Set(["entity_attacked", "entity_pre_hurt", "entity_hurt"]);
 
 const PLAYER_DEPS: Dependency[] = ["x", "y", "z", "world", "entity"];
 
@@ -258,9 +265,9 @@ return cancelled[0];
   {
     id: "entity_attacked", side: "server", deps: ["x", "y", "z", "world", "entity", "sourceentity", "immediatesourceentity", "damagesource", "amount"],
     code: {
-      neoforge: (t) => nf(`${NF}.entity.living.LivingIncomingDamageEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), sourceentity: "event.getSource().getEntity()", immediatesourceentity: "event.getSource().getDirectEntity()", damagesource: "event.getSource()", amount: "event.getAmount()" }, "event.setCanceled(true);")}`),
-      forge: (t) => fg(`${FG}.entity.living.LivingAttackEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), sourceentity: "event.getSource().getEntity()", immediatesourceentity: "event.getSource().getDirectEntity()", damagesource: "event.getSource()", amount: "event.getAmount()" }, "event.setCanceled(true);")}`),
-      fabric: (t) => `${FAB}.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((living, source, amount) -> {\n${t.run({ ...at("living", MODERN_LEVEL("living")), sourceentity: "source.getEntity()", immediatesourceentity: "source.getDirectEntity()", damagesource: "source", amount: "amount" }, "return false;")}\nreturn true;\n});`,
+      neoforge: (t) => nf(`${NF}.entity.living.LivingIncomingDamageEvent`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run({ ...at("living", MODERN_LEVEL("living")), sourceentity: "event.getSource().getEntity()", immediatesourceentity: "event.getSource().getDirectEntity()", damagesource: "event.getSource()", amount: "event.getAmount()" }, "event.setCanceled(true);", (v) => `event.setAmount(${v});`)}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingAttackEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run({ ...at("living", LEGACY_LEVEL("living")), sourceentity: "event.getSource().getEntity()", immediatesourceentity: "event.getSource().getDirectEntity()", damagesource: "event.getSource()", amount: t.changesDamage ? "ProcedureHelpers.incomingDamage(event)" : "event.getAmount()" }, "event.setCanceled(true);", (v) => `ProcedureHelpers.changeIncomingDamage(event, ${v});`)}`),
+      fabric: (t) => hook("IncomingDamage", "living, source, amount", t, damageDeps("living", MODERN_LEVEL("living"), "source", "amount[0]"), "", (v) => `amount[0] = ${v};`),
     },
   },
   {
@@ -434,12 +441,13 @@ ${t.run(damageDeps("living", LEGACY_LEVEL("living"), "source", "event.getAmount(
     },
   },
   {
-    // Before armor and absorption reduce the damage (entity_attacked runs before invulnerability and shields).
+    // Before the health is lost: before armor on Forge and Fabric, after armor and effects on NeoForge
+    // (LivingDamageEvent.Pre). entity_attacked runs before the hit protection and shields.
     id: "entity_pre_hurt", side: "server", deps: ["x", "y", "z", "world", "entity", "sourceentity", "immediatesourceentity", "damagesource", "amount"],
     code: {
-      neoforge: (t) => nf(`${NF}.entity.living.LivingDamageEvent.Pre`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run(damageDeps("living", MODERN_LEVEL("living"), "event.getSource()", "event.getNewDamage()"), "event.setNewDamage(0.0F);")}`),
-      forge: (t) => fg(`${FG}.entity.living.LivingHurtEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run(damageDeps("living", LEGACY_LEVEL("living"), "event.getSource()", "event.getAmount()"), "event.setCanceled(true);")}`),
-      fabric: (t) => hook("PreHurt", "living, source, amount", t, damageDeps("living", MODERN_LEVEL("living"), "source", "amount")),
+      neoforge: (t) => nf(`${NF}.entity.living.LivingDamageEvent.Pre`, `net.minecraft.world.entity.LivingEntity living = event.getEntity();\nif (living.level().isClientSide()) return;\n${t.run(damageDeps("living", MODERN_LEVEL("living"), "event.getSource()", "event.getNewDamage()"), "event.setNewDamage(0.0F);", (v) => `event.setNewDamage(${v});`)}`),
+      forge: (t) => fg(`${FG}.entity.living.LivingHurtEvent`, `net.minecraft.entity.LivingEntity living = event.getEntityLiving();\nif (living.level.isClientSide()) return;\n${t.run(damageDeps("living", LEGACY_LEVEL("living"), "event.getSource()", "event.getAmount()"), "event.setCanceled(true);", (v) => `event.setAmount(${v});`)}`),
+      fabric: (t) => hook("PreHurt", "living, source, amount", t, damageDeps("living", MODERN_LEVEL("living"), "source", "amount[0]"), "", (v) => `amount[0] = ${v};`),
     },
   },
   {
@@ -694,6 +702,14 @@ ${t.run({ ...at("living", LEGACY_LEVEL("living")), itemstack: "totem.copy()", da
     code: {
       "1.16.5": (t) => `${RADIAL_LISTENERS}.add((player, menu, tab, slice) -> {\n${t.run({ ...at("player", LEGACY_LEVEL("player")), menu: "menu", tab: "tab", slice: "slice" })}\n});`,
       modern: (t) => `${RADIAL_LISTENERS}.add((player, menu, tab, slice) -> {\n${t.run({ ...at("player", MODERN_LEVEL("player")), menu: "menu", tab: "tab", slice: "slice" })}\n});`,
+    },
+  },
+  {
+    // The world map (Q518): x, y, z are the waypoint's; the shared runtime (src/generator/worldMap.ts) calls its listeners.
+    id: "map_waypoint_clicked", side: "server", deps: [...PLAYER_DEPS, "waypoint"],
+    code: {
+      "1.16.5": (t) => `${WORLD_MAP_LISTENERS}.add((player, waypoint, x, y, z) -> {\n${t.run({ x: "x", y: "y", z: "z", world: LEGACY_LEVEL("player"), entity: "player", waypoint: "waypoint" })}\n});`,
+      modern: (t) => `${WORLD_MAP_LISTENERS}.add((player, waypoint, x, y, z) -> {\n${t.run({ x: "x", y: "y", z: "z", world: MODERN_LEVEL("player"), entity: "player", waypoint: "waypoint" })}\n});`,
     },
   },
 ];
@@ -1108,13 +1124,13 @@ export function elementTriggers(pkg: string): ElementTrigger[] {
       id: "block_entity_collides", side: "server",
       member: {
         "1.16.5": (t) => ov(`public void entityInside(net.minecraft.block.BlockState blockstate, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.entity.Entity entity)`,
-          `super.entityInside(blockstate, world, pos, entity);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
+          `super.entityInside(blockstate, world, pos, entity);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};${more(t)}`),
         "1.21.1": (t) => ov(`protected void entityInside(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity)`,
-          `super.entityInside(blockstate, world, pos, entity);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
+          `super.entityInside(blockstate, world, pos, entity);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};${more(t)}`),
         "1.21.5": (t) => ov(`protected void entityInside(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects)`,
-          `super.entityInside(blockstate, world, pos, entity, effects);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
+          `super.entityInside(blockstate, world, pos, entity, effects);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};${more(t)}`),
         "26.3": (t) => ov(`protected void entityInside(net.minecraft.world.level.block.state.BlockState blockstate, ${ML} world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity, net.minecraft.world.entity.InsideBlockEffectApplier effects, boolean intersects)`,
-          `super.entityInside(blockstate, world, pos, entity, effects, intersects);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};`),
+          `super.entityInside(blockstate, world, pos, entity, effects, intersects);\nif (!world.isClientSide()) ${t.call({ ...atPos("pos", "world"), entity: "entity", blockstate: "blockstate" })};${more(t)}`),
       },
     },
     {

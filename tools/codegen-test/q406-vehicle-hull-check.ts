@@ -57,7 +57,7 @@ proc("villager_to_two", "none", [{ block: "entity_board_seat", inputs: { entity:
 proc("villager_to_one", "none", [{ block: "entity_board_seat", inputs: { entity: nearest(-5.5, 100, 4.5, 1), vehicle: nearest(0.5, 100, 0.5, 0.3), seat: 1 } }]);
 
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
   const read = (path: string) => readFileSync(join(dir, "out", e.id, base, path), "utf8");

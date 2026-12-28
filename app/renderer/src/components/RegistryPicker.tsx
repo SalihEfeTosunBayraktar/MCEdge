@@ -57,7 +57,7 @@ function EntryIcon({ entry, kind, size, dir, minecraft }: { entry: Entry; kind: 
   if (entry.source === "tag") return <Icon name="tag" size={Math.round(size * 0.6)} />;
   // An animated texture is a strip of frames: the box shows the first one.
   if (url) return <span className="regicon" style={{ width: size, height: size, backgroundImage: `url(${url})` }} />;
-  return <span className="regicon none" style={{ width: size, height: size }}>{url === null ? "?" : ""}</span>;
+  return <span className="regicon none" style={{ width: size, height: size }}>{url === null && entry.value !== "minecraft:air" ? "?" : ""}</span>;
 }
 
 /** Loads an icon only once its cell is scrolled into view. */

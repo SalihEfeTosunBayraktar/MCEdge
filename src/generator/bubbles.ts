@@ -157,13 +157,13 @@ export const bubbleSegment = (env: ProcEnv): Segment =>
   ({ name: BUBBLE_SEGMENT, path: "bubbles", direction: "toClient", fields: [{ name: "data", type: "text" }], method: "receive", owner: bubblesClass(env) });
 
 /** Server tick listener statement for the mod's procedure registration. */
-export function bubbleTick(env: ProcEnv): string {
-  const tick = `${bubblesClass(env)}.tick`;
+export function bubbleTick(env: ProcEnv, owner = bubblesClass(env)): string {
+  const tick = `${owner}.tick`;
   if (env.loader === "neoforge") return `net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.ServerTickEvent.Post.class, event -> ${tick}(event.getServer()));`;
   if (env.loader === "forge") return `net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, net.minecraftforge.event.TickEvent.ServerTickEvent.class, event -> {
 if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) ${tick}(net.minecraftforge.fml.server.ServerLifecycleHooks.getCurrentServer());
 });`;
-  return `net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(${bubblesClass(env)}::tick);`;
+  return `net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(${owner}::tick);`;
 }
 
 /** Client init statement registering the renderer's listener; Fabric draws from a mixin (bubbleRenderMixin) instead. */

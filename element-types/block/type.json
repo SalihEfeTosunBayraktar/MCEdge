@@ -702,7 +702,7 @@
               "key": "connectedPattern",
               "type": "select",
               "label": "Connected model",
-              "help": "Changes its look with the blocks beside it. Table: legs only on the outer corners. Sofa: rows, corners and arms on the open ends. Cable (pipes, cables, fences): the block's model is the centre and an arm points to each neighbour it reaches. A cube model type draws a built-in model with the block's textures; a custom model is drawn for the block facing north.",
+              "help": "Changes its look with the blocks beside it. Table: legs only on the outer corners. Sofa: rows, corners and arms on the open ends. Cable (pipes, cables, fences): the block's model is the centre and an arm points to each neighbour it reaches. Path (belts, gutters, rails, roads): flows the way you look when you place it and curves where another path block flows in from the side; it climbs to a path block in front and one above, and comes down from one behind and one above. A cube model type draws a built-in model with the block's textures; a custom model is drawn for the block facing north.",
               "default": "",
               "options": [
                 {
@@ -720,6 +720,10 @@
                 {
                   "value": "Cable",
                   "label": "Cable or pipe"
+                },
+                {
+                  "value": "Path",
+                  "label": "Path"
                 }
               ],
               "showIf": {
@@ -918,6 +922,117 @@
                   {
                     "key": "connectedPattern",
                     "equals": "Cable"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedLeftCurveModel",
+              "type": "model",
+              "label": "Left curve model",
+              "help": "A path that comes in from the west and flows north. Empty: the built-in curve.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Path"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedRightCurveModel",
+              "type": "model",
+              "label": "Right curve model",
+              "help": "A path that comes in from the east and flows north. Empty: the built-in curve.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Path"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedUpModel",
+              "type": "model",
+              "label": "Slope up model",
+              "help": "A path that rises one block toward the north: in at the bottom of the south side, out at the top of the north side. Empty: the built-in slope.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Path"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedDownModel",
+              "type": "model",
+              "label": "Slope down model",
+              "help": "A path that falls one block toward the north: in at the top of the south side, out at the bottom of the north side. Empty: the built-in slope.",
+              "default": "",
+              "modelKinds": [
+                "json",
+                "obj"
+              ],
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Path"
+                  }
+                ]
+              }
+            },
+            {
+              "key": "connectedPaths",
+              "type": "boolean",
+              "label": "Join other path blocks",
+              "help": "Forms one path with the other path blocks of the mod that also have this on. Off: only with the same block.",
+              "default": true,
+              "showIf": {
+                "all": [
+                  {
+                    "key": "blockBase",
+                    "equals": ""
+                  },
+                  {
+                    "key": "connectedPattern",
+                    "equals": "Path"
                   }
                 ]
               }

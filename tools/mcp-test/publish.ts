@@ -58,10 +58,12 @@ const server = createServer((req, res) => {
     if (url.pathname.startsWith("/cf/api/")) {
       if (req.headers["x-api-token"] !== CF_TOKEN) return send(401, { error: "unauthorized" });
       if (url.pathname === "/cf/api/game/version-types") return send(200, [
-        { id: 1, name: "Minecraft 1.21", slug: "minecraft-1-21" }, { id: 2, name: "Java", slug: "java" }, { id: 68441, name: "Modloader", slug: "modloader" }]);
+        { id: 1, name: "Minecraft 1.21", slug: "minecraft-1-21" }, { id: 2, name: "Java", slug: "java" }, { id: 68441, name: "Modloader", slug: "modloader" },
+        { id: 75208, name: "Environment", slug: "environment" }]);
       if (url.pathname === "/cf/api/game/versions") return send(200, [
         { id: 11, gameVersionTypeID: 1, name: "1.21.5" }, { id: 12, gameVersionTypeID: 1, name: "1.21.4" }, { id: 21, gameVersionTypeID: 2, name: "Java 21" },
-        { id: 7499, gameVersionTypeID: 68441, name: "Fabric" }, { id: 10150, gameVersionTypeID: 68441, name: "NeoForge" }]);
+        { id: 7499, gameVersionTypeID: 68441, name: "Fabric" }, { id: 10150, gameVersionTypeID: 68441, name: "NeoForge" },
+        { id: 9638, gameVersionTypeID: 75208, name: "Client" }, { id: 9639, gameVersionTypeID: 75208, name: "Server" }]);
       if (url.pathname === "/cf/api/projects/123456/upload-file" && req.method === "POST") {
         uploads.push({ platform: "curseforge", auth: req.headers["x-api-token"] as string, ...parts(body, req.headers["content-type"] ?? "", "metadata") });
         return send(200, { id: 555 });
@@ -137,10 +139,10 @@ try {
       && (mr.meta.loaders as string[])[0] === "fabric" && mr.meta.project_id === "AbCd1234" && mr.meta.version_type === "beta"
       && mr.meta.changelog === "- First public test", `Modrinth metadata: ${JSON.stringify(mr.meta)}`);
     assert(cf && cf.jarBytes === mr.jarBytes, "CurseForge got the same jar");
-    assert(JSON.stringify(cf.meta.gameVersions) === "[11,7499]" && cf.meta.releaseType === "beta" && cf.meta.changelogType === "markdown",
+    assert(JSON.stringify(cf.meta.gameVersions) === "[11,7499,9638,9639]" && cf.meta.releaseType === "beta" && cf.meta.changelogType === "markdown",
       `CurseForge metadata: ${JSON.stringify(cf.meta)}`);
     assert(uploads.length === 2, `one upload per platform: ${uploads.length}`);
-    console.log(`PASS publish: server started, tagged ${done.tag}, Modrinth ${mr.meta.version_number}, CurseForge [11,7499]`);
+    console.log(`PASS publish: server started, tagged ${done.tag}, Modrinth ${mr.meta.version_number}, CurseForge [11,7499,9638,9639]`);
 
     // 4. the same version again: refused before the build
     const before = requests.length;

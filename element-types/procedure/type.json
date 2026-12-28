@@ -287,6 +287,10 @@
                   "label": "Radial menu slice chosen"
                 },
                 {
+                  "value": "map_waypoint_clicked",
+                  "label": "Map waypoint clicked"
+                },
+                {
                   "value": "sapling_glow",
                   "label": "Sapling grows into a tree"
                 },

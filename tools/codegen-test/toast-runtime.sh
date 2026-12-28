@@ -17,7 +17,7 @@ EXPECT=(
 )
 status=0
 for e in $E; do
-  probe=tools/codegen-test/project/out/$e/src/main/java/dev/mcedge/wavethree/custom/ToastProbe.java
+  probe=${RUN_PROJECT:-tools/codegen-test/project}/out/$e/src/main/java/dev/mcedge/wavethree/custom/ToastProbe.java
   mkdir -p "$(dirname $probe)"
   cp tools/codegen-test/toastprobe/$e/ToastProbe.java $probe
   timeout 400 node tools/codegen-test/run.ts $e runServer tools/codegen-test/commands-toastprobe.txt > /dev/null 2>&1

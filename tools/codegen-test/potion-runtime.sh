@@ -10,7 +10,7 @@ E=${@:-forge-1.16.5 neoforge-26.3 fabric-26.3}
 status=0
 for e in $E; do
   [ -e C:/BrainOS/.ingame ] && { echo "game mode on (C:/BrainOS/.ingame), not starting a server"; exit 9; }
-  out=tools/codegen-test/project/out/$e
+  out=${RUN_PROJECT:-tools/codegen-test/project}/out/$e
   custom=$out/src/main/java/dev/mcedge/wavethree/custom
   mkdir -p $custom
   cp tools/codegen-test/potionprobe/$e/PotionProbe.java $custom/

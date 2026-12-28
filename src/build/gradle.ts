@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { engineGradleHome, gameFilesMissing, markPrepared } from "../engines/manager.ts";
 import type { Engine } from "../engines/registry.ts";
@@ -115,14 +115,35 @@ export function stopGradleDaemons(options: { detached?: boolean } = {}): Promise
   // No registry folder: no daemon was ever started (e.g. every call failed before Gradle ran).
   if (!daemons.owned || !existsSync(daemons.registry)) return (launchersUsed.clear(), Promise.resolve());
   const stops = [...launchersUsed].map(([launcher, javaHome]) => {
-    const args = ["--stop", `-Dorg.gradle.daemon.registry.base=${daemons.registry}`];
-    const [command, commandArgs] = process.platform === "win32" ? ["cmd.exe", ["/d", "/c", launcher, ...args]] : [launcher, args];
+    const [command, commandArgs] = launcherCommand(launcher, javaHome, ["--stop", `-Dorg.gradle.daemon.registry.base=${daemons.registry}`], process.env.GRADLE_OPTS);
     const proc = spawn(command, commandArgs, { stdio: "ignore", windowsHide: true, detached: options.detached, env: { ...process.env, JAVA_HOME: javaHome } });
     if (options.detached) return proc.unref();
     return new Promise<void>((resolve) => (proc.on("close", () => resolve()), proc.on("error", () => resolve())));
   });
   launchersUsed.clear();
   return Promise.all(stops).then(() => undefined);
+}
+
+/** The Java options of a launcher script's variable: words, with quoted parts kept together. */
+const optionWords = (text = "") => (text.match(/(?:"[^"]*"|[^\s"])+/g) ?? []).map((word) => word.replaceAll('"', ""));
+
+/**
+ * The command that runs a Gradle launcher script. On Windows the script of Gradle 9 is not run: its Java command is, with
+ * the options the script gives it. That script starts one more cmd.exe after its Java ended (`"%COMSPEC%" /c exit`), and
+ * killing the run's tree ends Java first: a cmd.exe created while its parent was being killed stayed suspended for good and
+ * kept the output pipes open, so the run never ended (Q509). Older scripts start nothing after Java; they run through cmd.exe.
+ */
+function launcherCommand(launcher: string, javaHome: string, args: string[], gradleOpts?: string): [string, string[]] {
+  if (process.platform !== "win32") return [launcher, args];
+  const script = existsSync(launcher) ? readFileSync(launcher, "utf8") : "";
+  const jar = /^endlocal & "%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg\.gradle\.appname=%APP_BASE_NAME%" -jar "%APP_HOME%\\([^"%]+\.jar)" %\* & call :exitWithErrorLevel/m.exec(script)?.[1];
+  const java = join(javaHome, "bin", "java.exe");
+  // A .bat cannot be spawned directly; run it through cmd.exe instead of shell: true (unescaped args).
+  if (!jar || !existsSync(java)) return ["cmd.exe", ["/d", "/c", launcher, ...args]];
+  // gradle.bat lies in the distribution's bin folder, gradlew.bat in the project's root.
+  const home = /^set APP_HOME=%DIRNAME%\.\./m.test(script) ? resolve(dirname(launcher), "..") : dirname(launcher);
+  const defaults = /^set DEFAULT_JVM_OPTS=(.*)$/m.exec(script)?.[1].replaceAll("%APP_HOME%", () => home);
+  return [java, [...[defaults, process.env.JAVA_OPTS, gradleOpts].flatMap((text) => optionWords(text)), `-Dorg.gradle.appname=${basename(launcher, ".bat")}`, "-jar", join(home, jar), ...args]];
 }
 
 /** Gradle arguments that pick (or start) a daemon of this process's registry. */
@@ -253,6 +274,13 @@ export function setGradleNoteText(text: (note: GradleNote) => string): void {
   noteText = text;
 }
 
+/** What runs a Gradle call instead of Gradle; undefined leaves it to Gradle. Only the test tools set it (tools/fast-run, Q528). */
+export type TestRunner = (...call: Parameters<typeof runGradle>) => GradleRun | undefined;
+let testRunner: TestRunner | undefined;
+export function setTestRunner(runner: TestRunner): void {
+  testRunner = runner;
+}
+
 // The client's own message when the (single-use) daemon it talks to is gone.
 const DAEMON_LOST = /Could not (?:dispatch a message to|receive a message from) the daemon|Gradle build daemon disappeared unexpectedly/;
 // A task that starts the game; once it ran, the build got past configuration and compilation.
@@ -270,6 +298,8 @@ const GAME_TASK = /^> Task :(?:\S+:)?run\w*/;
  * the game started (a test run ending Java processes) is retried once; a second loss is reported with a readable note.
  */
 export function runGradle(setup: GradleSetup, task: string | string[], logFile: string, onLine: (line: string) => void): GradleRun {
+  const instead = testRunner?.(setup, task, logFile, onLine);
+  if (instead) return instead;
   const gradleMb = memoryLimits(readPerformancePrefs()).gradleMb;
   const tasks = Array.isArray(task) ? task : [task];
   // A run of the game: its JVM is marked, see MARKER_SCRIPT.
@@ -277,7 +307,6 @@ export function runGradle(setup: GradleSetup, task: string | string[], logFile: 
   const baseArgs = [...(token ? ["-I", initScript(setup, "mcedge-run-marker.gradle", MARKER_SCRIPT)] : []), ...tasks, ...daemonArgs(), "--console=plain", `-Dorg.gradle.java.installations.paths=${setup.installations.join(",")}`,
     // Light mode (Q250): the heap limit of the Gradle JVM; it replaces the project's org.gradle.jvmargs (no space in the value: the launcher is a .bat run through cmd.exe).
     ...(gradleMb ? [`-Dorg.gradle.jvmargs=-Xmx${gradleMb}m`] : [])];
-  const isWindows = process.platform === "win32";
   launchersUsed.set(setup.launcher, setup.javaHome);
 
   const log = createWriteStream(logFile);
@@ -298,8 +327,7 @@ export function runGradle(setup: GradleSetup, task: string | string[], logFile: 
   };
   const attempt = (configurationCache: boolean) => new Promise<{ code: number; daemonLost: boolean; gameRan: boolean; cacheFailed: boolean }>((resolve) => {
     const args = [...baseArgs, configurationCache ? "--configuration-cache" : "--no-configuration-cache"];
-    // A .bat cannot be spawned directly; run it through cmd.exe instead of shell: true (unescaped args).
-    const [command, commandArgs] = isWindows ? ["cmd.exe", ["/d", "/c", setup.launcher, ...args]] : [setup.launcher, args];
+    const [command, commandArgs] = launcherCommand(setup.launcher, setup.javaHome, args, gradleOpts);
     // No stdin: Gradle forwards it to the daemon and complains when the daemon is already gone at the end of input.
     const proc = spawn(command, commandArgs, { cwd: setup.projectDir, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, JAVA_HOME: setup.javaHome, GRADLE_OPTS: gradleOpts, ...(setup.gradleUserHome ? { GRADLE_USER_HOME: setup.gradleUserHome } : {}), ...(token ? { MCEDGE_RUN: token } : {}) } });
     child = proc;

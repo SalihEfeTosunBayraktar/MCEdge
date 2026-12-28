@@ -16,7 +16,7 @@ public final class RadialClickClient {
         if (!(screen instanceof dev.mcedge.wavethree.procedures.client.RadialMenuScreen)) return;
         double scale = mc.getWindow().getGuiScale(), cx = mc.getWindow().getScreenWidth() / 2.0D, cy = mc.getWindow().getScreenHeight() / 2.0D;
         if (++open == 40) {
-            boolean taken = screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(cx / scale, (cy - 55 * scale) / scale, new net.minecraft.client.input.MouseButtonInfo(0, 0)), false);
+            boolean taken = screen.mouseClicked(new net.minecraft.client.input.MouseButtonEvent(cx / scale, (cy - 55 * scale) / scale, new net.minecraft.client.input.MouseButtonInfo(1, 0)), false);
             System.out.println("[radialclick] clicked taken=" + taken + " screen after=" + (mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getSimpleName()));
             mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
         }

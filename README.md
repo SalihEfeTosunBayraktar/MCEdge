@@ -10,7 +10,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.5-4CC2FF?style=flat-square" alt="Release v0.1.5" /></a>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/release-v0.1.9-4CC2FF?style=flat-square" alt="Release v0.1.9" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
   <a href="#supported-engines"><img src="https://img.shields.io/badge/engines-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="6 Engines: Forge, NeoForge, Fabric" /></a>
   <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-193%20tools-E5942C?style=flat-square" alt="MCP 193 tools" /></a>
@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
-    <img src="https://img.shields.io/badge/Download-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="Download MCEdge (v0.1.5)" />
+    <img src="https://img.shields.io/badge/Download-MCEdge%20(v0.1.9)-0067C0?style=for-the-badge" alt="Download MCEdge (v0.1.9)" />
   </a>
 </p>
 
@@ -73,7 +73,7 @@
 
 **Mod elements**
 
-- 41 element types: item, block, tool, armor, recipe, creative tab, loot table, GUI, overlay, procedure, command,
+- 43 element types: item, block, tool, armor, recipe, creative tab, loot table, GUI, overlay, procedure, command,
   living entity, projectile, fluid, plant, enchantment, potion effect, particle, painting, biome, structure,
   dimension, villager profession and trade, game rule, key binding, advancement and more.
 - Forms with help text, live previews and per-field validation; a Problems panel with severities and ignore rules.
@@ -83,7 +83,7 @@
 
 **Procedures**
 
-- Blockly editor with about 430 blocks in categories (flow, logic, math, world, entities, players, items, effects,
+- Blockly editor with more than 500 blocks in categories (flow, logic, math, world, entities, players, items, effects,
   particles, sounds, GUI and client, AI goals...).
 - Global triggers (game events), client and server sides with generated packets, return values and local variables.
 - The generated Java of a procedure is shown next to its blocks.
@@ -98,7 +98,8 @@
 
 **Build and run**
 
-- One project, six engines (see below). Each engine's JDK and Gradle are downloaded on first use.
+- One project, six engines (see below). Choose the engines you need; only those are downloaded.
+- Add-ons: turn them on for a project from a list in the app, together with the engines.
 - Build one engine or all of them, run the client and a dedicated server, start several clients with different
   player names to test multiplayer, debug client.
 - Build errors in generated code point back to the element that caused them.

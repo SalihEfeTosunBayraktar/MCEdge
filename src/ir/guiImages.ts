@@ -1,3 +1,4 @@
+import { BAR_SIZE } from "../elements/barWidget.ts";
 import { fileProbe } from "./fileProbe.ts";
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { checkIssue, type Element, type FieldIssue } from "../elements/model.ts"
 
 const TEXTURE_KEYS: Record<string, string[]> = {
   image: ["image"],
+  bar: ["image"],
   image_button: ["image", "hoverImage", "pressedImage"],
   toggle_button: ["image", "hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"],
 };
@@ -104,7 +106,7 @@ export function guiImageIssues(elements: Record<string, Element[]>, projectDir: 
           const frame = cachedFrame(t.path, t.square, t.stacked);
           if (!frame) continue;
           // An image without a size is drawn at its frame size; buttons and state images default to 16 x 16.
-          const fallback = w.kind === "image" ? frame : { w: 16, h: 16 };
+          const fallback = w.kind === "image" ? frame : w.kind === "bar" ? { w: BAR_SIZE.width, h: BAR_SIZE.height } : { w: 16, h: 16 };
           const drawn = { w: size(w.width, fallback.w), h: size(w.height, fallback.h) };
           if (!sharp(drawn, frame)) {
             issues.push(checkIssue(path, "guiImageScale", { widget: i, texture: t.path, size: `${frame.w}x${frame.h}`, drawn: `${drawn.w}x${drawn.h}` }));

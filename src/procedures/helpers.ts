@@ -223,6 +223,26 @@ stack.set(${j.DataComponents}.FIREWORKS, new net.minecraft.world.item.component.
 level.addFreshEntity(new net.minecraft.world.entity.projectile.FireworkRocketEntity(level, x, y, z, stack));
 }`;
 
+/** Q514: beginDamage / endDamage enclose the procedure a damage event runs; endDamage returns the amount it set, NaN when it set none. */
+const DAMAGE_SCOPE = `private static float damageAmount = Float.NaN;
+private static int damageDispatch = -1;
+static void setDamageAmount(double amount) {
+if (damageDispatch == dispatching) damageAmount = (float) Math.max(0.0, amount);
+}
+/** Called by a damage event before its procedure; returns what endDamage restores for the enclosing one. */
+public static float[] beginDamage() {
+float[] outer = {damageAmount, damageDispatch};
+damageAmount = Float.NaN;
+damageDispatch = dispatching;
+return outer;
+}
+public static float endDamage(float[] outer) {
+float result = damageAmount;
+damageAmount = outer[0];
+damageDispatch = (int) outer[1];
+return result;
+}`;
+
 export const HELPERS: Record<string, HelperDef> = {
   // ---- real time ----
   realTime: {
@@ -710,35 +730,144 @@ player.connection.send(new ${j.ClientboundSetTitleTextPacket}(component(title)))
 }`),
   },
   // ---- commands ----
+  // Q512: a command that runs while another one does (the procedure was started by a command, a function or /execute) is
+  // queued by the game until that one has finished; the block after it would not see what it did. It runs in a queue of
+  // its own instead, up to NESTED_COMMANDS levels and COMMAND_LIMIT commands deep. Past that commands are
+  // queued again, at most COMMAND_LIMIT more, so a command that starts itself ends instead of overflowing the stack.
+  performCommand: {
+    code: legacyModern(
+      // 1.16.5 queues only /function inside a function, and runs any other command at once, without a limit.
+      (j) => `private static final int NESTED_COMMANDS = 32;
+private static final int COMMAND_LIMIT = 65536;
+private static final java.util.ArrayDeque<Runnable> QUEUED_COMMANDS = new java.util.ArrayDeque<>();
+private static int commandDepth;
+private static int commandsLeft;
+private static void performCommand(${j.CommandSourceStack} source, String command) {
+if (commandDepth == 0) commandsLeft = COMMAND_LIMIT;
+else if (commandDepth >= NESTED_COMMANDS) commandsLeft = Math.min(commandsLeft, 0);
+if (commandsLeft <= 0) {
+if (commandsLeft-- > -COMMAND_LIMIT) QUEUED_COMMANDS.add(() -> source.getServer().getCommands().performCommand(source, command));
+return;
+}
+commandsLeft--;
+commandDepth++;
+try {
+performNow(source, command);
+while (!QUEUED_COMMANDS.isEmpty()) QUEUED_COMMANDS.poll().run();
+} finally {
+QUEUED_COMMANDS.clear();
+commandDepth--;
+}
+}
+/** What the game keeps of a running function: whether one runs, its commands, the functions they started; null: keep the game's order. */
+private static final java.lang.reflect.Field[] FUNCTION_STATE = functionState();
+private static java.lang.reflect.Field[] functionState() {
+try {
+java.lang.reflect.Field[] state = new java.lang.reflect.Field[3];
+String[] names = {"field_194021_h", "field_194020_g", "field_222855_j"};
+for (int i = 0; i < names.length; i++) state[i] = net.minecraftforge.fml.common.ObfuscationReflectionHelper.findField(net.minecraft.advancements.FunctionManager.class, names[i]);
+return state;
+} catch (RuntimeException e) {
+org.apache.logging.log4j.LogManager.getLogger("procedures").warn("A function run by a \\"run command\\" block inside another function runs after the blocks that follow it", e);
+return null;
+}
+}
+/** Runs a command; the rest of a running function waits aside, so a function the command starts runs at once. */
+@SuppressWarnings("unchecked")
+private static void performNow(${j.CommandSourceStack} source, String command) {
+net.minecraft.advancements.FunctionManager functions = source.getServer().getFunctions();
+try {
+if (FUNCTION_STATE == null || !FUNCTION_STATE[0].getBoolean(functions)) {
+source.getServer().getCommands().performCommand(source, command);
+return;
+}
+java.util.Collection<Object> queue = (java.util.Collection<Object>) FUNCTION_STATE[1].get(functions);
+java.util.Collection<Object> nested = (java.util.Collection<Object>) FUNCTION_STATE[2].get(functions);
+java.util.List<Object> queueBefore = new java.util.ArrayList<>(queue);
+java.util.List<Object> nestedBefore = new java.util.ArrayList<>(nested);
+queue.clear();
+nested.clear();
+FUNCTION_STATE[0].setBoolean(functions, false);
+try {
+source.getServer().getCommands().performCommand(source, command);
+} finally {
+queue.addAll(queueBefore);
+nested.addAll(nestedBefore);
+FUNCTION_STATE[0].setBoolean(functions, true);
+}
+} catch (IllegalAccessException e) {
+throw new IllegalStateException(e);
+}
+}`,
+      (j) => `private static final int NESTED_COMMANDS = 32;
+private static final int COMMAND_LIMIT = 65536;
+private static final ThreadLocal<Object> RUNNING_COMMANDS = runningCommands();
+private static int commandDepth;
+private static int commandsLeft;
+/** Where the game keeps the running commands, found by its type (names differ between dev and release); null: keep the game's order. */
+@SuppressWarnings("unchecked")
+private static ThreadLocal<Object> runningCommands() {
+Throwable problem = null;
+try {
+for (java.lang.reflect.Field field : net.minecraft.commands.Commands.class.getDeclaredFields()) {
+if (field.getType() != ThreadLocal.class) continue;
+field.setAccessible(true);
+return (ThreadLocal<Object>) field.get(null);
+}
+} catch (ReflectiveOperationException | RuntimeException e) {
+problem = e;
+}
+org.slf4j.LoggerFactory.getLogger("procedures").warn("A \\"run command\\" block in a procedure started by a command runs after the blocks that follow it", problem);
+return null;
+}
+private static void performCommand(${j.CommandSourceStack} source, String command) {
+if (commandDepth == 0) commandsLeft = COMMAND_LIMIT;
+else if (commandDepth >= NESTED_COMMANDS) commandsLeft = Math.min(commandsLeft, 0);
+if (RUNNING_COMMANDS == null || commandsLeft <= 0) {
+if (RUNNING_COMMANDS == null || commandsLeft-- > -COMMAND_LIMIT) source.getServer().getCommands().performPrefixedCommand(source, command);
+return;
+}
+commandsLeft--;
+commandDepth++;
+Object running = RUNNING_COMMANDS.get();
+RUNNING_COMMANDS.remove();
+try {
+source.getServer().getCommands().performPrefixedCommand(source, command);
+} finally {
+RUNNING_COMMANDS.set(running);
+commandDepth--;
+}
+}`),
+  },
   runCommand: {
-    uses: ["serverLevel", "component"],
+    uses: ["serverLevel", "component", "performCommand"],
     code: legacyModern(
       (j) => `static void runCommand(${j.LevelAccessor} world, double x, double y, double z, String command) {
 ${j.ServerLevel} level = serverLevel(world);
 if (level == null) return;
 ${j.CommandSourceStack} source = new ${j.CommandSourceStack}(net.minecraft.command.ICommandSource.NULL, new ${j.Vec3}(x, y, z), ${j.Vec2}.ZERO, level, 4, "", component(""), level.getServer(), null).withSuppressedOutput();
-level.getServer().getCommands().performCommand(source, command);
+performCommand(source, command);
 }`,
       (j) => `static void runCommand(${j.LevelAccessor} world, double x, double y, double z, String command) {
 ${j.ServerLevel} level = serverLevel(world);
 if (level == null) return;
 ${j.CommandSourceStack} source = level.getServer().createCommandSourceStack().withPosition(new ${j.Vec3}(x, y, z)).withLevel(level).withSuppressedOutput();
-level.getServer().getCommands().performPrefixedCommand(source, command);
+performCommand(source, command);
 }`),
   },
   runCommandAs: {
-    uses: ["entityLevel"],
+    uses: ["entityLevel", "performCommand"],
     code: legacyModern(
       (j) => `static void runCommandAs(${j.Entity} entity, String command) {
 if (entity == null || entity.level.isClientSide() || entity.getServer() == null) return;
-entity.getServer().getCommands().performCommand(entity.createCommandSourceStack().withSuppressedOutput().withPermission(4), command);
+performCommand(entity.createCommandSourceStack().withSuppressedOutput().withPermission(4), command);
 }`,
       (j, gen) => `static void runCommandAs(${j.Entity} entity, String command) {
 if (entity == null || !(entity.level() instanceof ${j.ServerLevel} level)) return;
-level.getServer().getCommands().performPrefixedCommand(entity.${gen === "1.21.1" ? "createCommandSourceStack()" : "createCommandSourceStackForNameResolution(level)"}.withSuppressedOutput().withPermission(4), command);
+performCommand(entity.${gen === "1.21.1" ? "createCommandSourceStack()" : "createCommandSourceStackForNameResolution(level)"}.withSuppressedOutput().withPermission(4), command);
 }`, (j) => `static void runCommandAs(${j.Entity} entity, String command) {
 if (entity == null || !(entity.level() instanceof ${j.ServerLevel} level)) return;
-level.getServer().getCommands().performPrefixedCommand(entity.createCommandSourceStackForNameResolution(level).withSuppressedOutput().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER), command);
+performCommand(entity.createCommandSourceStackForNameResolution(level).withSuppressedOutput().withPermission(net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER), command);
 }`),
   },
   // ---- world ----
@@ -1335,6 +1464,180 @@ if (level == null) return null;
 return level.damageSources().source(${j.ResourceKey}.create(${j.Registries}.DAMAGE_TYPE, ${type26("26")}.withDefaultNamespace(type)));
 }`),
   },
+  // Q513: a hit dealt by an entity, optionally through another one (a projectile): kill credit, loot and anger go to the attacker
+  // because the damage source names it; its pets join in and the victim's armor answers (Thorns), as after a melee hit.
+  // 1.16.5 has no damage type registry: vanilla ids become the message id and flags that version gives them; this mod's own
+  // types bring their scaling and exhaustion along.
+  hurtAs: {
+    uses: ["rl"],
+    code: legacyModern(
+      (j) => `private static final class AttackSource extends net.minecraft.util.IndirectEntityDamageSource {
+private final String scaling;
+private final double exhaustion;
+AttackSource(String message, ${j.Entity} direct, ${j.Entity} attacker, String scaling, double exhaustion) {
+super(message, direct, attacker);
+this.scaling = scaling;
+this.exhaustion = exhaustion;
+}
+@Override
+public boolean scalesWithDifficulty() {
+if (scaling.equals("always")) return true;
+return !scaling.equals("never") && getEntity() instanceof ${j.LivingEntity} && !(getEntity() instanceof ${j.Player});
+}
+@Override
+public float getFoodExhaustion() {
+return exhaustion < 0 ? super.getFoodExhaustion() : (float) exhaustion;
+}
+@Override
+public net.minecraft.util.text.ITextComponent getLocalizedDeathMessage(${j.LivingEntity} victim) {
+return entity == null ? new ${j.DamageSource}(msgId).getLocalizedDeathMessage(victim) : super.getLocalizedDeathMessage(victim);
+}
+}
+private static ${j.DamageSource} attackSource(String id, ${j.Entity} direct, ${j.Entity} attacker, String scaling, double exhaustion) {
+if (!id.startsWith("minecraft:")) return new AttackSource(id.replace(':', '.'), direct, attacker, scaling, exhaustion);
+String type = id.substring(10);
+switch (type) {
+case "mob_attack": case "mob_attack_no_aggro": return new AttackSource("mob", direct, attacker, "", -1);
+case "player_attack": return new AttackSource("player", direct, attacker, "", -1);
+case "mob_projectile": return new AttackSource("mob", direct, attacker, "", -1).setProjectile();
+case "arrow": case "trident": case "thrown": return new AttackSource(type, direct, attacker, "", -1).setProjectile();
+case "wither_skull": return new AttackSource("witherSkull", direct, attacker, "", -1).setProjectile();
+case "fireball": return new AttackSource(attacker == null ? "onFire" : type, direct, attacker, "", -1).setIsFire().setProjectile();
+case "fireworks": return new AttackSource(type, direct, attacker, "", -1).setExplosion();
+case "explosion": case "player_explosion": return new AttackSource(attacker == null ? "explosion" : "explosion.player", direct, attacker, "always", -1).setExplosion();
+case "magic": return new AttackSource(type, direct, attacker, "", -1).bypassArmor().setMagic();
+case "indirect_magic": return new AttackSource("indirectMagic", direct, attacker, "", -1).bypassArmor().setMagic();
+case "thorns": return new AttackSource(type, direct, attacker, "", -1).setThorns().setMagic();
+case "sting": case "cactus": case "anvil": return new AttackSource(type, direct, attacker, "", -1);
+case "sweet_berry_bush": return new AttackSource("sweetBerryBush", direct, attacker, "", -1);
+case "falling_block": return new AttackSource("fallingBlock", direct, attacker, "", -1);
+case "lightning_bolt": return new AttackSource("lightningBolt", direct, attacker, "", -1);
+case "in_fire": case "campfire": return new AttackSource("inFire", direct, attacker, "", -1).bypassArmor().setIsFire();
+case "on_fire": return new AttackSource("onFire", direct, attacker, "", -1).bypassArmor().setIsFire();
+case "lava": return new AttackSource(type, direct, attacker, "", -1).setIsFire();
+case "hot_floor": return new AttackSource("hotFloor", direct, attacker, "", -1).setIsFire();
+case "in_wall": return new AttackSource("inWall", direct, attacker, "", -1).bypassArmor();
+case "fly_into_wall": return new AttackSource("flyIntoWall", direct, attacker, "", -1).bypassArmor();
+case "dragon_breath": return new AttackSource("dragonBreath", direct, attacker, "", -1).bypassArmor();
+case "starve": return new AttackSource(type, direct, attacker, "", -1).bypassArmor().bypassMagic();
+case "out_of_world": return new AttackSource("outOfWorld", direct, attacker, "", -1).bypassArmor().bypassInvul();
+case "fall": case "drown": case "wither": case "cramming": return new AttackSource(type, direct, attacker, "", -1).bypassArmor();
+default: return new AttackSource("generic", direct, attacker, "", -1).bypassArmor();
+}
+}
+static void hurtAs(${j.Entity} entity, String type, double amount, ${j.Entity} attacker, ${j.Entity} direct, String scaling, double exhaustion) {
+if (entity == null || entity.level.isClientSide()) return;
+if (!entity.hurt(attackSource(type, direct == null ? attacker : direct, attacker, scaling, exhaustion), (float) amount)) return;
+if (!(attacker instanceof ${j.LivingEntity}) || attacker == entity) return;
+((${j.LivingEntity}) attacker).setLastHurtMob(entity);
+if (entity instanceof ${j.LivingEntity}) net.minecraft.enchantment.EnchantmentHelper.doPostHurtEffects((${j.LivingEntity}) entity, attacker);
+}`,
+      (j, gen) => `static void hurtAs(${j.Entity} entity, String type, double amount, ${j.Entity} attacker, ${j.Entity} direct) {
+if (entity == null || !(entity.level() instanceof ${j.ServerLevel} level)) return;
+var types = level.registryAccess().lookupOrThrow(${j.Registries}.DAMAGE_TYPE);
+var known = types.get(${j.ResourceKey}.create(${j.Registries}.DAMAGE_TYPE, rl(type)));
+${j.DamageSource} source = new ${j.DamageSource}(known.isPresent() ? known.get() : types.getOrThrow(${j.DamageTypes}.GENERIC), direct == null ? attacker : direct, attacker);
+if (!entity.${gen === "1.21.1" ? "hurt(" : "hurtServer(level, "}source, (float) amount)) return;
+if (!(attacker instanceof ${j.LivingEntity} living) || attacker == entity) return;
+living.setLastHurtMob(entity);
+${j.EnchantmentHelper}.doPostAttackEffectsWithItemSource(level, entity, source, null);
+}`),
+  },
+  // Q515: attributes of a living entity. An entity without the attribute reads 0 and ignores changes. Modifiers are permanent
+  // (saved with the entity) and found again by the mod's id and their name, so the same name replaces instead of adding up.
+  attribute: {
+    uses: ["rl"],
+    code: legacyModern(
+      () => `private static net.minecraft.entity.ai.attributes.ModifiableAttributeInstance attribute(net.minecraft.entity.Entity entity, String id) {
+net.minecraft.entity.ai.attributes.Attribute attribute = net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES.getValue(rl(id));
+return attribute != null && entity instanceof net.minecraft.entity.LivingEntity ? ((net.minecraft.entity.LivingEntity) entity).getAttribute(attribute) : null;
+}
+/** The game lowers the health to a smaller maximum later or not at all; do it now. */
+private static void attributeChanged(net.minecraft.entity.Entity entity) {
+net.minecraft.entity.LivingEntity living = (net.minecraft.entity.LivingEntity) entity;
+if (living.getHealth() > living.getMaxHealth()) living.setHealth(living.getMaxHealth());
+}`,
+      (j, gen) => `private static net.minecraft.world.entity.ai.attributes.AttributeInstance attribute(${j.Entity} entity, String id) {
+return entity instanceof ${j.LivingEntity} living ? net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.${registryHolder(gen)}(rl(id)).map(living::getAttribute).orElse(null) : null;
+}
+/** The game lowers the health to a smaller maximum on the entity's next tick; do it now. */
+private static void attributeChanged(${j.Entity} entity) {
+${j.LivingEntity} living = (${j.LivingEntity}) entity;
+if (living.getHealth() > living.getMaxHealth()) living.setHealth(living.getMaxHealth());
+}`),
+  },
+  attributeValue: {
+    uses: ["attribute"],
+    code: all((j) => `static double attributeValue(${j.Entity} entity, String id, boolean base) {
+${j.AttributeInstance} found = attribute(entity, id);
+return found == null ? 0.0 : base ? found.getBaseValue() : found.getValue();
+}`),
+  },
+  setAttributeBase: {
+    uses: ["attribute"],
+    code: all((j) => `static void setAttributeBase(${j.Entity} entity, String id, double value) {
+${j.AttributeInstance} found = attribute(entity, id);
+if (found == null || found.getBaseValue() == value) return;
+found.setBaseValue(value);
+attributeChanged(entity);
+}`),
+  },
+  attributeModifierId: {
+    uses: ["rl"],
+    code: legacyModern(
+      () => `private static java.util.UUID attributeModifierId(String mod, String name) {
+return java.util.UUID.nameUUIDFromBytes((mod + ":" + name).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+}`,
+      (_, gen) => `/** Any text as an id: what an id cannot hold is written as its code. */
+private static net.minecraft.resources.${gen === "26.3" ? "Identifier" : "ResourceLocation"} attributeModifierId(String mod, String name) {
+StringBuilder path = new StringBuilder("modifier.");
+name.chars().forEach(c -> {
+if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '-') path.append((char) c);
+else path.append('_').append(Integer.toHexString(c)).append('_');
+});
+return rl(mod + ":" + path);
+}`),
+  },
+  addAttributeModifier: {
+    uses: ["attribute", "attributeModifierId"],
+    code: legacyModern(
+      () => `static void addAttributeModifier(net.minecraft.entity.Entity entity, String id, String mod, String name, double amount, net.minecraft.entity.ai.attributes.AttributeModifier.Operation operation) {
+net.minecraft.entity.ai.attributes.ModifiableAttributeInstance found = attribute(entity, id);
+if (found == null) return;
+java.util.UUID key = attributeModifierId(mod, name);
+net.minecraft.entity.ai.attributes.AttributeModifier old = found.getModifier(key);
+if (old != null && old.getAmount() == amount && old.getOperation() == operation) return;
+found.removeModifier(key);
+found.addPermanentModifier(new net.minecraft.entity.ai.attributes.AttributeModifier(key, mod + ":" + name, amount, operation));
+attributeChanged(entity);
+}`,
+      (j) => `static void addAttributeModifier(${j.Entity} entity, String id, String mod, String name, double amount, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation operation) {
+net.minecraft.world.entity.ai.attributes.AttributeInstance found = attribute(entity, id);
+if (found == null) return;
+var modifier = new net.minecraft.world.entity.ai.attributes.AttributeModifier(attributeModifierId(mod, name), amount, operation);
+if (modifier.equals(found.getModifier(modifier.id()))) return;
+found.addOrReplacePermanentModifier(modifier);
+attributeChanged(entity);
+}`),
+  },
+  removeAttributeModifier: {
+    uses: ["attribute", "attributeModifierId"],
+    code: all((j) => `static void removeAttributeModifier(${j.Entity} entity, String id, String mod, String name) {
+${j.AttributeInstance} found = attribute(entity, id);
+if (found == null) return;
+found.removeModifier(attributeModifierId(mod, name));
+attributeChanged(entity);
+}`),
+  },
+  // Q513: the next hit counts in full: ends the half second after a hit in which the game ignores weaker ones.
+  endHurtCooldown: {
+    code: { "26.3": (j) => `static void endHurtCooldown(${j.Entity} entity) {
+if (entity instanceof ${j.LivingEntity} living) living.damageCooldownTime = 0;
+}`,
+      all: (j) => `static void endHurtCooldown(${j.Entity} entity) {
+if (entity != null) entity.invulnerableTime = 0;
+}` },
+  },
   sourceEntity: {
     code: legacyModern(
       (j) => `static ${j.Entity} sourceEntity(${j.DamageSource} source, boolean direct) {
@@ -1421,7 +1724,7 @@ if (entity instanceof ${j.LivingEntity}) ((${j.LivingEntity}) entity).yBodyRot =
 }
 }`,
       modern: (j) => aimAtModern(j, "hurtMarked"),
-      "26.3": (j) => aimAtModern(j, "needsSync"),
+      "26.3": (j) => aimAtModern(j, "syncVelocity"),
     },
   },
   aimAtEntity: {
@@ -1429,6 +1732,13 @@ if (entity instanceof ${j.LivingEntity}) ((${j.LivingEntity}) entity).yBodyRot =
     code: all((j) => `static void aimAtEntity(${j.Entity} entity, ${j.Entity} target, double speed) {
 if (entity == null || target == null || entity == target) return;
 aimAt(entity, target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ(), speed);
+}`),
+  },
+  dismount: {
+    code: all((j) => `static void dismount(${j.Entity} entity) {
+if (entity == null) return;
+entity.setShiftKeyDown(false);
+entity.stopRiding();
 }`),
   },
   teleport: {
@@ -2223,6 +2533,91 @@ cancelled = false;
 return result;
 }`),
   },
+  // Q514: the amount of the hit the running event is about. Like the cancel flag it belongs to one event dispatch: a hit dealt
+  // inside a handler has its own amount, and outside a damage event (a wait body, a command) the block does nothing.
+  setDamageAmount: {
+    uses: ["cancelEvent"],
+    code: legacyModern(
+      () => `${DAMAGE_SCOPE}
+/** Forge 1.16.5's LivingAttackEvent cannot change the amount: what a procedure set is kept here and used when the hit lands. */
+private static final class IncomingDamage {
+java.lang.ref.WeakReference<net.minecraft.util.DamageSource> source;
+float original;
+float amount;
+float last;
+float after;
+boolean protectedHit;
+}
+private static final java.util.Map<net.minecraft.entity.LivingEntity, IncomingDamage> INCOMING = new java.util.WeakHashMap<>();
+private static float lastHurt(net.minecraft.entity.LivingEntity entity) {
+return net.minecraftforge.fml.common.ObfuscationReflectionHelper.<Float, net.minecraft.entity.LivingEntity>getPrivateValue(net.minecraft.entity.LivingEntity.class, entity, "field_110153_bc");
+}
+private static void setLastHurt(net.minecraft.entity.LivingEntity entity, float value) {
+net.minecraftforge.fml.common.ObfuscationReflectionHelper.setPrivateValue(net.minecraft.entity.LivingEntity.class, entity, value, "field_110153_bc");
+}
+/** This event comes before the game fits a player's damage to the difficulty; procedures work with the amount after it, as on newer versions. */
+private static float forDifficulty(net.minecraft.entity.LivingEntity entity, net.minecraft.util.DamageSource source, float amount) {
+if (entity instanceof net.minecraft.entity.player.PlayerEntity && source.scalesWithDifficulty()) {
+net.minecraft.world.Difficulty difficulty = entity.level.getDifficulty();
+if (difficulty == net.minecraft.world.Difficulty.PEACEFUL) amount = 0.0F;
+if (difficulty == net.minecraft.world.Difficulty.EASY) amount = Math.min(amount / 2.0F + 1.0F, amount);
+if (difficulty == net.minecraft.world.Difficulty.HARD) amount = amount * 3.0F / 2.0F;
+}
+return amount;
+}
+/** A helmet takes a part of what falls on the head. */
+private static float withHelmet(net.minecraft.entity.LivingEntity entity, net.minecraft.util.DamageSource source, float amount) {
+boolean onHead = source == net.minecraft.util.DamageSource.ANVIL || source == net.minecraft.util.DamageSource.FALLING_BLOCK;
+return onHead && !entity.getItemBySlot(net.minecraft.inventory.EquipmentSlotType.HEAD).isEmpty() ? amount * 0.75F : amount;
+}
+static float incomingDamage(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+IncomingDamage hit = INCOMING.get(event.getEntityLiving());
+return hit != null ? hit.amount : forDifficulty(event.getEntityLiving(), event.getSource(), event.getAmount());
+}
+static void changeIncomingDamage(net.minecraftforge.event.entity.living.LivingAttackEvent event, float amount) {
+net.minecraft.entity.LivingEntity entity = event.getEntityLiving();
+IncomingDamage hit = INCOMING.get(entity);
+if (hit == null) {
+hit = new IncomingDamage();
+hit.source = new java.lang.ref.WeakReference<>(event.getSource());
+hit.original = forDifficulty(entity, event.getSource(), event.getAmount());
+hit.last = hit.after = lastHurt(entity);
+hit.protectedHit = entity.invulnerableTime > 10;
+INCOMING.put(entity, hit);
+}
+hit.amount = amount;
+}
+static void incomingDamageEvents() {
+net.minecraftforge.eventbus.api.IEventBus bus = net.minecraftforge.common.MinecraftForge.EVENT_BUS;
+// The last hit's amount as the game would have kept it, before anything looks at this one.
+bus.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false, net.minecraftforge.event.entity.living.LivingAttackEvent.class, event -> {
+IncomingDamage hit = INCOMING.remove(event.getEntityLiving());
+if (hit != null) setLastHurt(event.getEntityLiving(), hit.after);
+});
+// Shortly after a hit only a stronger one counts: the changed amount decides that, not the original one.
+bus.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, false, net.minecraftforge.event.entity.living.LivingAttackEvent.class, event -> {
+net.minecraft.entity.LivingEntity entity = event.getEntityLiving();
+IncomingDamage hit = INCOMING.get(entity);
+if (hit == null || !hit.protectedHit) return;
+if (withHelmet(entity, event.getSource(), hit.amount) <= hit.last) event.setCanceled(true);
+else setLastHurt(entity, hit.original > 0.0F ? 0.0F : -1.0F);
+});
+bus.addListener(net.minecraftforge.eventbus.api.EventPriority.HIGHEST, false, net.minecraftforge.event.entity.living.LivingHurtEvent.class, event -> {
+net.minecraft.entity.LivingEntity entity = event.getEntityLiving();
+IncomingDamage hit = INCOMING.get(entity);
+if (hit == null || hit.source.get() != event.getSource()) return;
+hit.source.clear();
+// A shield stopped it.
+if (event.getAmount() <= 0.0F && hit.original > 0.0F) {
+hit.after = 0.0F;
+return;
+}
+hit.after = withHelmet(entity, event.getSource(), hit.amount);
+event.setAmount(hit.protectedHit ? hit.after - hit.last : hit.after);
+});
+}`,
+      () => DAMAGE_SCOPE),
+  },
   substring: {
     code: all(() => `static String substring(String text, double from, double to) {
 int start = Math.max(0, Math.min(text.length(), (int) from));
@@ -2914,6 +3309,49 @@ return entity instanceof StructurePart && ((StructurePart) entity).structureCont
     code: all((j) => `static double structureMembers(${j.LevelAccessor} world, double x, double y, double z) {
 ${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
 return entity instanceof StructurePart ? ((StructurePart) entity).structureMembers() : 0;
+}`),
+  },
+  // Q472: the stacks a path block of the mod carries.
+  transportCount: {
+    uses: ["pos"],
+    code: all((j) => `static double transportCount(${j.LevelAccessor} world, double x, double y, double z) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof ItemPath ? ((ItemPath) entity).carriedStacks() : 0;
+}`),
+  },
+  transportStack: {
+    uses: ["pos"],
+    code: all((j) => `static ${j.ItemStack} transportStack(${j.LevelAccessor} world, double x, double y, double z, double index) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof ItemPath ? ((ItemPath) entity).carriedStack((int) index) : ${j.ItemStack}.EMPTY;
+}`),
+  },
+  transportPut: {
+    uses: ["pos"],
+    code: all((j) => `static ${j.ItemStack} transportPut(${j.LevelAccessor} world, double x, double y, double z, ${j.ItemStack} stack) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof ItemPath ? ((ItemPath) entity).putStack(stack) : stack.copy();
+}`),
+  },
+  transportTake: {
+    uses: ["pos"],
+    code: all((j) => `static ${j.ItemStack} transportTake(${j.LevelAccessor} world, double x, double y, double z, double index) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof ItemPath ? ((ItemPath) entity).takeStack((int) index) : ${j.ItemStack}.EMPTY;
+}`),
+  },
+  transportRun: {
+    uses: ["pos"],
+    code: all((j) => `static void transportRun(${j.LevelAccessor} world, double x, double y, double z, boolean value) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+if (entity instanceof ItemPath) ((ItemPath) entity).setRunning(value);
+}`),
+  },
+  transportRunning: {
+    uses: ["pos"],
+    code: all((j) => `static boolean transportRunning(${j.LevelAccessor} world, double x, double y, double z) {
+${j.BlockEntity} entity = world.getBlockEntity(pos(x, y, z));
+return entity instanceof ItemPath ? ((ItemPath) entity).isRunning() : false;
 }`),
   },
   // Energy of an item stack (Q434): the engine's item energy API, so items of any mod work (see stackEnergy.ts).

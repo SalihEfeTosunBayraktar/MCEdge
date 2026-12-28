@@ -80,6 +80,11 @@ function scenario(): { name: string; steps: ScenarioStep[] } {
     // What the world spawned by itself goes, so the baseline is the same on every run and engine.
     { op: "command", command: "kill @e[type=!minecraft:player]" },
     { op: "wait", ticks: 20 },
+    // A new world can have a mountain here. In rock the mobs suffocate, and an enderman teleports into a chunk that does not
+    // tick, where a killed mob is never removed.
+    // Stone first: a fill that changes nothing counts as a probe error.
+    { op: "command", command: "fill 0 98 0 15 138 15 minecraft:stone" },
+    { op: "command", command: "fill 0 98 0 15 138 15 minecraft:air" },
     { op: "command", command: "kill @e[type=!minecraft:player]" },
     { op: "wait", ticks: 100 },
     { op: "read", what: "world", label: "base" },

@@ -1,13 +1,14 @@
 import type { Element } from "../../elements/model.ts";
 import { entityTypeValue } from "../entities.ts";
 import { derivedConstant, idExpr, itemExpr, jfloat, jstr, list, literal, pascal, qualify, str } from "../java.ts";
-import { buildWarning, procedureCall, procedureCallById, procedureReturnType } from "../procedures.ts";
+import { buildWarning, procedureBuild, procedureCall, procedureCallById, procedureReturnType } from "../procedures.ts";
 import { registeredValue } from "../registries.ts";
 import type { GenEnv, JavaSourceFile } from "../typeModule.ts";
 import { guiSlots, menusClass, openGuiCall } from "../types/gui.ts";
 import { compileGoals, goalBlocks, type MobTraits } from "./ai.ts";
-import { modelBounds } from "./models.ts";
+import { loadModel, modelBounds } from "./models.ts";
 import { animationRows } from "./renderer.ts";
+import { blendedRowMembers, blendedRowTick, blendsRow, playedAnimations } from "./animations.ts";
 import { breakMembers, cameraDistance, canBeTowed, driveMembers, driver, fuelClick, fuelMembers, fuels, hullBoxes, hullTurnCheck, isHitched, isHover, isSeated, isVehicle, itemTest, seatMembers, seats, towMembers, vehicleMembers, vehiclesClass } from "./vehicle.ts";
 import { nbt, registryGet } from "../../procedures/nbt.ts";
 
@@ -233,7 +234,13 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   if (isVehicle(e)) interfaces.push(`${vehiclesClass(env)}.Driven`);
   if (isHover(e)) interfaces.push(`${vehiclesClass(env)}.Hovering`);
   if (env.loader === "fabric" && hullBoxes(e).length) interfaces.push(`${vehiclesClass(env)}.Hulled`);
-  fields.push(...seated.fields, ...veh.fields, ...drive.fields, ...tow.fields);
+  // Q517: animations procedures play.
+  const played = playedAnimations(env, e, cls);
+  if (played) {
+    interfaces.push(...played.interfaces);
+    members.push(...played.members);
+  }
+  fields.push(...seated.fields, ...veh.fields, ...drive.fields, ...tow.fields, ...(played?.fields ?? []));
   ctor.push(...veh.ctor, ...drive.ctor);
 
   // ---- Constructor
@@ -261,8 +268,8 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
       ? `    public static final net.minecraft.network.datasync.DataParameter<${boxed(d.type)}> DATA_${d.name} = net.minecraft.network.datasync.EntityDataManager.defineId(${cls}.class, ${serializer(d.type)});`
       : `    public static final net.minecraft.network.syncher.EntityDataAccessor<${boxed(d.type)}> DATA_${d.name} = net.minecraft.network.syncher.SynchedEntityData.defineId(${cls}.class, ${serializer(d.type)});`);
   }
-  if (data.length || seated.defines.length || drive.defines.length || tow.defines.length) {
-    const defines = [...data.map((d) => (legacy ? `this.entityData.define(DATA_${d.name}, ${d.value});` : `builder.define(DATA_${d.name}, ${d.value});`)), ...seated.defines, ...drive.defines, ...tow.defines];
+  if (data.length || seated.defines.length || drive.defines.length || tow.defines.length || played) {
+    const defines = [...data.map((d) => (legacy ? `this.entityData.define(DATA_${d.name}, ${d.value});` : `builder.define(DATA_${d.name}, ${d.value});`)), ...seated.defines, ...drive.defines, ...tow.defines, ...(played?.defines ?? [])];
     members.push(legacy
       ? `    @Override\n    protected void defineSynchedData() {\n        super.defineSynchedData();\n${defines.map((l) => `        ${l}`).join("\n")}\n    }`
       : `    @Override\n    protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {\n        super.defineSynchedData(builder);\n${defines.map((l) => `        ${l}`).join("\n")}\n    }`);
@@ -344,7 +351,20 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   const guard = [...veh.hurt, ...breaking.hurt];
   if (immune.length || hurt || guard.length) {
     // A logic procedure decides: false cancels the damage before vanilla handles it; any other return type only runs.
-    const hurtLine = hurt ? (procedureReturnType(env, e.whenMobIsHurt) === "logic" ? `        if (!${hurt}) return false;\n` : `        ${hurt};\n`) : "";
+    const decides = procedureReturnType(env, e.whenMobIsHurt) === "logic";
+    // Q514: the procedure may also change the amount, which the rest of the hit then uses.
+    const helpers = `${env.project.mod.package}.procedures.ProcedureHelpers`;
+    const hurtLine = !hurt ? ""
+      : procedureBuild(env).changesDamage ? `        float[] outer = ${helpers}.beginDamage();
+        float changed;
+${decides ? "        boolean goesOn;\n" : ""}        try {
+            ${decides ? "goesOn = " : ""}${hurt};
+        } finally {
+            changed = ${helpers}.endDamage(outer);
+        }
+${decides ? "        if (!goesOn) return false;\n" : ""}        if (!Float.isNaN(changed)) amount = changed;
+`
+      : decides ? `        if (!${hurt}) return false;\n` : `        ${hurt};\n`;
     const body = `${guard.map((l) => `        ${l}\n`).join("")}${immune.length ? `        if (${immune.join(" || ")}) return false;\n` : ""}${hurtLine}`;
     members.push(legacy || env.mc === "1.21.1"
       ? `    @Override\n    public boolean hurt(${n.source} source, float amount) {\n${body}        return super.hurt(source, amount);\n    }`
@@ -496,23 +516,29 @@ export function entityClass(env: GenEnv, e: Element, cls: string, constant: stri
   }
 
   // ---- Client tick: vibration ticker and animation timers
-  const anims = animationRows(env, e, warn).filter((a) => a.row.walking !== true);
+  const anims = animationRows(env, e, warn).filter((a) => a.row.walking !== true || blendsRow(a.row));
   const animLines: string[] = [];
   if (anims.length) {
     fields.push(`    /** Client: tick each non-walking animation started at, or -1 while its condition is off. */\n    public final int[] mcedgeAnimationStart = new int[] {${list(e.animations).map(() => "-1").join(", ")}};`);
     const entityAt = { x: "this.getX()", y: "this.getY()", z: "this.getZ()", world: level, entity: "this" };
-    for (const { row, slot } of anims) {
+    for (const { row, slot, index } of anims) {
       const dataName = str(row.syncedDataCondition);
       const cond = dataName
         ? (data.some((d) => d.name === dataName && d.type === "logic") ? `this.entityData.get(DATA_${dataName})` : (warn(`animation condition "${dataName}" is not a logic entity data entry`), "false"))
         : procedureCallById(env, row.condition, entityAt, `living_entity/${e.id}: animation ${str(row.animation)}`, "logic") ?? "true";
-      animLines.push(`if (${cond}) { if (this.mcedgeAnimationStart[${slot}] < 0) this.mcedgeAnimationStart[${slot}] = this.tickCount; } else this.mcedgeAnimationStart[${slot}] = -1;`);
+      if (blendsRow(row)) animLines.push(blendedRowTick(row, slot, cond, loadModel(env, str(e.mobModelName)).animations[index]));
+      else animLines.push(`if (${cond}) { if (this.mcedgeAnimationStart[${slot}] < 0) this.mcedgeAnimationStart[${slot}] = this.tickCount; } else this.mcedgeAnimationStart[${slot}] = -1;`);
+    }
+    if (anims.some((a) => blendsRow(a.row))) {
+      const blended = blendedRowMembers(list(e.animations).length);
+      fields.push(...blended.fields);
+      members.push(...blended.members);
     }
   } else if (list(e.animations).length) {
     fields.push(`    public final int[] mcedgeAnimationStart = new int[] {${list(e.animations).map(() => "-1").join(", ")}};`);
   }
-  if (vibrations || animLines.length || veh.tickBefore.length || veh.tickAfter.length) {
-    members.push(`    @Override\n    public void tick() {\n${veh.tickBefore.map((l) => `        ${l}\n`).join("")}        super.tick();${vibrations ? `\n        if (this.level() instanceof ${n.server} serverLevel) net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Ticker.tick(serverLevel, this.vibrationData, this.vibrationUser);` : ""}${animLines.length ? `\n        if (${level}.isClientSide()) {\n${animLines.map((l) => `            ${l}`).join("\n")}\n        }` : ""}${veh.tickAfter.map((l) => `\n        ${l}`).join("")}\n    }`);
+  if (played || vibrations || animLines.length || veh.tickBefore.length || veh.tickAfter.length) {
+    members.push(`    @Override\n    public void tick() {\n${veh.tickBefore.map((l) => `        ${l}\n`).join("")}        super.tick();${vibrations ? `\n        if (this.level() instanceof ${n.server} serverLevel) net.minecraft.world.level.gameevent.vibrations.VibrationSystem.Ticker.tick(serverLevel, this.vibrationData, this.vibrationUser);` : ""}${played ? `\n        ${played.tick}` : ""}${animLines.length ? `\n        if (${level}.isClientSide()) {\n${animLines.map((l) => `            ${l}`).join("\n")}\n        }` : ""}${veh.tickAfter.map((l) => `\n        ${l}`).join("")}\n    }`);
   }
 
   // ---- Ranged attack

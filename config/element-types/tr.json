@@ -1239,12 +1239,13 @@
       },
       "connectedPattern": {
         "label": "Bağlanan model",
-        "help": "Yanındaki bloklarla görünüşü değişir. Masa: ayaklar yalnız dış köşelerde. Koltuk: sıra, köşe ve açık uçlarda kolçak. Kablo (boru, kablo, çit): bloğun modeli merkezdir, ulaştığı her komşuya bir kol uzanır. Küp model türünde bloğun dokularıyla hazır model çizilir; özel model kuzeye bakan blok için çizilir.",
+        "help": "Yanındaki bloklarla görünüşü değişir. Masa: ayaklar yalnız dış köşelerde. Koltuk: sıra, köşe ve açık uçlarda kolçak. Kablo (boru, kablo, çit): bloğun modeli merkezdir, ulaştığı her komşuya bir kol uzanır. Yol (taşıma bandı, oluk, ray, yol): koyarken baktığın yöne akar, yandan başka bir yol bloğu girince kıvrılır; önünde bir üstteki yol bloğuna çıkar, arkasında bir üsttekinden iner. Küp model türünde bloğun dokularıyla hazır model çizilir; özel model kuzeye bakan blok için çizilir.",
         "options": {
           "": "Yok",
           "Table": "Masa",
           "Sofa": "Koltuk",
-          "Cable": "Kablo veya boru"
+          "Cable": "Kablo veya boru",
+          "Path": "Yol"
         }
       },
       "connectedLegModel": {
@@ -1282,6 +1283,88 @@
       "connectedSame": {
         "label": "Aynı bloğa bağlan",
         "help": "Bu blok olan her komşuya bir kol uzanır."
+      },
+      "connectedLeftCurveModel": {
+        "label": "Sol dönüş modeli",
+        "help": "Batıdan girip kuzeye akan yol. Boşsa hazır dönüş."
+      },
+      "connectedRightCurveModel": {
+        "label": "Sağ dönüş modeli",
+        "help": "Doğudan girip kuzeye akan yol. Boşsa hazır dönüş."
+      },
+      "connectedUpModel": {
+        "label": "Yukarı eğim modeli",
+        "help": "Kuzeye doğru bir blok yükselen yol: güney yüzün altından girer, kuzey yüzün üstünden çıkar. Boşsa hazır eğim."
+      },
+      "connectedDownModel": {
+        "label": "Aşağı eğim modeli",
+        "help": "Kuzeye doğru bir blok alçalan yol: güney yüzün üstünden girer, kuzey yüzün altından çıkar. Boşsa hazır eğim."
+      },
+      "transportItems": {
+        "label": "Eşya taşır",
+        "help": "Yol, yığınları kendi üstünde taşır: huniler ve borular koyar, aktığı yöne ilerler, blok kırılınca düşer. Bağlanan modeli Yol olan ve kendi envanteri olmayan blok için."
+      },
+      "transportSpeed": {
+        "label": "Hız (saniyede blok)",
+        "help": "Taşınan yığınların hızı."
+      },
+      "transportCapacity": {
+        "label": "Blok başına yığın",
+        "help": "Bir blokta kaç yığın durur; aralarında bu uzaklığı korurlar."
+      },
+      "transportStackSize": {
+        "label": "En büyük yığın",
+        "help": "Taşınan bir yığının en çok eşyası. 1: her eşya tek başına gider."
+      },
+      "transportItemScale": {
+        "label": "Eşyaların boyu",
+        "help": "Taşınan eşyaların ne büyüklükte çizileceği: 1, bir blok eninde."
+      },
+      "transportOutputs": {
+        "label": "Çıkışlar",
+        "help": "Yığınların bloktan çıktığı yönler: bu yanlardaki yol bloklarına ve envanterlere sırayla gider. Dolu, hiçbir yere çıkmayan ya da süzgecin geçirmediği yan atlanır. Eğimler yalnız öne çıkar.",
+        "options": {
+          "Front": "Ön",
+          "All": "Sırayla ön, sol ve sağ",
+          "Sides": "Sırayla sol ve sağ"
+        }
+      },
+      "transportEnd": {
+        "label": "Açık uçta",
+        "help": "Hiçbir çıkış bir yol bloğuna ya da envantere varmıyorsa yığının ne yapacağı. Dolu envanterin ya da duvarın önünde hep bekler.",
+        "options": {
+          "Wait": "Bekler",
+          "Drop": "Düşer"
+        }
+      },
+      "transportRedstone": {
+        "label": "Kızıltaş",
+        "help": "Bloğun yanındaki kızıltaş sinyali onu durdurur mu, çalıştırır mı.",
+        "options": {
+          "Ignore": "Yok sayılır",
+          "Stop": "Sinyal varken durur",
+          "Run": "Sinyal varken çalışır"
+        }
+      },
+      "transportStoppedTexture": {
+        "label": "Dururken doku",
+        "help": "Bloğu kızıltaş ya da bir prosedür durdurmuşken üst dokunun (yoksa ana dokunun) yerine görünür; örneğin hareketli bir bandın duran resmi. Boşsa görünüm değişmez."
+      },
+      "transportFilter": {
+        "label": "Süzgeç",
+        "help": "Bir yığının bir yandan çıkıp çıkamayacağına dair isteğe bağlı denetim: eşya yığını ve gideceği dünya yönü verilir. Yanlışsa başka çıkışa gider ya da bekler."
+      },
+      "transportPickup": {
+        "label": "Yerdeki eşyaları alır",
+        "help": "Bloğun üstüne düşen eşyalar yer varsa taşınan yığın olur; kalanı düştüğü yerde kalır."
+      },
+      "transportEntities": {
+        "label": "Canlıları taşır",
+        "help": "Üstündeki canlılar ve yerdeki eşyalar blokla birlikte ilerler, ortasına çekilir. Eğilen ve uçan oyunculara, binekte olanlara dokunmaz."
+      },
+      "connectedPaths": {
+        "label": "Öbür yol bloklarıyla birleş",
+        "help": "Modun bu ayarı açık öbür yol bloklarıyla tek yol oluşturur. Kapalıysa yalnız aynı blokla."
       },
       "rotationMode": {
         "label": "Dönüş",
@@ -2774,6 +2857,26 @@
           "Void gen": "Boşluk"
         }
       },
+      "terrainShape": {
+        "label": "Zemin şekli",
+        "help": "Düzlük seçeneği seçtiğin yükseklikte, mağarasız, yalın bir zemin yapar; deniz seviyesi daha alçak yerleri yine doldurur.",
+        "options": {
+          "": "Üst Dünya'daki gibi",
+          "hills": "Düzlük ya da tepeler"
+        }
+      },
+      "terrainHeight": {
+        "label": "Zemin yüksekliği",
+        "help": "Tepe ile vadinin ortasındaki yükseklik (y)."
+      },
+      "terrainHills": {
+        "label": "Tepe yüksekliği",
+        "help": "Zeminin oradan kaç blok yükselip alçaldığı; 0 düz."
+      },
+      "terrainHillWidth": {
+        "label": "Tepe genişliği",
+        "help": "Bir tepeden diğerine yaklaşık kaç blok."
+      },
       "mainFillerBlock": {
         "label": "Ana dolgu bloğu",
         "help": "Arazinin yapıldığı blok (ana dünyada taş). Boşluk dünyalarında kullanılmaz."
@@ -3184,15 +3287,111 @@
   },
   "feature": {
     "name": "Özellik",
-    "description": "Bloklarla kurulan bir dünya oluşturma özelliği (maden, ağaç, küme, yapı...).",
+    "description": "Bir dünya oluşturma özelliği: krater, sivri kaya, kütle ya da serpilmiş bloklar veya içe aktarılmış bir tanım.",
     "pages": {
       "main": "Özellik"
     },
     "groups": {
+      "Shape": "Şekil",
       "Placement": "Yerleşim",
+      "How often and where": "Ne sıklıkta ve nerede",
       "Feature": "Özellik"
     },
     "fields": {
+      "shape": {
+        "label": "Şekil",
+        "help": "Aşağıdaki ayarlarla kurulan bir arazi şekli. Yok seçiliyse içe aktarılmış özellik tanımı kullanılır.",
+        "options": {
+          "": "Yok",
+          "crater": "Krater",
+          "spike": "Sivri kaya ya da sütun",
+          "blob": "Kütle",
+          "scatter": "Serpilmiş bloklar"
+        }
+      },
+      "shapeBlock": {
+        "label": "Blok",
+        "help": "Şeklin yapıldığı blok."
+      },
+      "shapeRadius": {
+        "label": "Yarıçap",
+        "help": "Blok olarak; her biri ikisi arasında kendi boyutunu alır. Kraterler 64'e, diğerleri 16'ya kadar çıkar (pürüzlüyse daha az). Serpilmiş bloklarda ne kadar yayıldıkları."
+      },
+      "shapeRoughness": {
+        "label": "Pürüz (%)",
+        "help": "Kenarın ne kadar düzensiz olduğu; 0 tam daire."
+      },
+      "craterDepth": {
+        "label": "Derinlik",
+        "help": "En büyük kraterin zeminden ortasına kadar kaç blok indiği; küçükler aynı oranda sığ olur."
+      },
+      "craterRim": {
+        "label": "Kenar yüksekliği",
+        "help": "En büyük kraterin kenarının zeminden kaç blok yükseldiği; 0 ise kenar yok."
+      },
+      "rimBlock": {
+        "label": "Kenar bloğu",
+        "help": "Boşsa zeminin kendi blokları."
+      },
+      "floorBlock": {
+        "label": "Taban bloğu",
+        "help": "Kraterin açıkta bıraktığı katman. Boşsa zeminin kendi üst bloğu."
+      },
+      "shapeHeight": {
+        "label": "Yükseklik",
+        "help": "Zeminin üstünde blok olarak."
+      },
+      "spikeTip": {
+        "label": "Tepe",
+        "options": {
+          "pointed": "Sivri",
+          "flat": "Düz (sütun)"
+        }
+      },
+      "blobFlat": {
+        "label": "Yükseklik (genişliğin %'si)",
+        "help": "100 küre, azaldıkça basık."
+      },
+      "blobSink": {
+        "label": "Zeminin altında (%)",
+        "help": "Kütlenin ne kadarının zeminin içinde olduğu: 0 üstünde durur, 100 tamamen altında."
+      },
+      "scatterPieces": {
+        "label": "Parça",
+        "help": "Her kümedeki nokta sayısı."
+      },
+      "scatterHeight": {
+        "label": "Parça yüksekliği",
+        "help": "Bir noktada üst üste kaç blok."
+      },
+      "shapeChunks": {
+        "label": "Kaç chunk'ta bir",
+        "help": "1: her chunk'ta, 10: on chunk'tan birinde."
+      },
+      "shapeCount": {
+        "label": "Chunk başına",
+        "help": "Böyle bir chunk'ta kaç tane olacağı."
+      },
+      "shapeWhere": {
+        "label": "Nerede",
+        "help": "Yüzeyde seçeneği su altındaki yerleri atlar. Zeminde seçeneği ikisini de alır. Yeraltında yalnız kütle içindir ve aşağıdaki iki yükseklik arasındaki katı blokların yerini alır.",
+        "options": {
+          "surface": "Yüzeyde",
+          "sea_floor": "Zeminde, su altında da",
+          "underground": "Yeraltında (kütle)"
+        }
+      },
+      "shapeY": {
+        "label": "Zeminin yüksekliği",
+        "help": "Yalnızca zemin bu ikisi arasındaysa (y)."
+      },
+      "shapeGround": {
+        "label": "Yalnızca bu blokların üstünde",
+        "help": "Bloklar ya da blok etiketleri. Boşsa her zemin. Krater, başka blokların olduğu sütunlara dokunmaz."
+      },
+      "shapeGround.block": {
+        "label": "Blok"
+      },
       "skipPlacement": {
         "label": "Yalnızca yapılandırılmış özellik",
         "help": "Dünyaya kendi başına koyma; özelliği yalnızca başka özellikler veya kod kullanabilsin diye oluştur."
@@ -4495,6 +4694,14 @@
       },
       "animations.syncedDataCondition": {
         "label": "Veya varlık verisi koşulu"
+      },
+      "animations.blendTime": {
+        "label": "Geçiş süresi (saniye)",
+        "help": "Animasyonun koşulu doğru olunca girme, yanlış olunca çıkma süresi. 0 ise hemen değişir."
+      },
+      "animations.takesOver": {
+        "label": "Üstteki satırların yerini alır",
+        "help": "Oynarken hareket ettirdiği kemikler yalnız bu animasyonu izler. Kapalıysa hareketi üstteki satırlara eklenir."
       },
       "mobBehaviourType": {
         "label": "Davranış türü",
@@ -6373,6 +6580,7 @@
           "player_wakes_up": "Oyuncu uyandığında",
           "player_xp_change": "Oyuncunun deneyimi değiştiğinde",
           "player_xp_level_change": "Oyuncunun deneyim seviyesi değiştiğinde",
+          "map_waypoint_clicked": "Haritada yol noktasına tıklandığında",
           "radial_slice_chosen": "Radyal menü dilimi seçildiğinde",
           "sapling_glow": "Fidan ağaca dönüştüğünde",
           "village_siege": "Köy kuşatıldığında",
@@ -7789,6 +7997,294 @@
       "sound": {
         "label": "Ses",
         "help": "Bildirim çıktığında oyuncuya çalınır; boşsa ses yok."
+      }
+    }
+  },
+  "world_map": {
+    "name": "Dünya haritası",
+    "description": "Ekranda bir mini harita ve bir tuşla açılan büyük harita; oyuncu gezdikçe dolar, oyuncuların ve prosedürlerin eklediği yol noktalarını gösterir. Projede en çok bir tane olur.",
+    "pages": {
+      "map": "Harita"
+    },
+    "groups": {
+      "Minimap": "Mini harita",
+      "Opening": "Açılış",
+      "Exploring": "Keşif",
+      "Waypoints": "Yol noktaları"
+    },
+    "fields": {
+      "minimap": {
+        "label": "Mini haritayı göster",
+        "help": "Kapalı: yalnız büyük harita."
+      },
+      "anchor": {
+        "label": "Yer",
+        "help": "Ekranın hangi köşesinde ya da kenarında durduğu.",
+        "options": {
+          "top_left": "Sol üst",
+          "top": "Üst",
+          "top_right": "Sağ üst",
+          "left": "Sol",
+          "center": "Orta",
+          "right": "Sağ",
+          "bottom_left": "Sol alt",
+          "bottom": "Alt",
+          "bottom_right": "Sağ alt"
+        }
+      },
+      "offsetX": {
+        "label": "Yatay uzaklık (piksel)",
+        "help": "O köşeden ya da kenardan, GUI pikseliyle."
+      },
+      "offsetY": {
+        "label": "Dikey uzaklık (piksel)"
+      },
+      "size": {
+        "label": "Boyut (piksel)",
+        "help": "Karenin GUI pikseliyle kenarı; en çok ekranın yarısı."
+      },
+      "zoom": {
+        "label": "Başlangıç yakınlığı",
+        "help": "Oyuncular büyük haritada değiştirir.",
+        "options": {
+          "0.5": "Piksel başına yarım blok",
+          "1": "Piksel başına 1 blok",
+          "2": "Piksel başına 2 blok",
+          "4": "Piksel başına 4 blok"
+        }
+      },
+      "frameColor": {
+        "label": "Çerçeve rengi"
+      },
+      "showCoordinates": {
+        "label": "Koordinatları göster",
+        "help": "Mini haritanın altında oyuncunun X, Y ve Z değerleri."
+      },
+      "openKey": {
+        "label": "Büyük haritanın tuşu",
+        "help": "Oyuncular kontroller menüsünden değiştirebilir. Yok: yalnız Haritayı aç bloğu açar.",
+        "options": {
+          "NONE": "Yok",
+          "0": "0",
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5",
+          "6": "6",
+          "7": "7",
+          "8": "8",
+          "9": "9",
+          "A": "A",
+          "ADD": "Ekle",
+          "APOSTROPHE": "Kesme işareti",
+          "B": "B",
+          "BACK": "Geri",
+          "BACKSLASH": "Ters bölü",
+          "C": "C",
+          "D": "D",
+          "DECIMAL": "Ondalık",
+          "DELETE": "Sil",
+          "DIVIDE": "Böl",
+          "DOWN": "Aşağı ok",
+          "E": "E",
+          "END": "End",
+          "EQUALS": "Eşittir",
+          "ESCAPE": "Esc",
+          "F": "F",
+          "F1": "F1",
+          "F10": "F10",
+          "F11": "F11",
+          "F12": "F12",
+          "F13": "F13",
+          "F14": "F14",
+          "F15": "F15",
+          "F16": "F16",
+          "F17": "F17",
+          "F18": "F18",
+          "F19": "F19",
+          "F2": "F2",
+          "F3": "F3",
+          "F4": "F4",
+          "F5": "F5",
+          "F6": "F6",
+          "F7": "F7",
+          "F8": "F8",
+          "F9": "F9",
+          "G": "G",
+          "H": "H",
+          "HOME": "Home",
+          "I": "I",
+          "INSERT": "Insert",
+          "J": "J",
+          "K": "K",
+          "L": "L",
+          "LCONTROL": "Sol Ctrl",
+          "LEFT": "Sol ok",
+          "LSHIFT": "Sol Shift",
+          "LWIN": "Sol Win",
+          "M": "M",
+          "MINUS": "Eksi",
+          "N": "N",
+          "NUMLOCK": "Num Lock",
+          "NUMPAD0": "Numpad0",
+          "NUMPAD1": "Numpad1",
+          "NUMPAD2": "Numpad2",
+          "NUMPAD3": "Numpad3",
+          "NUMPAD4": "Numpad4",
+          "NUMPAD5": "Numpad5",
+          "NUMPAD6": "Numpad6",
+          "NUMPAD7": "Numpad7",
+          "NUMPAD8": "Numpad8",
+          "NUMPAD9": "Numpad9",
+          "NUMPADCOMMA": "Num virgül",
+          "NUMPADENTER": "Num Enter",
+          "NUMPADEQUALS": "Num eşittir",
+          "O": "O",
+          "P": "P",
+          "PERIOD": "Nokta",
+          "Q": "Q",
+          "R": "R",
+          "RCONTROL": "Sağ Ctrl",
+          "ENTER": "Enter",
+          "RIGHT": "Sağ ok",
+          "RSHIFT": "Sağ Shift",
+          "RWIN": "Sağ Win",
+          "S": "S",
+          "SCROLL": "Scroll",
+          "SLASH": "Bölü",
+          "SPACE": "Boşluk",
+          "T": "T",
+          "TAB": "Tab",
+          "U": "U",
+          "UP": "Yukarı ok",
+          "V": "V",
+          "W": "W",
+          "X": "X",
+          "Y": "Y",
+          "Z": "Z"
+        }
+      },
+      "toggleKey": {
+        "label": "Mini haritayı gösterip gizleyen tuş",
+        "help": "Oyuncular kontroller menüsünden değiştirebilir.",
+        "options": {
+          "NONE": "Yok",
+          "0": "0",
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5",
+          "6": "6",
+          "7": "7",
+          "8": "8",
+          "9": "9",
+          "A": "A",
+          "ADD": "Ekle",
+          "APOSTROPHE": "Kesme işareti",
+          "B": "B",
+          "BACK": "Geri",
+          "BACKSLASH": "Ters bölü",
+          "C": "C",
+          "D": "D",
+          "DECIMAL": "Ondalık",
+          "DELETE": "Sil",
+          "DIVIDE": "Böl",
+          "DOWN": "Aşağı ok",
+          "E": "E",
+          "END": "End",
+          "EQUALS": "Eşittir",
+          "ESCAPE": "Esc",
+          "F": "F",
+          "F1": "F1",
+          "F10": "F10",
+          "F11": "F11",
+          "F12": "F12",
+          "F13": "F13",
+          "F14": "F14",
+          "F15": "F15",
+          "F16": "F16",
+          "F17": "F17",
+          "F18": "F18",
+          "F19": "F19",
+          "F2": "F2",
+          "F3": "F3",
+          "F4": "F4",
+          "F5": "F5",
+          "F6": "F6",
+          "F7": "F7",
+          "F8": "F8",
+          "F9": "F9",
+          "G": "G",
+          "H": "H",
+          "HOME": "Home",
+          "I": "I",
+          "INSERT": "Insert",
+          "J": "J",
+          "K": "K",
+          "L": "L",
+          "LCONTROL": "Sol Ctrl",
+          "LEFT": "Sol ok",
+          "LSHIFT": "Sol Shift",
+          "LWIN": "Sol Win",
+          "M": "M",
+          "MINUS": "Eksi",
+          "N": "N",
+          "NUMLOCK": "Num Lock",
+          "NUMPAD0": "Numpad0",
+          "NUMPAD1": "Numpad1",
+          "NUMPAD2": "Numpad2",
+          "NUMPAD3": "Numpad3",
+          "NUMPAD4": "Numpad4",
+          "NUMPAD5": "Numpad5",
+          "NUMPAD6": "Numpad6",
+          "NUMPAD7": "Numpad7",
+          "NUMPAD8": "Numpad8",
+          "NUMPAD9": "Numpad9",
+          "NUMPADCOMMA": "Num virgül",
+          "NUMPADENTER": "Num Enter",
+          "NUMPADEQUALS": "Num eşittir",
+          "O": "O",
+          "P": "P",
+          "PERIOD": "Nokta",
+          "Q": "Q",
+          "R": "R",
+          "RCONTROL": "Sağ Ctrl",
+          "ENTER": "Enter",
+          "RIGHT": "Sağ ok",
+          "RSHIFT": "Sağ Shift",
+          "RWIN": "Sağ Win",
+          "S": "S",
+          "SCROLL": "Scroll",
+          "SLASH": "Bölü",
+          "SPACE": "Boşluk",
+          "T": "T",
+          "TAB": "Tab",
+          "U": "U",
+          "UP": "Yukarı ok",
+          "V": "V",
+          "W": "W",
+          "X": "X",
+          "Y": "Y",
+          "Z": "Z"
+        }
+      },
+      "displayCondition": {
+        "label": "Gösterme koşulu",
+        "help": "Yanlış döndürdüğü sürece mini harita gizlenir ve tuş bir şey yapmaz; örneğin oyuncu pusula tutana kadar. Gezilen yerler yine kaydedilir."
+      },
+      "revealRadius": {
+        "label": "Oyuncunun çevresinde dolan alan (chunk)",
+        "help": "Yalnız istemcinin yüklediği chunk'lar çizilir."
+      },
+      "playerWaypoints": {
+        "label": "Oyuncular yol noktası ekleyebilir",
+        "help": "Kapalı: oyuncular yalnız prosedürlerin verdiği yol noktalarını görür, gizler ve tıklar."
+      },
+      "deathPoint": {
+        "label": "Son ölümü işaretle",
+        "help": "Oyuncunun son öldüğü yerde bir yol noktası; oyuncu silebilir."
       }
     }
   }

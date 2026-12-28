@@ -1,7 +1,7 @@
 import { typeFields, type Element, type ElementType } from "../elements/model.ts";
 import { inferDependencies, type ProcedureLookup } from "./analyze.ts";
 import type { CompileScope, GlobalVar, ProcedureUnit } from "./compile.ts";
-import { GLOBAL_TRIGGERS_BY_ID, elementTriggers } from "./triggers.ts";
+import { DAMAGE_TRIGGERS, GLOBAL_TRIGGERS_BY_ID, elementTriggers } from "./triggers.ts";
 import { BLOCKS_BY_ID } from "./blocks/index.ts";
 import { asProgram, isDependency, isNode, mainStack, RETURN_TYPES, type BlockNode, type Dependency, type LocalType, type ProcedureIR } from "./model.ts";
 
@@ -62,11 +62,11 @@ export function procedureFieldUses(project: ProjectLike, types: ReadonlyMap<stri
         for (const state of states) {
           if (typeof state.condition === "string" && state.condition) uses.push({ typeId, elementId: element.id, fieldKey: "states.condition", procedureId: state.condition, trigger: "gui_widget", provided: ["x", "y", "z", "world", "entity"], side: "client" });
         }
-        for (const fieldKey of ["condition", "textProcedure", "lockCondition", "filterCondition", "stateProcedure"]) {
+        for (const fieldKey of ["condition", "textProcedure", "lockCondition", "filterCondition", "stateProcedure", "valueProcedure", "maxProcedure"]) {
           const procedureId = widget[fieldKey];
           if (typeof procedureId !== "string" || !procedureId) continue;
-          // A label text that needs the server is computed there by the menu and synced (KUYRUK 105).
-          const side = fieldKey === "lockCondition" || fieldKey === "filterCondition" || (fieldKey === "textProcedure" && usesServerBlocks(procedureId, programs)) ? "server" : "client";
+          // A label text or bar number that needs the server is computed there by the menu and synced (KUYRUK 105, Q516).
+          const side = fieldKey === "lockCondition" || fieldKey === "filterCondition" || (["textProcedure", "valueProcedure", "maxProcedure"].includes(fieldKey) && usesServerBlocks(procedureId, programs)) ? "server" : "client";
           uses.push({ typeId, elementId: element.id, fieldKey, procedureId, trigger: "gui_widget", provided: fieldKey === "filterCondition" ? ["x", "y", "z", "world", "entity", "itemstack"] : ["x", "y", "z", "world", "entity"], side });
         }
       }
@@ -111,6 +111,14 @@ export function providedDependencies(procedure: Element, uses: FieldUse[]): Depe
   const mine = uses.filter((u) => u.procedureId === procedure.id);
   if (!mine.length) return undefined;
   return mine.map((u) => u.provided).reduce((a, b) => a.filter((d) => b.includes(d)));
+}
+
+/** Whether a damage event runs the procedure, so it can change the hit's amount (Q514); undefined when its runner is unknown. */
+export function runsOnDamage(procedure: Element, uses: FieldUse[]): boolean | undefined {
+  const trigger = String(procedure.globalTrigger ?? "no_ext_trigger");
+  if (trigger !== "no_ext_trigger") return DAMAGE_TRIGGERS.has(trigger);
+  const mine = uses.filter((u) => u.procedureId === procedure.id);
+  return mine.length ? mine.some((u) => DAMAGE_TRIGGERS.has(u.trigger)) : undefined;
 }
 
 /** Side a procedure runs on: its global trigger's, else client when every field using it runs on the client. */

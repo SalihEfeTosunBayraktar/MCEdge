@@ -10,10 +10,10 @@
 </p>
 
 <p>
-  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.1.5-4CC2FF?style=flat-square" alt="版本 v0.1.5" /></a>
+  <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest"><img src="https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.1.9-4CC2FF?style=flat-square" alt="版本 v0.1.9" /></a>
   <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20x64-0067C0?style=flat-square" alt="Windows x64" />
   <a href="#%E6%94%AF%E6%8C%81%E7%9A%84%E5%BC%95%E6%93%8E"><img src="https://img.shields.io/badge/%E5%BC%95%E6%93%8E-6%20(Forge%20%C2%B7%20NeoForge%20%C2%B7%20Fabric)-2ea043?style=flat-square" alt="5 个引擎：Forge、NeoForge、Fabric" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-183%20%E4%B8%AA%E5%B7%A5%E5%85%B7-E5942C?style=flat-square" alt="MCP 183 个工具" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-193%20%E4%B8%AA%E5%B7%A5%E5%85%B7-E5942C?style=flat-square" alt="MCP 193 个工具" /></a>
   <img src="https://img.shields.io/badge/%E6%8A%80%E6%9C%AF%E6%A0%88-TypeScript-3178C6?style=flat-square" alt="基于 TypeScript 构建" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-GPL--3.0-8b949e?style=flat-square" alt="GPL-3.0 许可证" /></a>
 </p>
@@ -24,7 +24,7 @@
 
 <p>
   <a href="https://github.com/SalihEfeTosunBayraktar/MCEdge/releases/latest">
-    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-MCEdge%20(v0.1.5)-0067C0?style=for-the-badge" alt="下载 MCEdge (v0.1.5)" />
+    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-MCEdge%20(v0.1.9)-0067C0?style=for-the-badge" alt="下载 MCEdge (v0.1.9)" />
   </a>
 </p>
 
@@ -73,7 +73,7 @@
 
 **模组元素**
 
-- 41 种元素类型：物品、方块、工具、盔甲、配方、创造模式标签页、战利品表、界面、覆盖层、过程、命令、生物实体、弹射物、
+- 43 种元素类型：物品、方块、工具、盔甲、配方、创造模式标签页、战利品表、界面、覆盖层、过程、命令、生物实体、弹射物、
   流体、植物、附魔、药水效果、粒子、画、生物群系、结构、维度、村民职业与交易、游戏规则、按键绑定、进度等。
 - 带说明文字、实时预览和逐字段校验的表单；带严重级别和忽略规则的问题面板。
 - 文件夹、搜索、筛选、查找引用、重命名并更新所有引用、查找未使用的元素、模板，以及 "Create pack"（用一个名称和颜色
@@ -82,7 +82,7 @@
 
 **过程**
 
-- 基于 Blockly 的编辑器，约 430 个积木，按类别分组（流程、逻辑、数学、世界、实体、玩家、物品、效果、粒子、声音、
+- 基于 Blockly 的编辑器，500 多个积木，按类别分组（流程、逻辑、数学、世界、实体、玩家、物品、效果、粒子、声音、
   界面与客户端、AI 目标等）。
 - 全局触发器（游戏事件）、自动生成数据包的客户端与服务端、返回值和局部变量。
 - 过程生成的 Java 代码显示在积木旁边。
@@ -97,7 +97,8 @@
 
 **构建与运行**
 
-- 一个项目，六个引擎（见下文）。每个引擎的 JDK 和 Gradle 在首次使用时下载。
+- 一个项目，六个引擎（见下文）。只需选择你要用的引擎，也只会下载这些引擎。
+- 附加组件：在应用内的列表中按项目启用，与引擎放在一起。
 - 构建单个或全部引擎，运行客户端和专用服务器，用不同玩家名启动多个客户端测试多人游戏，调试客户端。
 - 生成代码中的编译错误会指回导致它的元素。
 - 为所选引擎导出模组 jar；将整个工作区导出为 zip。
@@ -113,7 +114,7 @@
 
 **AI 代理（MCP）**
 
-- 一个拥有 181 个工具的 Model Context Protocol 服务器，覆盖应用的各项功能：元素、过程、贴图、界面布局、本地化、标签、
+- 一个拥有 193 个工具的 Model Context Protocol 服务器，覆盖应用的各项功能：元素、过程、贴图、界面布局、本地化、标签、
   构建、客户端和服务器运行、日志、游戏窗口截图、Git。
 - 实时协同编辑：你和代理可以同时编辑同一个项目；已打开的编辑器会逐字段合并代理的更改。
 - 代理面板按代理（Claude、Codex、Gemini 等）列出会话，用字段级差异显示每一步，并可撤销一步或整个会话。你还可以在应用

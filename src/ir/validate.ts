@@ -105,6 +105,10 @@ ${resources}
 ${Object.entries(project.elements).map(([typeId, list]) => `${typeId}:${list.map((e) => e.id).join(",")}`).join(";")}`;
     if (memo.key !== key) (memo.key = key, memo.byElement = new WeakMap(), memo.gui = new WeakMap());
   }
+  // One map runtime holds the settings of one element (Q518).
+  for (const extra of (project.elements.world_map ?? []).slice(1)) {
+    check(false, elementPath("world_map", extra.id), "a project has one World map element; delete this one or the other", "worldMapTwice");
+  }
   for (const [typeId, elements] of Object.entries(project.elements)) {
     const type = registry.byId.get(typeId);
     for (const element of elements) {

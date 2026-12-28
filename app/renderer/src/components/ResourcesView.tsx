@@ -18,8 +18,8 @@ import { useColumns, useVirtualRows } from "../hooks/useVirtualRows.ts";
 import { useRevealQuery } from "../hooks/reveal.ts";
 import { OWN, useFolderDrop, useResourceFolders, useSelection } from "./ResourceFolders.tsx";
 
-/** Always offered in the texture import menu: entity (Q408) and particle (Q501) textures come before anything uses them. */
-const DEFAULT_FOLDERS = ["block", "item", "entity", "particle"];
+/** Always offered in the texture import menu: entity (Q408), particle (Q501) and GUI (Q536) textures come before anything uses them. */
+const DEFAULT_FOLDERS = ["block", "item", "entity", "particle", "armor", "effect", "gui", "painting", "screens"];
 /** textures/bubbles/<id>.png are the icons of the status bubbles above a player's head (procedure blocks, Bubbles category). */
 const BUBBLES = "bubbles";
 

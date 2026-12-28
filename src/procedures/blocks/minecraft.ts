@@ -1,4 +1,7 @@
 import type { BlockDef, CodeArgs, FieldDef } from "../blockTypes.ts";
+import { attributeName } from "../attributes.ts";
+import { cameraBlocks } from "./camera.ts";
+import { RIDERS_LOCKED } from "../../generator/riderLock.ts";
 import { at, body, check, dir, dropdown, ent, idField, list, logic, num, pos, qid, qtag, source, stack, state, stmt, textField, txt, value, W, world, xyz } from "./dsl.ts";
 
 /* Minecraft blocks: world, blocks, entities, players, items, effects, damage, projectiles, particles, sounds,
@@ -9,6 +12,17 @@ const S = (c: CodeArgs) => c.i.itemstack;
 // Vanilla's explosion shapes; the index is the shape id on every engine.
 const FIREWORK_SHAPES = ["small_ball", "large_ball", "star", "creeper", "burst"];
 const REAL_TIME_PARTS = ["year", "month", "day", "hour", "minute", "second", "epoch_seconds"];
+// 1.16.5's name of each attribute modifier operation, then the later one.
+const ATTRIBUTE_OPERATIONS: Record<string, [string, string]> = {
+  add: ["ADDITION", "ADD_VALUE"], multiply_base: ["MULTIPLY_BASE", "ADD_MULTIPLIED_BASE"], multiply_total: ["MULTIPLY_TOTAL", "ADD_MULTIPLIED_TOTAL"],
+};
+/** The attribute field as the engine's id; undefined, with the reason in the build log, when the engine has no such attribute. */
+const attribute = (c: CodeArgs) => {
+  const id = String(c.f.attribute ?? "");
+  const known = attributeName(c.gen, id.includes(":") ? id : `${c.modId}:${id}`);
+  if (!known) c.leftOut(`Minecraft ${c.gen} has no attribute ${id}`);
+  return known;
+};
 const SOUND_CATEGORIES = ["MASTER", "MUSIC", "RECORDS", "WEATHER", "BLOCKS", "HOSTILE", "NEUTRAL", "PLAYERS", "AMBIENT", "VOICE"];
 
 const worldBlocks: BlockDef[] = [
@@ -42,6 +56,7 @@ const worldBlocks: BlockDef[] = [
     code: (c) => `${h(c, "dimensionId")}(${world(c)}).equals(${qid(c, "dimension")})`,
   }),
   value("world_dimension_id", "world", "both", "text", { deps: W, code: (c) => `${h(c, "dimensionId")}(${world(c)})` }),
+  value("dimension_id", "world", "both", "text", { fields: [idField("dimension", "dimension", "minecraft:the_nether")], code: (c) => c.s(String(c.f.dimension)) }),
   value("world_is_client", "world", "both", "logic", { deps: W, code: (c) => `${world(c)}.isClientSide()` }),
   value("world_difficulty_is", "world", "both", "logic", {
     deps: W, fields: [dropdown("difficulty", ["PEACEFUL", "EASY", "NORMAL", "HARD"])],
@@ -181,6 +196,13 @@ const blockBlocks: BlockDef[] = [
   }),
   value("block_in_tag", "blocks", "both", "logic", { inputs: [state()], fields: [idField("tag", "tag", "minecraft:logs")], code: (c) => `${h(c, "blockInTag")}(${c.i.blockstate}, ${qtag(c, "tag")})` }),
   value("block_state_of", "blocks", "both", "blockstate", { fields: [idField("block", "block", "minecraft:stone")], code: (c) => `${h(c, "blockState")}(${qid(c, "block")})` }),
+  // Q472 (add-on item_transport): the stacks a path block carries, 0 the one furthest along. Blocks that carry nothing answer empty.
+  value("transport_count", "blocks", "both", "number", { deps: W, inputs: xyz(), code: (c) => `${h(c, "transportCount")}(${world(c)}, ${at(c)})` }),
+  value("transport_stack", "blocks", "both", "itemstack", { deps: W, inputs: [...xyz(), num("index", 0)], code: (c) => `${h(c, "transportStack")}(${world(c)}, ${at(c)}, ${c.i.index})` }),
+  value("transport_put", "blocks", "server", "itemstack", { deps: W, inputs: [...xyz(), stack()], code: (c) => `${h(c, "transportPut")}(${world(c)}, ${at(c)}, ${c.i.itemstack})` }),
+  value("transport_take", "blocks", "server", "itemstack", { deps: W, inputs: [...xyz(), num("index", 0)], code: (c) => `${h(c, "transportTake")}(${world(c)}, ${at(c)}, ${c.i.index})` }),
+  stmt("transport_set_running", "blocks", "server", { deps: W, inputs: [...xyz(), logic("value", true)], code: (c) => `${h(c, "transportRun")}(${world(c)}, ${at(c)}, ${c.i.value});` }),
+  value("transport_running", "blocks", "both", "logic", { deps: W, inputs: xyz(), code: (c) => `${h(c, "transportRunning")}(${world(c)}, ${at(c)})` }),
   // Q265: read a structure template (.nbt) block by block. A structure without a namespace is this mod's (project structures/<name>.nbt).
   value("structure_block_count", "blocks", "server", "number", { deps: W, inputs: [txt("structure", "")], fields: [check("air", false)], code: (c) => `${h(c, "structureBlockCount")}(${world(c)}, ${c.s(c.modId)}, ${c.i.structure}, ${c.f.air === true})` }),
   value("structure_block_id", "blocks", "server", "text", { deps: W, inputs: [txt("structure", ""), num("index", 0)], fields: [check("air", false)], code: (c) => `${h(c, "structureBlockId")}(${world(c)}, ${c.s(c.modId)}, ${c.i.structure}, ${c.f.air === true}, ${c.i.index})` }),
@@ -215,6 +237,8 @@ const blockBlocks: BlockDef[] = [
 const E = (c: CodeArgs) => c.i.entity;
 const SEATS = (c: CodeArgs) => `${c.pkg}.seat.${c.modClass}Seats`;
 const VEHICLES = (c: CodeArgs) => `${c.pkg}.entity.${c.modClass}Vehicles`;
+const ANIMATIONS = (c: CodeArgs) => `${c.pkg}.procedures.${c.modClass}EntityAnimations`;
+const TRAVEL = (c: CodeArgs) => `${c.pkg}.procedures.${c.modClass}Travel`;
 const entityBlocks: BlockDef[] = [
   value("entity_x", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getX()` }),
   value("entity_y", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getY()` }),
@@ -248,16 +272,55 @@ const entityBlocks: BlockDef[] = [
   value("entity_velocity_z", "entity", "both", "number", { inputs: [ent()], code: (c) => `${E(c)}.getDeltaMovement().z` }),
   stmt("entity_set_velocity", "entity", "both", {
     inputs: [ent(), num("vx", 0), num("vy", 0.5), num("vz", 0)],
-    code: (c) => `${E(c)}.setDeltaMovement(${c.i.vx}, ${c.i.vy}, ${c.i.vz});\n${E(c)}.${c.gen === "26.3" ? "needsSync" : "hurtMarked"} = true;`,
+    code: (c) => `${E(c)}.setDeltaMovement(${c.i.vx}, ${c.i.vy}, ${c.i.vz});\n${E(c)}.${c.gen === "26.3" ? "syncVelocity" : "hurtMarked"} = true;`,
   }),
   stmt("entity_push", "entity", "both", {
     inputs: [ent(), num("vx", 0), num("vy", 0.5), num("vz", 0)],
-    code: (c) => `${E(c)}.push(${c.i.vx}, ${c.i.vy}, ${c.i.vz});\n${E(c)}.${c.gen === "26.3" ? "needsSync" : "hurtMarked"} = true;`,
+    code: (c) => `${E(c)}.push(${c.i.vx}, ${c.i.vy}, ${c.i.vz});\n${E(c)}.${c.gen === "26.3" ? "syncVelocity" : "hurtMarked"} = true;`,
   }),
   value("entity_health", "entity", "both", "number", { inputs: [ent()], code: (c) => `${h(c, "health")}(${E(c)})` }),
   value("entity_max_health", "entity", "both", "number", { inputs: [ent()], code: (c) => `${h(c, "maxHealth")}(${E(c)})` }),
   stmt("entity_set_health", "entity", "server", { inputs: [ent(), num("health", 20)], code: (c) => `${h(c, "setHealth")}(${E(c)}, ${c.i.health});` }),
   stmt("entity_heal", "entity", "server", { inputs: [ent(), num("amount", 4)], code: (c) => `${h(c, "heal")}(${E(c)}, ${c.i.amount});` }),
+  // Q517: animations of living entities with a project model, over what their condition rows do.
+  stmt("entity_animation_play", "entity", "server", {
+    inputs: [ent(), txt("animation", "attack"), num("speed", 1), num("blend_in", 0.15), num("blend_out", 0.2)], fields: [dropdown("mode", ["over", "add"])],
+    code: (c) => `${ANIMATIONS(c)}.play(${E(c)}, ${c.i.animation}, ${c.i.speed}, ${c.i.blend_in}, ${c.i.blend_out}, ${c.f.mode !== "add"});`,
+  }),
+  stmt("entity_animation_stop", "entity", "server", { inputs: [ent()], code: (c) => `${ANIMATIONS(c)}.stop(${E(c)});` }),
+  value("entity_animation_playing", "entity", "both", "logic", { inputs: [ent(), txt("animation", "")], code: (c) => `${ANIMATIONS(c)}.playing(${E(c)}, ${c.i.animation})` }),
+  stmt("entity_animation_at", "entity", "server", { inputs: [ent(), num("second", 0.5), body()], special: true, code: () => "" }),
+  // Q515: attributes, the game's and the project's own.
+  value("entity_attribute", "entity", "both", "number", {
+    inputs: [ent()], fields: [dropdown("which", ["value", "base"]), idField("attribute", "attribute", "minecraft:max_health")],
+    code: (c) => {
+      const id = attribute(c);
+      return id ? `${h(c, "attributeValue")}(${E(c)}, ${c.s(id)}, ${c.f.which === "base"})` : "0.0";
+    },
+  }),
+  stmt("entity_attribute_set_base", "entity", "server", {
+    inputs: [ent(), num("value", 20)], fields: [idField("attribute", "attribute", "minecraft:max_health")],
+    code: (c) => {
+      const id = attribute(c);
+      return id ? `${h(c, "setAttributeBase")}(${E(c)}, ${c.s(id)}, ${c.i.value});` : "";
+    },
+  }),
+  stmt("entity_attribute_modify", "entity", "server", {
+    inputs: [ent(), txt("name", "bonus"), num("amount", 4)], fields: [dropdown("op", ["add", "multiply_base", "multiply_total"]), idField("attribute", "attribute", "minecraft:max_health")],
+    code: (c) => {
+      const id = attribute(c);
+      const legacy = c.gen === "1.16.5";
+      const op = ATTRIBUTE_OPERATIONS[String(c.f.op)] ?? ATTRIBUTE_OPERATIONS.add;
+      return id ? `${h(c, "addAttributeModifier")}(${E(c)}, ${c.s(id)}, ${c.s(c.modId)}, ${c.i.name}, ${c.i.amount}, net.minecraft.${legacy ? "" : "world."}entity.ai.attributes.AttributeModifier.Operation.${op[legacy ? 0 : 1]});` : "";
+    },
+  }),
+  stmt("entity_attribute_unmodify", "entity", "server", {
+    inputs: [ent(), txt("name", "bonus")], fields: [idField("attribute", "attribute", "minecraft:max_health")],
+    code: (c) => {
+      const id = attribute(c);
+      return id ? `${h(c, "removeAttributeModifier")}(${E(c)}, ${c.s(id)}, ${c.s(c.modId)}, ${c.i.name});` : "";
+    },
+  }),
   value("entity_is_alive", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)}.isAlive()` }),
   value("entity_on_ground", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${h(c, "onGround")}(${E(c)})` }),
   value("entity_in_water", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${E(c)}.isInWater()` }),
@@ -293,6 +356,13 @@ const entityBlocks: BlockDef[] = [
   stmt("entity_item_set_stack", "entity", "server", { inputs: [ent(), stack()], code: (c) => `${h(c, "entityItemSetStack")}(${E(c)}, ${c.i.itemstack});` }),
   stmt("entity_item_set_count", "entity", "server", { inputs: [ent(), num("count", 1)], code: (c) => `${h(c, "entityItemSetCount")}(${E(c)}, ${c.i.count});` }),
   stmt("entity_teleport", "entity", "server", { inputs: [ent(), ...xyz()], code: (c) => `${h(c, "teleport")}(${E(c)}, ${at(c)});` }),
+  // Q520: to a place in any dimension (<Mod>Travel). The compiler assigns the entity that arrived to the event's entity or the
+  // local it was given (Compiler.moveEntity), so the blocks after it use that one; entity_current finds any other again.
+  stmt("entity_to_dimension", "entity", "server", {
+    inputs: [ent(), { ...txt("dimension", "minecraft:the_nether"), shadowBlock: "dimension_id" }, ...xyz()], fields: [dropdown("who", ["riders", "alone", "all"])],
+    code: (c) => `${TRAVEL(c)}.move(${E(c)}, ${c.i.dimension}, ${at(c)}, ${c.s(String(c.f.who))});`,
+  }),
+  value("entity_current", "entity", "both", "entity", { inputs: [ent()], code: (c) => `${TRAVEL(c)}.current(${E(c)})` }),
   stmt("entity_set_no_gravity", "entity", "server", { inputs: [ent(), logic("value", true)], code: (c) => `${E(c)}.setNoGravity(${c.i.value});` }),
   stmt("entity_set_invisible", "entity", "server", { inputs: [ent(), logic("value", true)], code: (c) => `${E(c)}.setInvisible(${c.i.value});` }),
   stmt("entity_set_glowing", "entity", "server", {
@@ -301,7 +371,12 @@ const entityBlocks: BlockDef[] = [
   }),
   value("entity_vehicle", "entity", "both", "entity", { inputs: [ent()], code: (c) => `${E(c)}.getVehicle()` }),
   stmt("entity_ride", "entity", "server", { inputs: [ent(), ent("vehicle")], code: (c) => `${E(c)}.startRiding(${c.i.vehicle});` }),
-  stmt("entity_dismount", "entity", "server", { inputs: [ent()], code: (c) => `${E(c)}.stopRiding();` }),
+  // 1.16.5 refuses by event while the rider sneaks (a locked or hovering vehicle): the block still lets it off.
+  stmt("entity_dismount", "entity", "server", { inputs: [ent()], code: { "1.16.5": (c) => `${h(c, "dismount")}(${E(c)});`, modern: (c) => `${E(c)}.stopRiding();` } }),
+  stmt("entity_lock_riders", "entity", "server", {
+    inputs: [ent(), logic("value", true)],
+    code: (c) => `if (${c.i.value}) ${E(c)}.addTag("${RIDERS_LOCKED}");\nelse ${E(c)}.removeTag("${RIDERS_LOCKED}");`,
+  }),
   // Seats (Q225, <Mod>Seats): sit on a block (a seat block's free seat, any other block on its top), read, stand up.
   stmt("entity_sit_on_block", "entity", "server", { inputs: [ent(), ...xyz()], code: (c) => `${SEATS(c)}.sit(${E(c)}, ${at(c)});` }),
   value("entity_is_sitting", "entity", "both", "logic", { inputs: [ent()], code: (c) => `${SEATS(c)}.isSitting(${E(c)})` }),
@@ -520,6 +595,20 @@ const damageBlocks: BlockDef[] = [
     code: (c) => `${h(c, "hurt")}(${E(c)}, ${c.s(String(c.f.type))}, ${c.i.amount});`,
   }),
   stmt("damage_deal_source", "damage", "server", { inputs: [ent(), source(), num("amount", 2)], code: (c) => `${h(c, "hurtWith")}(${E(c)}, ${c.i.damagesource}, ${c.i.amount});` }),
+  // Q513: the hit counts as the attacker's; an empty direct entity means the attacker hits by itself.
+  stmt("damage_deal_as", "damage", "server", {
+    inputs: [ent(), num("amount", 2), ent("attacker"), ent("direct")], fields: [idField("type", "damage_type", "minecraft:mob_attack")],
+    code: {
+      "1.16.5": (c) => {
+        const id = String(c.f.type ?? "");
+        const own = c.element("damage_type", id.startsWith(`${c.modId}:`) ? id.slice(c.modId.length + 1) : id);
+        return `${h(c, "hurtAs")}(${E(c)}, ${qid(c, "type")}, ${c.i.amount}, ${c.i.attacker}, ${c.i.direct}, ${c.s(String(own?.scaling ?? ""))}, ${own ? Number(own.exhaustion) || 0 : -1});`;
+      },
+      modern: (c) => `${h(c, "hurtAs")}(${E(c)}, ${qid(c, "type")}, ${c.i.amount}, ${c.i.attacker}, ${c.i.direct});`,
+    },
+  }),
+  stmt("damage_end_cooldown", "damage", "server", { inputs: [ent()], code: (c) => `${h(c, "endHurtCooldown")}(${E(c)});` }),
+  stmt("damage_set_amount", "damage", "server", { inputs: [num("amount", 1)], code: (c) => `${h(c, "setDamageAmount")}(${c.i.amount});` }),
   value("damage_source_of", "damage", "both", "damagesource", { deps: W, fields: [dropdown("type", DAMAGE_TYPES)], code: (c) => `${h(c, "damageSource")}(${world(c)}, ${c.s(String(c.f.type))})` }),
   value("damage_source_entity", "damage", "both", "entity", { inputs: [source()], fields: [dropdown("which", ["attacker", "direct"])], code: (c) => `${h(c, "sourceEntity")}(${c.i.damagesource}, ${c.f.which === "direct"})` }),
   value("damage_source_is", "damage", "both", "logic", { inputs: [source()], fields: [dropdown("type", DAMAGE_TYPES)], code: (c) => `${h(c, "damageTypeIs")}(${c.i.damagesource}, ${c.s(String(c.f.type))})` }),
@@ -692,6 +781,27 @@ const toastBlocks: BlockDef[] = [
   }),
 ];
 
+// The world map (Q518): waypoints on the minimap and the large map; see WorldMap (src/generator/worldMap.ts).
+const WORLD_MAP = (c: CodeArgs) => `${c.pkg}.procedures.WorldMap`;
+const waypoint = () => txt("waypoint", "place");
+const waypointIcon = dropdown("icon", ["dot", "flag", "star", "skull", "chest", "exclamation"]);
+const waypointLook = [txt("name", "Place"), ...xyz(), txt("color", "#FFD700")];
+const mapBlocks: BlockDef[] = [
+  stmt("waypoint_set", "map", "server", {
+    inputs: [ent(), waypoint(), ...waypointLook], fields: [waypointIcon],
+    code: (c) => `${WORLD_MAP(c)}.set(${E(c)}, ${c.i.waypoint}, ${c.i.name}, ${at(c)}, ${c.i.color}, ${c.s(String(c.f.icon))});`,
+  }),
+  stmt("waypoint_set_all", "map", "server", {
+    deps: W, inputs: [waypoint(), ...waypointLook], fields: [waypointIcon],
+    code: (c) => `${WORLD_MAP(c)}.setAll(${world(c)}, ${c.i.waypoint}, ${c.i.name}, ${at(c)}, ${c.i.color}, ${c.s(String(c.f.icon))});`,
+  }),
+  stmt("waypoint_remove", "map", "server", { inputs: [ent(), waypoint()], code: (c) => `${WORLD_MAP(c)}.remove(${E(c)}, ${c.i.waypoint});` }),
+  stmt("waypoint_remove_all", "map", "server", { deps: W, inputs: [waypoint()], code: (c) => `${WORLD_MAP(c)}.removeAll(${world(c)}, ${c.i.waypoint});` }),
+  stmt("waypoint_show", "map", "server", { inputs: [ent(), waypoint(), logic("visible", true)], code: (c) => `${WORLD_MAP(c)}.show(${E(c)}, ${c.i.waypoint}, ${c.i.visible});` }),
+  value("waypoint_exists", "map", "server", "logic", { inputs: [ent(), waypoint()], code: (c) => `${WORLD_MAP(c)}.exists(${E(c)}, ${c.i.waypoint})` }),
+  stmt("map_open", "map", "server", { inputs: [ent()], code: (c) => `${WORLD_MAP(c)}.open(${E(c)});` }),
+];
+
 // Radial menus (Q227): one shared runtime, RadialMenus (src/generator/radial.ts), draws and runs every radial_menu element.
 const RADIAL = (c: CodeArgs) => `${c.pkg}.procedures.RadialMenus`;
 const radialBlocks: BlockDef[] = [
@@ -787,7 +897,7 @@ const recipeBlocks: BlockDef[] = [
 ];
 
 export const MINECRAFT_BLOCKS: BlockDef[] = [
-  ...worldBlocks, ...blockBlocks, ...entityBlocks, ...playerBlocks, ...bubbleBlocks, ...hologramBlocks, ...toastBlocks, ...radialBlocks, ...itemBlocks, ...effectBlocks, ...damageBlocks,
+  ...worldBlocks, ...blockBlocks, ...entityBlocks, ...playerBlocks, ...bubbleBlocks, ...hologramBlocks, ...toastBlocks, ...mapBlocks, ...cameraBlocks, ...radialBlocks, ...itemBlocks, ...effectBlocks, ...damageBlocks,
   ...energyBlocks, ...projectileBlocks, ...particleBlocks, ...soundBlocks, ...commandBlocks, ...advancementBlocks, ...scoreBlocks,
   ...guiBlocks, ...directionBlocks,
   ...recipeBlocks,

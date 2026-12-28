@@ -1,0 +1,176 @@
+{
+  "id": "belt",
+  "params": {
+    "name": "iron"
+  },
+  "addons": [
+    "item_transport"
+  ],
+  "elements": [
+    {
+      "type": "block",
+      "id": "{{name}}_belt",
+      "values": {
+        "texture": "textures/{{name}}_belt_side.png",
+        "textureTop": "textures/{{name}}_belt.png",
+        "name": "{{Name Words}} Belt",
+        "hardness": 1.5,
+        "resistance": 3,
+        "creativeTabs": [
+          "REDSTONE"
+        ],
+        "soundOnStep": "METAL",
+        "connectedPattern": "Path",
+        "transportItems": true,
+        "transportSpeed": 1.25,
+        "transportRedstone": "Stop",
+        "transportStoppedTexture": "textures/{{name}}_belt_stopped.png"
+      }
+    },
+    {
+      "type": "recipe",
+      "id": "{{name}}_belt",
+      "values": {
+        "title": "{{Name Words}} Belt",
+        "recipeType": "Crafting",
+        "recipeSlots": [
+          "minecraft:leather",
+          "minecraft:leather",
+          "minecraft:leather",
+          "minecraft:iron_ingot",
+          "minecraft:redstone",
+          "minecraft:iron_ingot",
+          "",
+          "",
+          ""
+        ],
+        "recipeReturnStack": "{{name}}_belt",
+        "recipeRetstackSize": 8
+      }
+    }
+  ],
+  "textures": [
+    {
+      "from": "belt.png",
+      "to": "{{name}}_belt.png"
+    },
+    {
+      "from": "belt.png.mcmeta",
+      "to": "{{name}}_belt.png.mcmeta"
+    },
+    {
+      "from": "belt_stopped.png",
+      "to": "{{name}}_belt_stopped.png"
+    },
+    {
+      "from": "belt_side.png",
+      "to": "{{name}}_belt_side.png"
+    }
+  ],
+  "scenario": [
+    {
+      "label": "load the place",
+      "op": "command",
+      "command": "forceload add 0 0 15 15"
+    },
+    {
+      "op": "wait",
+      "ticks": 40
+    },
+    {
+      "label": "a belt",
+      "op": "setblock",
+      "pos": [
+        2,
+        100,
+        2
+      ],
+      "block": "{{mod}}:{{name}}_belt[facing=east]"
+    },
+    {
+      "label": "the next one",
+      "op": "setblock",
+      "pos": [
+        3,
+        100,
+        2
+      ],
+      "block": "{{mod}}:{{name}}_belt[facing=east]"
+    },
+    {
+      "label": "one step up",
+      "op": "setblock",
+      "pos": [
+        4,
+        101,
+        2
+      ],
+      "block": "{{mod}}:{{name}}_belt[facing=east]"
+    },
+    {
+      "label": "a chest at the end",
+      "op": "setblock",
+      "pos": [
+        5,
+        101,
+        2
+      ],
+      "block": "minecraft:chest"
+    },
+    {
+      "label": "something to carry",
+      "op": "setblock",
+      "pos": [
+        8,
+        100,
+        8
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "op": "wait",
+      "ticks": 2
+    },
+    {
+      "label": "the middle belt climbs",
+      "op": "command",
+      "command": "execute if block 3 100 2 {{mod}}:{{name}}_belt[shape=up]",
+      "expect": 1
+    },
+    {
+      "label": "put a block on the belt",
+      "op": "command",
+      "command": "loot insert 2 100 2 mine 8 100 8"
+    },
+    {
+      "op": "wait",
+      "ticks": 100
+    },
+    {
+      "label": "it is in the chest",
+      "op": "command",
+      "command": "execute if data block 5 101 2 Items[{id:\"minecraft:dirt\"}]",
+      "expect": 1
+    },
+    {
+      "label": "power",
+      "op": "setblock",
+      "pos": [
+        2,
+        101,
+        2
+      ],
+      "block": "minecraft:redstone_block"
+    },
+    {
+      "op": "wait",
+      "ticks": 3
+    },
+    {
+      "label": "a powered belt stands still",
+      "op": "command",
+      "command": "execute if block 2 100 2 {{mod}}:{{name}}_belt[running=false]",
+      "expect": 1
+    }
+  ]
+}

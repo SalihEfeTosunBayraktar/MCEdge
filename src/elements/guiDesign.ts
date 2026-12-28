@@ -3,6 +3,7 @@
  * Minecraft-like pixel font (config/gui-font.json), a headless picture of a GUI or overlay drawn in the generated
  * screen's order, a design check, layout arrangement, and vanilla-style panel textures. Pure apart from the font file.
  */
+import { BAR_SIZE, barColor, barFill } from "./barWidget.ts";
 import { OVERLAY_SIZE } from "./overlayLayout.ts";
 import { glyph, textWidth } from "./pixelFont.ts";
 import { applyImageFilter, imageFilterOf } from "../resources/imageFilter.ts";
@@ -54,6 +55,7 @@ export function boxOf(w: Widget, imageSize: (path: string) => { width: number; h
     case "slot": return { x, y, w: 18, h: 18 };
     case "button": return { x, y, w: num(w.width, 60), h: num(w.height, 20) };
     case "text_field": return { x, y, w: num(w.width, 120), h: num(w.height, 20) };
+    case "bar": return { x, y, w: num(w.width, BAR_SIZE.width), h: num(w.height, BAR_SIZE.height) };
     case "checkbox": return { x, y, w: 21 + textWidth(str(w.text)), h: 17 };
     case "label": {
       const s = scaleOf(w), tw = Math.ceil(textWidth(str(w.text) || "[text]") * s), th = Math.ceil(8 * s);
@@ -143,7 +145,20 @@ export function preview(layout: Layout, loadImage: (path: string) => Pixels | un
   const items = layout.widgets.map((w, i) => ({ w, i, box: boxOf(w, size) }));
   for (const b of layout.inventory) slotFrame(c, b);
   for (const { w, box } of items) if (w.kind === "slot") slotFrame(c, box);
+  /** Q516: the track, then the part its own numbers fill (a texture's first frame). */
+  const drawBar = (w: Widget, box: Box) => {
+    if (str(w.background)) rect(c, box, hexRgb(str(w.background), [0, 0, 0]), num(w.backgroundOpacity, 50) / 100);
+    const part = barFill(w, box.w, box.h), src = str(w.image) ? loadImage(str(w.image)) : undefined;
+    const place = { x: box.x + part.x, y: box.y + part.y, w: part.width, h: part.height };
+    if (!src) return rect(c, place, str(w.image) ? [255, 0, 255] : hexRgb(barColor(w), [0, 0, 0]));
+    const frameH = src.height > src.width && src.height % src.width === 0 ? src.width : src.height;
+    for (let y = part.y; y < part.y + part.height; y++) for (let x = part.x; x < part.x + part.width; x++) {
+      const o = (Math.min(frameH - 1, Math.floor((y * frameH) / box.h)) * src.width + Math.min(src.width - 1, Math.floor((x * src.width) / box.w))) * 4;
+      if (src.data[o + 3]) rect(c, { x: box.x + x, y: box.y + y, w: 1, h: 1 }, [src.data[o], src.data[o + 1], src.data[o + 2]], src.data[o + 3] / 255);
+    }
+  };
   const drawImage = (w: Widget, box: Box) => {
+    if (w.kind === "bar") return drawBar(w, box);
     const states = w.states as { image?: string; frame?: number }[] | undefined;
     const state = states?.[num(w.previewState, 0)] ?? states?.[0];
     const path = str(w.image) || str(state?.image);
@@ -159,7 +174,7 @@ export function preview(layout: Layout, loadImage: (path: string) => Pixels | un
     picture(c, { width: src.width, height: src.height, data }, box, frameH);
   };
   const zOf = (w: Widget) => num(w.z, 0);
-  for (const { w, box } of items) if ((w.kind === "image" || w.kind === "state_image") && zOf(w) <= 0) drawImage(w, box);
+  for (const { w, box } of items) if ((w.kind === "image" || w.kind === "state_image" || w.kind === "bar") && zOf(w) <= 0) drawImage(w, box);
   // Q346: buttons with slotLayer "above" are drawn after the labels, where the game draws them over the slots' items.
   const above = (w: Widget) => (w.kind === "button" && w.invisible !== true || w.kind === "image_button") && w.slotLayer === "above";
   const drawWidget = (w: Widget, box: Box) => {

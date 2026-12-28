@@ -791,8 +791,8 @@ if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
 
 // ---- client ----
 
-/** The menus with a key: [menu id, GLFW key code]. */
-const keyedMenus = (env: GenEnv) => menusOf(env).map((m) => [m.id, keyCode(str(m.openKey) || "R")] as const).filter(([, code]) => code >= 0);
+/** The menus with a key: [menu id, key code]. */
+const keyedMenus = (env: GenEnv) => menusOf(env).map((m) => [m.id, keyCode(str(m.openKey) || "R", env.mc)] as const).filter(([, code]) => code !== keyCode("NONE", env.mc));
 
 function clientSource(env: GenEnv, penv: ProcEnv): JavaSource {
   const N = names(penv);
@@ -1191,7 +1191,7 @@ ${P.input}
     private boolean click(double x, double y, int button) {
         mouseX = x;
         mouseY = y;
-        if (button != 0) return false;
+        if (button != ${keyCode("MOUSELEFT", penv.gen)}) return false;
         choose();
         return true;
     }
@@ -1216,7 +1216,7 @@ ${P.input}
 
     /** 1-9 pick a tab. */
     private boolean digit(int key) {
-        int index = key - 49;
+        int index = key - ${keyCode("1", penv.gen)};
         if (index < 0 || index > 8 || index >= pages.size()) return false;
         page = index;
         return true;

@@ -95,7 +95,7 @@ write("overlay", "vehicle_hud", {
 
 // ---- Generated code
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
   const read = (path: string) => readFileSync(join(dir, "out", e.id, base, path), "utf8");

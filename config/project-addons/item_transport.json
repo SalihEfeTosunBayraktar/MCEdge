@@ -1,0 +1,439 @@
+{
+  "id": "item_transport",
+  "name": "Item transport",
+  "author": "MCEdge",
+  "version": "1.0.0",
+  "description": "Conveyor belts and other paths that carry items: speed, stacks per block and stack size on any block with the connected model Path.",
+  "tr": {
+    "name": "Eşya taşıma",
+    "description": "Eşya taşıyan bantlar ve yollar: bağlanan modeli Yol olan her blokta hız, blok başına yığın ve yığın boyu.",
+    "features": [
+      "Bloğun üstünde ilerleyen yığınlar: hız, blok başına yığın, yığın boyu",
+      "Huniler ve borular yığın koyar; blok kırılınca hepsi düşer",
+      "Yığınlar yerleriyle birlikte dünyayla kaydedilir",
+      "Sırayla birden çok çıkış, süzgeç prosedürü, uçta düşme, kızıltaş",
+      "Taşınan eşyalar bloğun üstünde çizilir, köşelerde ve eğimlerde de",
+      "Canlılar bandın üstünde taşınır, yere düşen eşyalar banda alınır",
+      "Prosedür blokları: taşınan yığınlar, koyma, alma, durdurma ve çalıştırma"
+    ]
+  },
+  "features": [
+    "Stacks that move along the block: speed, stacks per block, stack size",
+    "Hoppers and pipes put stacks in; all of them drop when the block is broken",
+    "Stacks are saved with the world, each at its place",
+    "Several ways out in turn, a filter procedure, falling off at the end, redstone",
+    "The carried items are drawn on the block, also around corners and on slopes",
+    "Creatures ride along, dropped items are taken in",
+    "Procedure blocks: carried stacks, put on, take off, stop and run"
+  ],
+  "homepage": "https://github.com/SalihEfeTosunBayraktar/MCEdge",
+  "license": "GPL-3.0-or-later",
+  "updated": "2026-12-25",
+  "engines": [
+    "forge-1.16.5",
+    "neoforge-1.21.1",
+    "neoforge-1.21.5",
+    "neoforge-26.3",
+    "fabric-1.21.5",
+    "fabric-26.3"
+  ],
+  "types": [],
+  "fields": [
+    {
+      "type": "block",
+      "page": "tile_entity",
+      "group": "Inventory",
+      "after": "displaySlots",
+      "fields": [
+        {
+          "key": "transportItems",
+          "type": "boolean",
+          "label": "Moves items",
+          "default": false,
+          "help": "The path carries stacks along itself: hoppers and pipes put them in, they move in the direction it flows and drop when the block is broken. For a block with the connected model Path and no inventory of its own.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportSpeed",
+          "type": "number",
+          "label": "Speed (blocks per second)",
+          "default": 1.5,
+          "min": 0.25,
+          "max": 10,
+          "step": 0.25,
+          "help": "How fast the carried stacks move.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportCapacity",
+          "type": "integer",
+          "label": "Stacks per block",
+          "default": 4,
+          "min": 1,
+          "max": 8,
+          "help": "How many stacks lie on one block; they keep this distance to each other.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportStackSize",
+          "type": "integer",
+          "label": "Largest stack",
+          "default": 64,
+          "min": 1,
+          "max": 64,
+          "help": "The most items of one carried stack. 1: every item travels alone.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportItemScale",
+          "type": "number",
+          "label": "Size of the items",
+          "default": 0.5,
+          "min": 0.1,
+          "max": 1,
+          "step": 0.05,
+          "help": "How large the carried items are drawn: 1 is a block wide.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportOutputs",
+          "type": "select",
+          "label": "Ways out",
+          "default": "Front",
+          "options": [
+            {
+              "value": "Front",
+              "label": "Front"
+            },
+            {
+              "value": "All",
+              "label": "Front, left and right in turn"
+            },
+            {
+              "value": "Sides",
+              "label": "Left and right in turn"
+            }
+          ],
+          "help": "Where stacks leave the block: into path blocks and inventories on these sides, one after the other. A side that is full, leads nowhere or is refused by the filter is skipped. Slopes only lead on ahead.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportEnd",
+          "type": "select",
+          "label": "At an open end",
+          "default": "Wait",
+          "options": [
+            {
+              "value": "Wait",
+              "label": "Waits"
+            },
+            {
+              "value": "Drop",
+              "label": "Falls off"
+            }
+          ],
+          "help": "What a stack does when no way out leads to a path block or an inventory. At a full inventory or a wall it always waits.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportRedstone",
+          "type": "select",
+          "label": "Redstone",
+          "default": "Ignore",
+          "options": [
+            {
+              "value": "Ignore",
+              "label": "Ignored"
+            },
+            {
+              "value": "Stop",
+              "label": "Stops while powered"
+            },
+            {
+              "value": "Run",
+              "label": "Runs while powered"
+            }
+          ],
+          "help": "Whether a redstone signal beside the block stops it or lets it run.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportStoppedTexture",
+          "type": "texture",
+          "label": "Texture while stopped",
+          "default": "",
+          "textureKind": "block",
+          "help": "Shown in place of the top texture (or the main texture, without one) while the block is stopped by redstone or a procedure; for example a still picture of an animated belt. Empty: it looks the same.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportFilter",
+          "type": "procedure",
+          "label": "Filter",
+          "default": "",
+          "help": "Optional check whether a stack may leave through a side: the item stack and the direction of the world it would go to. False: it takes another way out, or waits.",
+          "trigger": "block_transport_filter",
+          "dependencies": [
+            "world",
+            "x",
+            "y",
+            "z",
+            "blockstate",
+            "itemstack",
+            "direction"
+          ],
+          "returns": "logic",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportPickup",
+          "type": "boolean",
+          "label": "Takes in dropped items",
+          "default": true,
+          "help": "Items lying on the block become carried stacks when there is room; the rest stays where it lies.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "transportEntities",
+          "type": "boolean",
+          "label": "Moves creatures",
+          "default": true,
+          "help": "Creatures and dropped items on the block are carried along and pulled to its middle. Sneaking and flying players and riders are left alone.",
+          "showIf": {
+            "all": [
+              {
+                "key": "blockBase",
+                "equals": ""
+              },
+              {
+                "key": "connectedPattern",
+                "equals": "Path"
+              },
+              {
+                "key": "hasInventory",
+                "equals": false
+              },
+              {
+                "key": "transportItems",
+                "equals": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    "transport_count",
+    "transport_stack",
+    "transport_put",
+    "transport_take",
+    "transport_set_running",
+    "transport_running"
+  ]
+}

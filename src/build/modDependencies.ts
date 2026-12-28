@@ -409,7 +409,7 @@ export function jarModId(file: string): string | undefined {
   try {
     const entries = readZip(readFileSync(file), ["fabric.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml"]);
     const fabric = entries.get("fabric.mod.json");
-    if (fabric) id = (JSON.parse(fabric.replace(/^﻿/, "")) as { id?: string }).id;
+    if (fabric) id = (JSON.parse(fabric.replace(/^\uFEFF/, "")) as { id?: string }).id;
     const toml = entries.get("META-INF/neoforge.mods.toml") ?? entries.get("META-INF/mods.toml");
     if (!id && toml) id = /^\s*modId\s*=\s*"([^"]+)"/m.exec(toml.split(/^\s*\[\[dependencies/m)[0])?.[1];
   } catch {

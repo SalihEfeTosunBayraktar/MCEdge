@@ -2,25 +2,35 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { BAR_DIRECTIONS } from "../elements/barWidget.ts";
 import { loadProject, saveElement } from "../ir/storage.ts";
 import { ANCHORS, OVERLAY_SIZE, overlayAnchor, overlayPositions, overlayScreen, RESOLUTIONS, scaleModeOf, fixedScaleOf } from "../elements/overlayLayout.ts";
+
+/** Fields only a bar has (Q516). */
+const BAR_KEYS = ["valueProcedure", "value", "maxProcedure", "maximum", "direction", "smooth"] as const;
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Guard = (fn: () => Promise<Text> | Text) => Promise<Text>;
 const json = (value: unknown): Text => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
 
 const widget = z.object({
-  kind: z.enum(["label", "button", "image_button", "toggle_button", "text_field", "checkbox", "image", "state_image", "slot"]),
+  kind: z.enum(["label", "button", "image_button", "toggle_button", "text_field", "checkbox", "image", "state_image", "bar", "slot"]),
   name: z.string().regex(/^[a-z0-9_]*$/).optional().describe("Lang key part gui.<modid>.<gui>.<name>"),
   x: z.number().int(), y: z.number().int(),
   width: z.number().int().min(1).optional(), height: z.number().int().min(1).optional(),
   text: z.string().optional().describe("label/button/checkbox text, text_field hint"),
-  color: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional().describe("label colour"),
+  color: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional().describe("label: text colour; bar: colour of the filled part without an image (default #4caf50)"),
   procedure: z.string().optional().describe("button / image_button / toggle_button: procedure element id run on click (on the server)"),
   textProcedure: z.string().optional().describe("label: procedure returning the text; read every frame on the client, or computed by the server and synced when it has a server-side block"),
-  condition: z.string().optional().describe("label, image, state_image, button, image_button, toggle_button: logic procedure; the widget shows while it is true"),
+  condition: z.string().optional().describe("label, image, state_image, bar, button, image_button, toggle_button: logic procedure; the widget shows while it is true"),
   checked: z.boolean().optional(),
-  image: z.string().optional().describe("image: project PNG path; toggle_button: the off state; image_button: the normal state (with hoverImage), or without hoverImage (or with hoverImage the same file) the old layout, one PNG with the normal state above the hover state"),
+  valueProcedure: z.string().optional().describe("bar (Q516): number procedure giving the value shown, read every frame on the client (entity, world and position of the player's screen; in an overlay above entities the entity it stands over). In a GUI one with a server-side block is computed by the server and synced when it changes; an overlay cannot use one"),
+  value: z.number().optional().describe("bar: the value without valueProcedure (default 0); the editor and preview_gui draw it"),
+  maxProcedure: z.string().optional().describe("bar: number procedure giving the value of a full bar, as valueProcedure"),
+  maximum: z.number().min(0).optional().describe("bar: the value of a full bar without maxProcedure (default 100)"),
+  direction: z.enum(BAR_DIRECTIONS).optional().describe("bar: the way it grows: right (default), left, up or down"),
+  smooth: z.boolean().optional().describe("bar: glides to a new value in about a quarter of a second instead of jumping"),
+  image: z.string().optional().describe("bar: project PNG of the full bar at width x height, of which the filled part shows (cropped, not squeezed; a .mcmeta animation plays), instead of color; image: project PNG path; toggle_button: the off state; image_button: the normal state (with hoverImage), or without hoverImage (or with hoverImage the same file) the old layout, one PNG with the normal state above the hover state"),
   hoverImage: z.string().optional().describe("image_button: project PNG of the hover state; set it for new buttons (two files, like MCreator). toggle_button: off with the mouse over it"),
   onImage: z.string().optional().describe("toggle_button: project PNG of the on state (default: image)"),
   onHoverImage: z.string().optional().describe("toggle_button: project PNG of on with the mouse over it (default: onImage)"),
@@ -50,15 +60,15 @@ const widget = z.object({
   invisible: z.boolean().optional().describe("button: draws nothing, only its area is clickable"),
   slotLayer: z.enum(["below", "above"]).optional().describe("button, image_button (Q346): below (default) draws the button under the items of slots it overlaps, as the game draws buttons; above draws it over them (images and labels with z > 0 still go over it)"),
   textScale: z.number().min(0.25).max(8).optional().describe("label, button: text size, 1 = the normal font; the generated screen scales the text around its position (a button: its centre)"),
-  z: z.number().int().min(-99).max(99).optional().describe("image, state_image, label: drawing order, higher on top, list order among equal ones. Above 0 draws over slots, items and buttons; 0 (default) and below keeps the normal place: images under buttons and items, labels under items"),
-  background: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional().describe("label: a box behind the text in this colour (\"\" none), as wide as the text and 8 pixels high plus the padding, scaled with the text"),
-  backgroundOpacity: z.number().int().min(0).max(100).optional().describe("label: the background's opacity in percent (default 50)"),
+  z: z.number().int().min(-99).max(99).optional().describe("image, state_image, bar, label: drawing order, higher on top, list order among equal ones. Above 0 draws over slots, items and buttons; 0 (default) and below keeps the normal place: images under buttons and items, labels under items"),
+  background: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional().describe("bar: the track, the whole bar's area behind the filled part (\"\" none); label: a box behind the text in this colour (\"\" none), as wide as the text and 8 pixels high plus the padding, scaled with the text"),
+  backgroundOpacity: z.number().int().min(0).max(100).optional().describe("label, bar: the background's opacity in percent (default 50)"),
   align: z.enum(["left", "center", "right"]).optional().describe("label: x is the text's left edge (default), centre or right edge; the generated screen measures the text every frame, so a changing text keeps that point"),
   backgroundPadding: z.number().int().min(0).max(8).optional().describe("label: pixels of background around the text (default 1)"),
   opacity: z.number().int().min(0).max(100).optional().describe("image, image_button, toggle_button, state_image (Q273): opacity of the image's visible pixels in percent (default 100); empty pixels stay empty. Baked into the generated texture"),
   tint: z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional().describe("same widgets: colour filter \"#rrggbb\" (\"\" none) multiplied into the visible pixels only, so shading stays and empty pixels stay empty; white changes nothing"),
   tintStrength: z.number().int().min(0).max(100).optional().describe("same widgets: how strongly tint applies in percent (default 100; 0 none)"),
-  anchor: z.union([z.enum(ANCHORS), z.literal("")]).optional().describe("overlay label, image: the screen point the widget keeps its distance to when the screen is not 427x240 (its distance to the same canvas point); leave out (or \"\") to use the overlay's `anchor` field (default center)"),
+  anchor: z.union([z.enum(ANCHORS), z.literal("")]).optional().describe("overlay label, image, bar: the screen point the widget keeps its distance to when the screen is not 427x240 (its distance to the same canvas point); leave out (or \"\") to use the overlay's `anchor` field (default center)"),
 }).strict();
 
 /**
@@ -75,9 +85,12 @@ export function guiProblems(root: string, type: "gui" | "overlay", widgets: Widg
   const procedures = new Set((loadProject(root).elements.procedure ?? []).map((p) => p.id));
   const slots = new Set<number>();
   widgets.forEach((w, i) => {
-    if (type === "overlay" && w.kind !== "label" && w.kind !== "image" && w.kind !== "state_image") problems.push(`${i}: overlays draw labels, images and state images only`);
+    if (type === "overlay" && w.kind !== "label" && w.kind !== "image" && w.kind !== "state_image" && w.kind !== "bar") problems.push(`${i}: overlays draw labels, images, state images and bars only`);
     if (type === "gui" && w.anchor) problems.push(`${i}: anchor is for overlay widgets only`);
-    if (w.kind !== "label" && (w.background || w.backgroundOpacity !== undefined || w.backgroundPadding !== undefined)) problems.push(`${i}: background is for labels only`);
+    if (w.kind !== "label" && w.kind !== "bar" && (w.background || w.backgroundOpacity !== undefined)) problems.push(`${i}: background is for labels and bars only`);
+    if (w.kind !== "label" && w.backgroundPadding !== undefined) problems.push(`${i}: backgroundPadding is for labels only`);
+    if (w.kind !== "bar" && BAR_KEYS.some((key) => w[key] !== undefined && w[key] !== "")) problems.push(`${i}: ${BAR_KEYS.join(", ")} are for bar only`);
+    if (w.kind === "bar" && w.image && !existsSync(join(root, w.image))) problems.push(`${i}: image "${w.image}" not in the project`);
     if (w.kind !== "label" && w.align) problems.push(`${i}: align is for labels only`);
     if ((w.opacity !== undefined || w.tint || w.tintStrength !== undefined) && !["image", "image_button", "toggle_button", "state_image"].includes(w.kind)) problems.push(`${i}: opacity, tint and tintStrength are for images, image buttons, toggle buttons and state images only`);
     if ((w.kind === "image" || w.kind === "image_button") && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
@@ -96,7 +109,7 @@ export function guiProblems(root: string, type: "gui" | "overlay", widgets: Widg
     });
     if (w.kind === "toggle_button" && (!w.image || !existsSync(join(root, w.image)))) problems.push(`${i}: image "${w.image ?? ""}" not in the project`);
     for (const key of ["hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"] as const) if (w[key] && !existsSync(join(root, w[key]))) problems.push(`${i}: ${key} "${w[key]}" not in the project`);
-    for (const key of ["procedure", "textProcedure", "condition", "lockCondition", "filterCondition", "stateProcedure"] as const) if (w[key] && !procedures.has(w[key])) problems.push(`${i}: no procedure "${w[key]}"`);
+    for (const key of ["procedure", "textProcedure", "condition", "lockCondition", "filterCondition", "stateProcedure", "valueProcedure", "maxProcedure"] as const) if (w[key] && !procedures.has(w[key])) problems.push(`${i}: no procedure "${w[key]}"`);
     if (w.allowed && w.kind !== "slot") problems.push(`${i}: allowed is for slot only`);
     (w.allowed ?? []).forEach((r, k) => { if (!/^#?[a-z0-9_.-]+(:[a-z0-9_./-]+)?$/.test(r.item)) problems.push(`${i}: allowed ${k}: "${r.item}" is not an item id or #tag`); });
     if (w.kind === "slot") {
@@ -135,7 +148,7 @@ export function registerGuiTools(server: McpServer, root: string, guard: Guard):
   server.registerTool(
     "write_gui_layout",
     {
-      description: "Replace the widgets of a GUI or overlay. Overlays take labels, images and state images only. Slot indexes must be unique; images and procedures must exist. "
+      description: "Replace the widgets of a GUI or overlay. Overlays take labels, images, state images and bars only. Slot indexes must be unique; images and procedures must exist. "
         + "Optional layers (bottom first) group widgets in the editor; widgets are saved sorted by layer, which is the order the screen draws them.",
       inputSchema: {
         type: z.enum(["gui", "overlay"]).default("gui"), id: z.string(), widgets: z.array(widget),

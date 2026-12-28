@@ -154,7 +154,36 @@ final class ${mod}ProbeGame {
         ${N.Source} source = server.createCommandSourceStack();
         if (player != null) source = source.withLevel(levelOf(player)).withEntity((${N.Entity}) player).withPosition(((${N.Entity}) player).position());
         else if (level != null) source = source.withLevel((${N.Level}) level);
-        return server.getCommands().getDispatcher().execute(command.startsWith("/") ? command.substring(1) : command, source);
+        String text = command.startsWith("/") ? command.substring(1) : command;
+${legacy ? `        return server.getCommands().getDispatcher().execute(text, source);` : `        // Q512: through the game's execution context, as a command typed by a player, so commands it starts are queued as in the
+        // game and /function and /return work. Its result, or for a forked command (execute as @e ...) how many succeeded.
+        int[] result = {0, 0};
+        java.util.List<String> errors = new java.util.ArrayList<>();
+        ${N.Source} caller = source.withCallback((success, value) -> {
+            if (!success) return;
+            result[0] = value;
+            result[1]++;
+        });
+        com.mojang.brigadier.ParseResults<${N.Source}> parsed = server.getCommands().getDispatcher().parse(text, caller);
+        net.minecraft.commands.Commands.validateParseResults(parsed);
+        com.mojang.brigadier.context.ContextChain<${N.Source}> chain = com.mojang.brigadier.context.ContextChain.tryFlatten(parsed.getContext().build(text))
+            .orElseThrow(() -> com.mojang.brigadier.exceptions.CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().createWithContext(parsed.getReader()));
+        // Not the last stage: "execute if entity @e" ends in a node marked as forking, but its result is the count (Q525).
+        boolean forked = false;
+        for (com.mojang.brigadier.context.ContextChain<${N.Source}> stage = chain; stage.nextStage() != null; stage = stage.nextStage()) forked |= stage.getTopContext().isForked();
+        net.minecraft.commands.Commands.executeCommandInContext(caller, context -> {
+            context.tracer(new net.minecraft.commands.execution.TraceCallbacks() {
+                @Override public void onCommand(int depth, String line) {}
+                @Override public void onReturn(int depth, String line, int value) {}
+                @Override public void onError(String message) { errors.add(message); }
+                @Override public void onCall(int depth, ${env.mc === "26.3" ? "net.minecraft.resources.Identifier" : "net.minecraft.resources.ResourceLocation"} function, int size) {}
+                @Override public void close() {}
+            });
+            net.minecraft.commands.execution.ExecutionContext.queueInitialCommandExecution(context, text, chain, caller, net.minecraft.commands.CommandResultCallback.EMPTY);
+        });
+        if (forked) return result[1];
+        if (result[1] == 0 && !errors.isEmpty()) throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(${N.literal("errors.get(0)")}).create();
+        return result[0];`}
     }
 
     /** A player the server does not know as a client: it can click, hold items, open menus and receive messages. */

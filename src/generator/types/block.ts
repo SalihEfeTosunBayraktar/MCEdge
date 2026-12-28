@@ -5,10 +5,11 @@ import type { Remap } from "../png.ts";
 import type { Context } from "../render.ts";
 import { buildWarning, procedureBuild, procedureCallById, procedureMembers } from "../procedures.ts";
 import { bonemealParts, growablePlantBase, placingCondition, PLANT_BASES, plantParts } from "../plants.ts";
-import { blockEntityRuntime, blockInventory, openGuiOverride } from "../blockInventory.ts";
+import { beClass, blockEntityRuntime, blockInventory, openGuiOverride } from "../blockInventory.ts";
 import { checkDisplay, displayUse } from "../blockDisplay.ts";
-import { builtInFurniture, connectedBlock, patternBlockstate, patternCode, patternModels, patternShape } from "../connectedBlock.ts";
+import { builtInFurniture, connectedBlock, flowClass, flowSource, patternBlockstate, patternCode, patternModels, patternShape, pathModels, stoppedModels } from "../connectedBlock.ts";
 import { checkHologramSign, isHologramSign, signLang, signOpen } from "../hologramSigns.ts";
+import { carriesItems, carrierSource, transportBlock, transportCollide, transportStorage } from "../itemTransport.ts";
 import { fabricBlockHooks, fabricBlockHooksSource } from "../fabricBlockHooks.ts";
 import { javaBlockModel, javaBlockStates, javaItemModel } from "../javaModels.ts";
 import { blockProperties, blockstateWithStates, propertyCode, stateCondition, stateHelper, stateRows } from "../states.ts";
@@ -151,7 +152,7 @@ function element(block: Element, env: GenEnv): ElementContext {
   // Q368: connected furniture.
   const connected = connectedBlock(env, block, !isMultiBlock(block), !!scale);
   const pattern = connected.pattern;
-  block = connected.block;
+  block = transportBlock(env, connected.block, pattern);
   checkDisplay(env, block);
   checkHologramSign(env, block);
   const n = names(env);
@@ -284,9 +285,17 @@ function element(block: Element, env: GenEnv): ElementContext {
 
   const members: string[] = [];
   // Signs already have a block entity of their own.
-  const inventory = sign ? undefined : blockInventory(env, block);
+  // A path block (Q472) updates the path blocks the game does not tell when it is placed, turned or gone.
+  const pathRemoved = pattern === "Path" ? `${flowClass(env)}.update(world, pos);` : "";
+  const inventory = sign ? undefined : blockInventory(env, block, pathRemoved);
   if (sign && block.hasInventory === true) procedureBuild(env).warnings.push(`block/${id}: signs cannot have an inventory`);
   if (inventory) members.push(...inventory.members);
+  else if (pathRemoved) {
+    members.push(env.mc === "1.21.5" || env.mc === "26.3"
+      ? override(`protected void affectNeighborsAfterRemoval(${n.state} state, net.minecraft.server.level.ServerLevel world, ${n.pos} pos, boolean moved)`, pathRemoved)
+      : override(`${legacy ? "public" : "protected"} void onRemove(${n.state} state, ${legacy ? "net.minecraft.world.World" : "net.minecraft.world.level.Level"} world, ${n.pos} pos, ${n.state} newState, boolean moving)`,
+        `super.onRemove(state, world, pos, newState, moving);\n        if (state.getBlock() != newState.getBlock()) ${pathRemoved}`));
+  }
   const fields: string[] = [];
   const defaults: string[] = [];
   /** Constructor statements after super(). */
@@ -347,6 +356,14 @@ function element(block: Element, env: GenEnv): ElementContext {
     stateProps.push(...code.stateProps);
     members.push(...code.members);
   }
+  // A path that carries stacks can look different while it stands still (Q472); its block entity sets the state.
+  const stoppedTexture = carriesItems(block) ? str(block.transportStoppedTexture) : "";
+  if (stoppedTexture) {
+    fields.push(`public static final ${legacy ? "net.minecraft.state.BooleanProperty" : "net.minecraft.world.level.block.state.properties.BooleanProperty"} RUNNING = ${env.project.mod.package}.block.path.ItemCarrier.RUNNING;`);
+    defaults.push(".setValue(RUNNING, true)");
+    stateProps.push("RUNNING");
+    textures.push({ from: stoppedTexture, to: `block/${id}_stopped` });
+  }
   // Custom properties and state rows (plain blocks): extra state properties, per-state models and boxes.
   const formed = role ? formedProperty(env) : undefined;
   const customProps = (base === "" ? blockProperties(env, block) : []).filter((p) => {
@@ -377,7 +394,8 @@ function element(block: Element, env: GenEnv): ElementContext {
   if (pattern && list(block.states).length) procedureBuild(env).warnings.push(`block/${id}: connected furniture has no state overrides; they are left out`);
   if (stateProps.length) {
     members.push(override(`protected void createBlockStateDefinition(${n.builder} builder)`, `super.createBlockStateDefinition(builder);\n        builder.add(${stateProps.join(", ")});`));
-    const facing = rotation === 1 ? "context.getHorizontalDirection().getOpposite()"
+    // A path block (Q472) flows the way the player looks.
+    const facing = pattern === "Path" ? "context.getHorizontalDirection()" : rotation === 1 ? "context.getHorizontalDirection().getOpposite()"
       : rotation === 2 ? "context.getNearestLookingDirection().getOpposite()"
         : rotation === 3 ? `context.getClickedFace().getAxis() == ${n.dir}.Axis.Y ? context.getHorizontalDirection().getOpposite() : context.getClickedFace()`
           : rotation === 4 ? "context.getClickedFace()" : "";
@@ -452,8 +470,8 @@ ${facings("ceiling")}
   };
   // State rows with their own boxes come first, while their properties match.
   const stateShapes = rows.filter((r) => r.row.hasCustomBoundingBox === true);
-  if (pattern && furniture && full) {
-    const shape = patternShape(env, pattern);
+  if (pattern && ((furniture && full) || pattern === "Path")) {
+    const shape = patternShape(env, pattern, furniture && full ? undefined : shapeBody(boxes));
     fields.push(...shape.fields);
     members.push(override(`public ${n.shape} getShape(${S} state, ${n.getter} world, ${n.pos} pos, ${n.ctx} context)`, shape.body));
   } else if ((base === "" || (plant && boxes.length)) && (!full || stateShapes.length)) {
@@ -622,6 +640,8 @@ ${facings("ceiling")}
   if (!legacy && destroyTool !== "Not specified") tags.push({ registry: "block", tag: `minecraft:mineable/${destroyTool}`, value: self });
   if (!legacy && needsTag) tags.push({ registry: "block", tag: needsTag, value: self });
   if (block.isLadder === true) tags.push({ registry: "block", tag: "minecraft:climbable", value: self });
+  // Q527: 26.3 reads from a tag what the shape told before: stairs, doors and the like are in it by their own tags below.
+  if (env.mc === "26.3" && (base === "Pane" || base === "") && blocksMotion(block, pattern === "Cable" && full)) tags.push({ registry: "block", tag: "minecraft:blocks_motion_no_leaves", value: self });
   if (!legacy && block.plantsGrowOn === true) tags.push({ registry: "block", tag: "minecraft:dirt", value: self });
   // Wooden doors, trapdoors, buttons and plates join the wooden tags, which are part of the general ones.
   const set = (tag: string) => (setType === "OAK" ? `wooden_${tag}` : tag);
@@ -656,6 +676,10 @@ ${facings("ceiling")}
     models.push(...patternModels(env, pattern, block, furniture,
       { up: face("textureTop"), down: tex(), north: face("textureFront"), east: face("textureLeft"), south: face("textureBack"), west: face("textureRight"), particle: str(block.particleTexture) ? tex("particle") : tex() },
       (name, kind) => blockModels({ ...block, customModelName: name, customModelTextures: {} } as Element, env, kind === "obj" ? 3 : 2, side, tex)[0].json));
+    if (stoppedTexture) {
+      const names = pathModels(block);
+      models.push(...stoppedModels(env, models.filter((m) => m.name in names), names, { file: str(block.textureTop) || str(block.texture), ref: face("textureTop") }, tex("stopped")));
+    }
   }
   // A multi-block's other parts draw nothing; their particles are the block's.
   if (cells) {
@@ -727,7 +751,7 @@ ${facings("ceiling")}
     ? [tint === "Grass" ? { type: "minecraft:grass", temperature: 0.5, downfall: 1.0 } : { type: "minecraft:constant", value: TINT_COLORS[tint] }]
     : undefined;
 
-  const procedureMembers = blockProcedureMembers(env, block, rightClick, stripped !== "");
+  const procedureMembers = blockProcedureMembers(env, block, rightClick, stripped !== "", pattern === "Path" ? `${flowClass(env)}.placed(world, pos, oldState);` : "", transportCollide(env, block, `${env.project.mod.package}.block.entity.${beClass(block)}`));
   return {
     ...(isHologramSign(block) ? { lang: signLang(env) } : {}),
     ...(hasItem ? itemForm(env, id, block.creativeTabs) : { tabItems: [], vanillaTab: "" }),
@@ -738,7 +762,7 @@ ${facings("ceiling")}
     itemConstant: derivedConstant(pascalConst(block), "Item"),
     wallConstant: derivedConstant(pascalConst(block), "Wall"),
     superClass: classes[base],
-    interfaces: interfaceList([waterlogged ? (legacy ? "net.minecraft.block.IWaterLoggable" : `${blk}.SimpleWaterloggedBlock`) : "", inventory?.interface ?? "", plant?.interface ?? "", bonemeal?.interface ?? "", ...hooks.interfaces]),
+    interfaces: interfaceList([waterlogged ? (legacy ? "net.minecraft.block.IWaterLoggable" : `${blk}.SimpleWaterloggedBlock`) : "", inventory?.interface ?? "", plant?.interface ?? "", bonemeal?.interface ?? "", pattern === "Path" ? flowClass(env) : "", ...hooks.interfaces]),
     superArgs: superArgs.replace(EMISSIVE_TOKEN, glow),
     propsType: legacy ? "net.minecraft.block.AbstractBlock.Properties" : `${blk}.state.BlockBehaviour.Properties`,
     fields: fields.map((f) => `    ${f}\n`).join(""),
@@ -761,6 +785,8 @@ ${facings("ceiling")}
     materialExpr: legacy ? legacyMaterial(block, plant ? (block.isReplaceable === true ? "REPLACEABLE_PLANT" : "PLANT") : setType === "IRON" ? "METAL" : setType === "OAK" ? "WOOD" : materialOf(block)) : "",
     growablePlant: base === "GrowablePlant",
     multiBlock: cells !== undefined,
+    flowPath: pattern === "Path",
+    ...(carriesItems(block) ? transportStorage(block) : {}),
     itemPkg: itemPkg(env),
     blockClass: `${blk}.Block`,
     fabricInit: fabricInit.join("\n        "),
@@ -769,7 +795,7 @@ ${facings("ceiling")}
     strip,
     blockstateJson: JSON.stringify(((single: Record<string, unknown>) => (cells ? multiBlockstate(single, cells.length, `${env.modId}:block/${id}_part`) : single))((rows.length
       ? blockstateWithStates(blockstate(block, env, rotation, tex) as Record<string, unknown>, rows, known, (r) => `${env.modId}:block/${id}_state${r.index}`, block.multipartModel === true)
-      : pattern ? patternBlockstate(pattern, blockstate(block, env, rotation, tex) as Record<string, unknown>, `${env.modId}:block/${id}`)
+      : pattern ? patternBlockstate(pattern, blockstate(block, env, rotation, tex) as Record<string, unknown>, `${env.modId}:block/${id}`, stoppedTexture !== "")
         : blockstate(block, env, rotation, tex)) as Record<string, unknown>), null, 2),
     // A flat item icon: the item texture, or the block texture for cross-shaped plants and crops.
     itemModelJson: javaItem ? JSON.stringify(javaItem.modelJson, null, 2) : JSON.stringify(str(block.itemTexture) || [12, 120, 13].includes(render) || base === "Door" || base === "Sign" || base === "HangingSign"
@@ -797,6 +823,19 @@ function forceTranslucent(model: Record<string, unknown>): void {
 
 const pascalClass = (block: Element) => block.id.split("_").map((p) => p[0].toUpperCase() + p.slice(1)).join("") + "Block";
 const pascalConst = (block: Element) => block.id.toUpperCase();
+
+/**
+ * Whether a block counts as ground for heightmaps (where mobs spawn and rain and light land), by the rule the game had until
+ * 26.3 made it a tag: it collides, and its box is tall or on average at least 11.67 pixels a side.
+ */
+function blocksMotion(block: Element, thin: boolean): boolean {
+  if (block.isNotColidable === true || block.offsetType !== "NONE" || thin) return false;
+  const boxes = list<Box>(block.boundingBoxes).filter((b) => !b.subtract);
+  if (!boxes.length || block.blockBase === "Pane") return true;
+  const side = (low: "mx" | "my" | "mz", high: "Mx" | "My" | "Mz") => Math.max(...boxes.map((b) => Math.max(b[low], b[high]))) - Math.min(...boxes.map((b) => Math.min(b[low], b[high])));
+  const [x, y, z] = [side("mx", "Mx"), side("my", "My"), side("mz", "Mz")];
+  return y >= 16 || (x + y + z) / 48 >= 0.7291666666666666;
+}
 
 /** Leaves constructor arguments (1.21.5+): falling particle chance and, for a chosen particle, that particle. */
 function leavesArgs(env: GenEnv, block: Element, chain: string): string {
@@ -1430,6 +1469,8 @@ export default {
     const sources = [...(runtime.sources ?? [])];
     if (blocks.some((b) => b.growablePlant === true)) sources.push(growablePlantBase(env));
     if (blocks.some((b) => b.multiBlock === true)) sources.push(multiBlockBase(env));
+    if (blocks.some((b) => b.flowPath === true)) sources.push(flowSource(env));
+    if (blocks.some(carriesItems)) sources.push(carrierSource(env));
     sources.push(...fabricBlockHooksSource(env, blocks));
     return { ...runtime, sources };
   },
@@ -1454,11 +1495,21 @@ export default {
   },
 } satisfies TypeModule;
 
+/** entityInside running a statement (`world`, `pos`, `entity` in scope) on both sides. */
+function insideOverride(env: GenEnv, body: string): string {
+  const legacy = env.mc === "1.16.5";
+  const more = legacy || env.mc === "1.21.1" ? "" : `, net.minecraft.world.entity.InsideBlockEffectApplier effects${env.mc === "26.3" ? ", boolean precise" : ""}`;
+  return override(legacy ? "public void entityInside(net.minecraft.block.BlockState state, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, net.minecraft.entity.Entity entity)"
+    : `protected void entityInside(net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, net.minecraft.world.entity.Entity entity${more})`,
+  `super.entityInside(state, world, pos, entity${more ? `, effects${env.mc === "26.3" ? ", precise" : ""}` : ""});\n        ${body}`);
+}
+
 /**
  * Overrides running the block's procedures. An update tick procedure runs on random ticks or on a schedule:
- * the block schedules its first tick when placed and the next one after each tick.
+ * the block schedules its first tick when placed and the next one after each tick. `placed` is a statement for when the
+ * block is placed or changes its state (`world`, `pos`, `oldState` in scope), `collide` one for an entity in it.
  */
-function blockProcedureMembers(env: GenEnv, block: Element, openGui: string, strips: boolean): string[] {
+function blockProcedureMembers(env: GenEnv, block: Element, openGui: string, strips: boolean, placed = "", collide = ""): string[] {
   const legacy = env.mc === "1.16.5";
   const display: string[] = [];
   if (legacy) {
@@ -1480,24 +1531,26 @@ function blockProcedureMembers(env: GenEnv, block: Element, openGui: string, str
   const schedule = ticks && !random && rate > 0 ? (legacy ? `world.getBlockTicks().scheduleTick(pos, this, ${rate});` : `world.scheduleTick(pos, this, ${rate});`) : "";
   const { members, handled } = procedureMembers(env, "block", block, {
     onTickUpdate: random ? "random" : rate > 0 ? String(rate) : "",
-    ...(schedule ? { onBlockAdded: schedule } : {}),
+    ...(schedule || placed ? { onBlockAdded: [placed, schedule].filter(Boolean).join("\n") } : {}),
+    ...(collide ? { onEntityCollides: collide } : {}),
     ...(openGui ? { onRightClicked: openGui } : {}),
   });
   if (openGui && !handled.has("onRightClicked")) members.push(openGuiOverride(env, openGui));
+  if (collide && !handled.has("onEntityCollides")) members.push(insideOverride(env, collide));
   members.push(...display);
   const S = legacy ? "net.minecraft.block.BlockState" : "net.minecraft.world.level.block.state.BlockState";
+  const onPlace = (body: string) => (legacy
+    ? override(`public void onPlace(${S} state, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, ${S} oldState, boolean moving)`, `super.onPlace(state, world, pos, oldState, moving);
+        ${body}`)
+    : override(`protected void onPlace(${S} state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, ${S} oldState, boolean moving)`, `super.onPlace(state, world, pos, oldState, moving);
+        ${body}`));
   // Random ticks without an update procedure (a plant that always ticks).
   if (!handled.has("onTickUpdate")) {
+    if (placed && !handled.has("onBlockAdded")) members.push(onPlace(placed));
     if (random) members.push(override(`${legacy ? "public" : "protected"} boolean isRandomlyTicking(${S} state)`, "return true;"));
     return members;
   }
   if (random) members.push(override(`${legacy ? "public" : "protected"} boolean isRandomlyTicking(${S} state)`, "return true;"));
-  if (schedule && !handled.has("onBlockAdded")) {
-    members.push(legacy
-      ? override(`public void onPlace(${S} state, net.minecraft.world.World world, net.minecraft.util.math.BlockPos pos, ${S} oldState, boolean moving)`, `super.onPlace(state, world, pos, oldState, moving);
-        ${schedule}`)
-      : override(`protected void onPlace(${S} state, net.minecraft.world.level.Level world, net.minecraft.core.BlockPos pos, ${S} oldState, boolean moving)`, `super.onPlace(state, world, pos, oldState, moving);
-        ${schedule}`));
-  }
+  if ((schedule || placed) && !handled.has("onBlockAdded")) members.push(onPlace([placed, schedule].filter(Boolean).join("\n        ")));
   return members;
 }

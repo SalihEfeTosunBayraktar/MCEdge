@@ -60,6 +60,14 @@ Stays core: riding and seats (`ridable`, `seats` of mobs, block seats, the seat 
 chairs use them without being vehicles. The shared Java helper `<Mod>Vehicles` therefore stays in the core generator.
 Field translations stay in `config/element-types/tr.json` under `living_entity`.
 
+## Item transport (`config/project-addons/item_transport.json`)
+
+Q472. Conveyor belts: owns the `transport...` fields of `block` (Block entity > Inventory). The shape of a belt is the connected
+model `Path`, which is core, since gutters, rails and roads use it too. Belts hand their stacks to the next belt and into
+inventories. Its procedure blocks are `transport_count`, `transport_stack`, `transport_put`, `transport_take`,
+`transport_set_running` and `transport_running`. All engines. Generator: `src/generator/itemTransport.ts`, drawing `itemTransportRenderer.ts`;
+field translations in `config/element-types/tr.json` under `block`; plan: [plans/2026-12-25-conveyors.md](plans/2026-12-25-conveyors.md).
+
 ## Catalog (Q455)
 
 Add-ons are browsed, installed, updated and removed from inside MCEdge: Workspace settings > Add-ons > Browse catalog (a

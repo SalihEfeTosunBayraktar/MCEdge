@@ -75,7 +75,7 @@ const findFile = (root: string, suffix: string): string => {
   return hit;
 };
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const out = spawnSync("node", ["src/cli.ts", "build", dir, "--target", e.id, "--no-gradle"], { cwd: ROOT, encoding: "utf8", windowsHide: true });
   assert.equal(out.status, 0, `${e.id}: generate failed\n${out.stdout}${out.stderr}`);
   const read = (path: string) => readFileSync(join(dir, "out", e.id, base, path), "utf8");
@@ -114,6 +114,12 @@ if (runEngines.length) {
       // Random ticks would grow a replanted seed to age 1 before the check reads it (flaked on fabric-26.3).
       command("no crop growth", `gamerule ${engine.endsWith("26.3") ? "random_tick_speed" : "randomTickSpeed"} 0`),
       { op: "wait", ticks: 20 },
+      // The same place in every world: a lit room in rock. Where the land reached y 101 the crops stood in the dark, where
+      // wheat breaks and no seed can be sown (Q525).
+      command("rock", "fill 0 95 0 40 110 40 minecraft:stone"),
+      command("lamps", "fill 0 104 0 40 104 40 minecraft:glowstone"),
+      command("room", "fill 0 101 0 40 103 40 minecraft:air"),
+      wait(20),
       command("floor", "fill 0 100 0 40 100 40 minecraft:farmland[moisture=7]"),
       command("stone under the carts", "fill 4 100 4 4 100 4 minecraft:stone"),
       // Cart 1 stands at 4.5, 101, 4.5 facing south (+z): the cells 3..5, z 5 are in front of it.

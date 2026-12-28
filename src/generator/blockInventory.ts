@@ -3,6 +3,7 @@ import { blockDataHolderSource } from "../procedures/runtime.ts";
 import { signEntity } from "./hologramSigns.ts";
 import { displayMembers } from "./blockDisplay.ts";
 import { blockExpr, idExpr, jstr, list, pascal, str } from "./java.ts";
+import { carrierHolder, carrierMembers, carriesItems, itemPathSource } from "./itemTransport.ts";
 import { javaBlockEntityAnimation, javaBlockEventMember } from "./javaModels.ts";
 import { procedureBuild, procedureCall, procedureCallById } from "./procedures.ts";
 import { modClassName } from "./registries.ts";
@@ -44,7 +45,8 @@ export const beClass = (block: Element) => `${pascal(block.id)}BlockEntity`;
 const owner = (env: GenEnv) => `${env.project.mod.package}.init.${modClassName(env)}BlockEntities`;
 export const typeExpr = (env: GenEnv, block: Element) => `${owner(env)}.${block.id.toUpperCase()}${env.loader === "fabric" ? "" : ".get()"}`;
 
-export function blockInventory(env: GenEnv, block: Element): BlockInventory | undefined {
+/** `removed`: a statement for when the block is gone (`world`, `pos` in scope), run in the same override. */
+export function blockInventory(env: GenEnv, block: Element, removed = ""): BlockInventory | undefined {
   if (block.hasInventory !== true) return undefined;
   const legacy = env.mc === "1.16.5";
   const be = `${env.project.mod.package}.block.entity.${beClass(block)}`;
@@ -74,7 +76,8 @@ ${hasItems(block) && block.inventoryDropWhenDestroyed === true ? `            ne
             if (controller instanceof ${be}) ((${be}) controller).structureRemoved();
 ` : ""}            world.updateNeighbourForOutputSignal(pos, this);
         }
-        super.onRemove(state, world, pos, newState, moving);
+        super.onRemove(state, world, pos, newState, moving);${removed ? `
+        if (state.getBlock() != newState.getBlock()) ${removed}` : ""}
     }
 `);
   } else {
@@ -88,7 +91,7 @@ ${hasItems(block) && block.inventoryDropWhenDestroyed === true ? `            ne
     const controller = roleOf(block) === "controller";
     if (env.mc === "1.21.1") {
       // Here the block drops the container and unlinks a structure; later versions ask the block entity.
-      if (drops || controller || comparator) members.push(`
+      if (drops || controller || comparator || removed) members.push(`
     @Override
     protected void onRemove(${S} state, ${L} world, ${P} pos, ${S} newState, boolean moving) {
         if (!state.is(newState.getBlock())) {
@@ -96,14 +99,16 @@ ${drops ? `            if (world.getBlockEntity(pos) instanceof net.minecraft.wo
 ` : ""}${controller ? `            if (world.getBlockEntity(pos) instanceof ${be} controller) controller.structureRemoved();
 ` : ""}            world.updateNeighbourForOutputSignal(pos, this);
         }
-        super.onRemove(state, world, pos, newState, moving);
+        super.onRemove(state, world, pos, newState, moving);${removed ? `
+        if (!state.is(newState.getBlock())) ${removed}` : ""}
     }
 `);
-    } else if (comparator) {
+    } else if (comparator || removed) {
       members.push(`
     @Override
     protected void affectNeighborsAfterRemoval(${S} state, net.minecraft.server.level.ServerLevel world, ${P} pos, boolean moved) {
-        net.minecraft.world.Containers.updateNeighboursAfterDestroy(state, world, pos);
+        net.minecraft.world.Containers.updateNeighboursAfterDestroy(state, world, pos);${removed ? `
+        ${removed}` : ""}
     }
 `);
     }
@@ -113,14 +118,18 @@ ${drops ? `            if (world.getBlockEntity(pos) instanceof net.minecraft.wo
   const vibrates = !legacy && block.sensitiveToVibration === true;
   // A structure controller (Q441) checks its structure from its tick.
   const controls = roleOf(block) === "controller";
-  if (vibrates || (!legacy && (ticksEnergy(block) || controls))) {
+  // A block that moves items (Q472) moves them along.
+  const carries = carriesItems(block);
+  if (vibrates || (!legacy && (ticksEnergy(block) || controls || carries))) {
     const BE = "net.minecraft.world.level.block.entity";
     members.push(`
     @Override
     public <T extends ${BE}.BlockEntity> ${BE}.BlockEntityTicker<T> getTicker(${L} world, ${S} state, ${BE}.BlockEntityType<T> type) {
-        if (world.isClientSide()) return null;
+        if (world.isClientSide()) return ${carries ? `(level, pos, blockState, blockEntity) -> {
+            if (blockEntity instanceof ${be} carrier) carrier.carry();
+        }` : "null"};
         return (level, pos, blockState, blockEntity) -> {
-${vibrates ? `            if (blockEntity instanceof ${VIBRATION} system) ${VIBRATION}.Ticker.tick(level, system.getVibrationData(), system.getVibrationUser());\n` : ""}${transfersEnergy(block) ? `            if (blockEntity instanceof ${be} machine) machine.transferEnergy();\n` : ""}${chargesItem(block) ? `            if (blockEntity instanceof ${be} machine) machine.chargeItem();\n` : ""}${controls ? `            if (blockEntity instanceof ${be} machine) machine.structureTick();\n` : ""}        };
+${vibrates ? `            if (blockEntity instanceof ${VIBRATION} system) ${VIBRATION}.Ticker.tick(level, system.getVibrationData(), system.getVibrationUser());\n` : ""}${transfersEnergy(block) ? `            if (blockEntity instanceof ${be} machine) machine.transferEnergy();\n` : ""}${chargesItem(block) ? `            if (blockEntity instanceof ${be} machine) machine.chargeItem();\n` : ""}${controls ? `            if (blockEntity instanceof ${be} machine) machine.structureTick();\n` : ""}${carries ? `            if (blockEntity instanceof ${be} carrier) carrier.carry();\n` : ""}        };
     }
 `);
   }
@@ -682,7 +691,7 @@ function storageSaving(env: GenEnv, block: ElementContext): { load: string; save
  * whole inventory (MCreator's LockableTileEntity did; procedures ask with a null side), and the block entity sends its
  * whole tag to clients, which screens read.
  */
-export function legacyCapabilities(energy: boolean, tank: boolean, items = true, forward = ""): string {
+export function legacyCapabilities(energy: boolean, tank: boolean, items = true, forward = "", ownUpdates = false): string {
   const Handler = "net.minecraftforge.items.IItemHandler";
   const Lazy = "net.minecraftforge.common.util.LazyOptional";
   return `${items ? `    private final ${Lazy}<? extends ${Handler}>[] handlers = net.minecraftforge.items.wrapper.SidedInvWrapper.create(this, net.minecraft.util.Direction.values());
@@ -701,7 +710,7 @@ ${items ? `    @Override
         this.unsidedHandler.invalidate();
     }
 
-` : ""}    @Override
+` : ""}${ownUpdates ? "" : `    @Override
     public net.minecraft.network.play.server.SUpdateTileEntityPacket getUpdatePacket() {
         return new net.minecraft.network.play.server.SUpdateTileEntityPacket(this.worldPosition, 0, this.getUpdateTag());
     }
@@ -711,7 +720,7 @@ ${items ? `    @Override
         return this.save(new net.minecraft.nbt.CompoundNBT());
     }
 
-    @Override
+`}    @Override
     public void onDataPacket(net.minecraft.network.NetworkManager net, net.minecraft.network.play.server.SUpdateTileEntityPacket packet) {
         this.load(this.getBlockState(), packet.getTag());
     }`;
@@ -851,10 +860,11 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   // Q441: a structure controller checks its structure each tick; a member keeps its link to the controller.
   const role = roleOf(block);
   const controls = role === "controller";
+  const carries = carriesItems(block);
   const structure = role === "controller" ? controllerMembers(env, block) : role === "member" ? memberMembers(env, block, hasEnergy(block), hasTank(block)) : "";
-  const transferMembers = (transfer ? energyTransferMembers(env, block) : "") + (charge ? chargeMembers(env, block, !transfer) : "") + (legacy && (transfer || charge || controls) ? `
+  const transferMembers = (transfer ? energyTransferMembers(env, block) : "") + (charge ? chargeMembers(env, block, !transfer) : "") + (legacy && (transfer || charge || controls || carries) ? `
     @Override
-    public void tick() {${transfer ? "\n        transferEnergy();" : ""}${charge ? "\n        chargeItem();" : ""}${controls ? "\n        structureTick();" : ""}
+    public void tick() {${transfer ? "\n        transferEnergy();" : ""}${charge ? "\n        chargeItem();" : ""}${controls ? "\n        structureTick();" : ""}${carries ? "\n        carry();" : ""}
     }
 ` : "");
   const saving = storageSaving(env, block);
@@ -869,6 +879,11 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
     saving.load = `\n        readCounts(${legacy ? 'tag.getIntArray("counts")' : v26 ? 'input.getIntArray("counts").orElse(new int[0])' : nbtCode(env.mc).ints('"counts"')});${saving.load}`;
     saving.save = `\n        ${v26 ? "output" : "tag"}.putIntArray("counts", counts());${saving.save}`;
   }
+  const carrier = carries ? carrierMembers(env, block, (key) => (legacy ? `tag.getIntArray("${key}")` : v26 ? `input.getIntArray("${key}").orElse(new int[0])` : nbtCode(env.mc).ints(`"${key}"`))) : undefined;
+  if (carrier) {
+    saving.load += carrier.load;
+    saving.save += carrier.save;
+  }
   const vibration = vibrationParts(env, block, cls);
   if (vibration) {
     saving.load += vibration.load;
@@ -882,7 +897,7 @@ function beSource(env: GenEnv, block: ElementContext): JavaSourceFile {
   let head: string;
   let nbt: string;
   if (legacy) {
-    const interfaces = [items ? "net.minecraft.inventory.ISidedInventory" : "", transfer || charge || controls ? "net.minecraft.tileentity.ITickableTileEntity" : "", transfer ? `${pkg}.block.entity.EnergyNode` : "", sign?.interface ?? "", part].filter(Boolean);
+    const interfaces = [items ? "net.minecraft.inventory.ISidedInventory" : "", transfer || charge || controls || carries ? "net.minecraft.tileentity.ITickableTileEntity" : "", transfer ? `${pkg}.block.entity.EnergyNode` : "", sign?.interface ?? "", part, carries ? carrierHolder(env) : ""].filter(Boolean);
     head = `public class ${cls} extends net.minecraft.tileentity.TileEntity${interfaces.length ? ` implements ${interfaces.join(", ")}` : ""} {
 ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
 ` : ""}${storage}
@@ -891,7 +906,7 @@ ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack
     }`;
     nbt = `    @Override
     public void load(net.minecraft.block.BlockState state, net.minecraft.nbt.CompoundNBT tag) {
-        super.load(state, tag);${items ? `
+        super.load(state, tag);${carrier?.before ?? ""}${items ? `
         this.items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
         ${Helper}.loadAllItems(tag, this.items);` : ""}${saving.load}
     }
@@ -903,9 +918,9 @@ ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack
         return tag;
     }
 
-${legacyCapabilities(hasEnergy(block), hasTank(block), items, role === "member" ? legacyStructureForward() : "")}`;
+${legacyCapabilities(hasEnergy(block), hasTank(block), items, role === "member" ? legacyStructureForward() : "", carries)}`;
   } else {
-    head = `public class ${cls} extends net.minecraft.world.level.block.entity.BlockEntity implements ${items ? "net.minecraft.world.WorldlyContainer, " : ""}${pkg}.procedures.BlockDataHolder${node}${vibration ? `, ${vibration.interfaces}` : ""}${sign ? `, ${sign.interface}` : ""}${part ? `, ${part}` : ""} {
+    head = `public class ${cls} extends net.minecraft.world.level.block.entity.BlockEntity implements ${items ? "net.minecraft.world.WorldlyContainer, " : ""}${pkg}.procedures.BlockDataHolder${node}${vibration ? `, ${vibration.interfaces}` : ""}${sign ? `, ${sign.interface}` : ""}${part ? `, ${part}` : ""}${carries ? `, ${carrierHolder(env)}` : ""} {
 ${items ? `    private ${NNL}<${Stack}> items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
 ` : ""}    private net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
 ${vibration?.fields ?? ""}${storage}
@@ -915,10 +930,10 @@ ${vibration?.fields ?? ""}${storage}
     nbt = v26
       ? `    @Override
     protected void loadAdditional(net.minecraft.world.level.storage.ValueInput input) {
-        super.loadAdditional(input);${items ? `
+        super.loadAdditional(input);${carrier?.before ?? ""}${items ? `
         this.items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
         ${Helper}.loadAllItems(input, this.items);` : ""}
-        this.data = input.read(DATA_KEY, net.minecraft.nbt.CompoundTag.CODEC).orElseGet(net.minecraft.nbt.CompoundTag::new);${saving.load}
+        this.data = input.read(DATA_KEY, net.minecraft.nbt.CompoundTag.CODEC).orElseGet(${carrier ? '() -> input.getIntArray("transportSent").isPresent() ? this.data : new net.minecraft.nbt.CompoundTag()' : "net.minecraft.nbt.CompoundTag::new"});${saving.load}
     }
 
     @Override
@@ -929,10 +944,10 @@ ${vibration?.fields ?? ""}${storage}
     }`
       : `    @Override
     protected void loadAdditional(net.minecraft.nbt.CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);${items ? `
+        super.loadAdditional(tag, registries);${carrier?.before ?? ""}${items ? `
         this.items = ${NNL}.withSize(${size}, ${Stack}.EMPTY);
         ${Helper}.loadAllItems(tag, this.items, registries);` : ""}
-        this.data = ${nbtCode(env.mc).compound("DATA_KEY")}.copy();${saving.load}
+        ${carrier ? 'if (tag.contains(DATA_KEY) || !tag.contains("transportSent")) ' : ""}this.data = ${nbtCode(env.mc).compound("DATA_KEY")}.copy();${saving.load}
     }
 
     @Override
@@ -958,14 +973,7 @@ ${vibration?.fields ?? ""}${storage}
     }
 ` : "";
   // Later versions send the whole tag to watching clients (1.16.5 does by itself), so screens read the block data.
-  const modernData = legacy ? "" : `
-    private static final String DATA_KEY = "mcedge_data";
-
-    @Override
-    public net.minecraft.nbt.CompoundTag blockData() {
-        return this.data;
-    }
-
+  const updates = `
     @Override
     public net.minecraft.network.protocol.Packet<net.minecraft.network.protocol.game.ClientGamePacketListener> getUpdatePacket() {
         return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
@@ -976,6 +984,14 @@ ${vibration?.fields ?? ""}${storage}
         return this.saveWithoutMetadata(registries);
     }
 `;
+  const modernData = legacy ? "" : `
+    private static final String DATA_KEY = "mcedge_data";
+
+    @Override
+    public net.minecraft.nbt.CompoundTag blockData() {
+        return this.data;
+    }
+${carries ? "" : updates}`;
   const code = `package ${pkg}.block.entity;
 
 /** Generated by MCEdge: inventory of block "${block.id}". */
@@ -1047,7 +1063,7 @@ ${big && !legacy ? `
 
     @Override
     public boolean canPlaceItemThroughFace(int index, ${Stack} stack, ${Dir} side) {
-        return ${slotRule ? `(${automation("inventoryAutomationPlaceCondition", ins)})${slotRule}` : automation("inventoryAutomationPlaceCondition", ins)};
+        return ${carries ? "this.carrier.takes(this, this.getBlockState(), index, side)" : slotRule ? `(${automation("inventoryAutomationPlaceCondition", ins)})${slotRule}` : automation("inventoryAutomationPlaceCondition", ins)};
     }
 
     @Override
@@ -1055,7 +1071,7 @@ ${big && !legacy ? `
         return ${automation("inventoryAutomationTakeCondition", outs)};
     }
 ` : ""}
-${keep}${transferMembers}${displayMembers(env, block)}${vibration?.members ?? ""}${sign?.member ?? ""}${structure}}
+${keep}${transferMembers}${displayMembers(env, block)}${vibration?.members ?? ""}${sign?.member ?? ""}${structure}${carrier?.members ?? ""}}
 `;
   return { path: `${pkg.replaceAll(".", "/")}/block/entity/${cls}.java`, code };
 }
@@ -1100,7 +1116,7 @@ ${fields}
 `;
   return {
     sources: [...withInventory.map((b) => beSource(env, b)), ...(withInventory.some(transfersEnergy) ? [energyNodeSource(pkg)] : []), ...(env.mc === "1.16.5" ? [] : [blockDataHolderSource(pkg)]),
-      ...(withInventory.some((b) => roleOf(b)) ? [structurePartSource(env)] : []), ...(withInventory.some((b) => roleOf(b) === "controller") ? [structuresSource(env)] : []),
+      ...(withInventory.some((b) => roleOf(b)) ? [structurePartSource(env)] : []), ...(withInventory.some(carriesItems) ? [itemPathSource(env)] : []), ...(withInventory.some((b) => roleOf(b) === "controller") ? [structuresSource(env)] : []),
       { path: `${pkg.replaceAll(".", "/")}/init/${cls}.java`, code }],
     init: [init, ...storageInit(env, withInventory)],
   };

@@ -52,6 +52,8 @@ const inject = (method: string, at: string, cancellable = false) => `@${INJ}.Inj
 const HEAD = `"HEAD"`;
 const RETURN = `"RETURN"`;
 const TAIL = `"TAIL"`;
+/** The mixed-in method's own float argument, to change it (MixinExtras, part of Fabric Loader). */
+const FLOAT_ARG = "@com.llamalad7.mixinextras.sugar.Local(argsOnly = true) com.llamalad7.mixinextras.sugar.ref.LocalFloatRef";
 const invoke = (target: string) => `value = "INVOKE", target = "${target}"`;
 
 /** One injector method, indented as a class member. */
@@ -95,9 +97,18 @@ export const FABRIC_HOOKS: FabricHook[] = [
       `${self(LE)}\nif (!self.level().isClientSide()) ${m.fire("self")};`) }],
   },
   {
-    id: "PreHurt", doc: "a living entity is about to take damage (before armor)", params: () => `${LE} living, ${DS} source, float amount`,
-    mixins: (m) => [{ id: "PreHurtHookMixin", target: LE, members: member(inject("actuallyHurt", HEAD, true), `private void ${m.modId}$preHurt(${SL} level, ${DS} source, float amount, ${CI} ci)`,
-      `if (${m.fire(`(${LE}) (Object) this, source, amount`)}) ci.cancel();`) }],
+    // Where Fabric API's ALLOW_DAMAGE fires, which cannot change the amount.
+    id: "IncomingDamage", doc: "a living entity is hit; amount[0] can be changed", params: () => `${LE} living, ${DS} source, float[] amount`,
+    mixins: (m) => [{ id: "IncomingDamageHookMixin", target: LE, members: member(inject("hurtServer", invoke("Lnet/minecraft/world/entity/LivingEntity;isSleeping()Z") + ", ordinal = 0", true),
+      `private void ${m.modId}$incomingDamage(${SL} level, ${DS} source, float amount, ${CIR("Boolean")} cir, ${FLOAT_ARG} damage)`,
+      `float[] value = {damage.get()};\nif (${m.fire(`(${LE}) (Object) this, source, value`)}) cir.setReturnValue(false);\nelse damage.set(value[0]);`) }],
+  },
+  {
+    // Players have their own actuallyHurt.
+    id: "PreHurt", doc: "a living entity is about to take damage (before armor); amount[0] can be changed", params: () => `${LE} living, ${DS} source, float[] amount`,
+    mixins: (m) => [["PreHurtHookMixin", LE], ["PlayerPreHurtHookMixin", PL]].map(([id, target]) => ({ id, target, members: member(inject("actuallyHurt", HEAD, true),
+      `private void ${m.modId}$preHurt(${SL} level, ${DS} source, float amount, ${CI} ci, ${FLOAT_ARG} damage)`,
+      `float[] value = {damage.get()};\nif (${m.fire(`(${LE}) (Object) this, source, value`)}) ci.cancel();\nelse damage.set(value[0]);`) })),
   },
   {
     id: "ItemPickup", doc: "a player touches an item it can pick up", params: () => `${PL} player, net.minecraft.world.entity.item.ItemEntity item`,

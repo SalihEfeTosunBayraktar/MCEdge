@@ -17,7 +17,7 @@ import { CATEGORIES, type Loader } from "../procedures/blockTypes.ts";
 import { compileProcedure } from "../procedures/compile.ts";
 import { genOf, type Gen } from "../procedures/javaNames.ts";
 import { asProgram, countBlocks, IR_FORMAT, isNode, LOCAL_TYPES, walkNodes, type ProcedureIR } from "../procedures/model.ts";
-import { compileScope, globalVars, procedureFieldUses, procedureLookup, providedDependencies, PROGRAM_FIELD } from "../procedures/project.ts";
+import { compileScope, globalVars, procedureFieldUses, procedureLookup, providedDependencies, runsOnDamage, PROGRAM_FIELD } from "../procedures/project.ts";
 import { GLOBAL_TRIGGERS, GLOBAL_TRIGGERS_BY_ID, triggerCode } from "../procedures/triggers.ts";
 
 type Text = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -145,6 +145,7 @@ export function registerProcedureTools(server: McpServer, root: string, guard: (
         const analysis = analyzeProcedure(ir, {
           lookup: procedureLookup(project),
           provided: providedDependencies(element, uses),
+          onDamage: runsOnDamage(element, uses),
           engine: target && { gen: target.gen, loader: target.loader, name: target.id },
           globals: (scope, type) => [...globals.values()].filter((g) => g.player === (scope === "player") && g.type === type).map((g) => g.name),
         });
@@ -196,7 +197,8 @@ export function registerProcedureTools(server: McpServer, root: string, guard: (
         saveElement(root, "procedure", element);
         const after = loadProject(root);
         const saved = after.elements.procedure!.find((p) => p.id === id)!;
-        const analysis = analyzeProcedure(ir, { lookup: procedureLookup(after), provided: providedDependencies(saved, procedureFieldUses(after, types())) });
+        const uses = procedureFieldUses(after, types());
+        const analysis = analyzeProcedure(ir, { lookup: procedureLookup(after), provided: providedDependencies(saved, uses), onDamage: runsOnDamage(saved, uses) });
         return json({ saved: true, created: !existing, blocks: countBlocks(ir), dependencies: analysis.deps, warnings: analysis.warnings });
       }),
   );

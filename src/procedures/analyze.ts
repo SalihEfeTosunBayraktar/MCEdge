@@ -3,7 +3,7 @@ import { codeFor, javaCodeLoader, javaCodeLoaderMatches, type BlockDef, type Cod
 import { HELPERS, helperCode } from "./helpers.ts";
 import { ImportSet, type Gen } from "./javaNames.ts";
 import {
-  booleanField, DEPENDENCIES, isDependency, isNode, mainStack, sortDependencies, walkNodes, type BlockNode, type Dependency, type ProcedureIR,
+  booleanField, DEPENDENCIES, isDependency, isNode, mainStack, sortDependencies, unknownInputs, walkNodes, type BlockNode, type Dependency, type ProcedureIR,
 } from "./model.ts";
 
 /**
@@ -115,6 +115,8 @@ function probeArgs(def: BlockDef, gen: Gen, loader: Loader, used: Set<string>): 
     call: () => ({ className: "P", args: "" }),
     temp: (hint) => hint,
     tag: (id) => id,
+    element: () => undefined,
+    leftOut: () => undefined,
   };
 }
 
@@ -129,10 +131,12 @@ export interface BlockWarning {
   /** IR path of the block ("stacks[0].blocks[2]"). */
   path: string;
   block: string;
-  kind: "missing_dependency" | "not_generated" | "java_loader" | "unknown_block" | "unknown_variable" | "unknown_procedure" | "empty_input" | "unattached" | "invalid_value";
+  kind: "missing_dependency" | "not_generated" | "java_loader" | "unknown_block" | "unknown_variable" | "unknown_procedure" | "empty_input" | "unattached" | "invalid_value" | "no_damage" | "unknown_input";
   message: string;
   /** Loader a java_code block is written for, for java_loader. */
   loader?: string;
+  /** The input the block does not have, for unknown_input. */
+  input?: string;
   /** Missing dependencies, for missing_dependency. */
   deps?: Dependency[];
 }
@@ -141,6 +145,8 @@ export interface AnalyzeOptions {
   lookup: ProcedureLookup;
   /** Dependencies whoever runs the procedure provides; undefined when unknown (no trigger, no callers). */
   provided?: readonly Dependency[];
+  /** Whether a damage event runs the procedure; undefined when unknown. */
+  onDamage?: boolean;
   /** Engine to check coverage against. */
   engine?: { gen: Gen; loader: Loader; name: string };
   /** Global variable names by kind ("global" / "player") and type. */
@@ -157,38 +163,45 @@ export function analyzeProcedure(ir: ProcedureIR, options: AnalyzeOptions): Anal
   const warnings: BlockWarning[] = [];
   const main = mainStack(ir);
   const locals = new Map(ir.variables.map((v) => [v.name, v.type]));
-  for (const { node, path, stack } of walkNodes(ir)) {
+  for (const at of walkNodes(ir)) {
+    const { node, stack } = at;
     const def = BLOCKS_BY_ID.get(node.block);
     if (!def) {
-      warnings.push({ path, block: node.block, kind: "unknown_block", message: `unknown block "${node.block}"` });
+      warnings.push({ path: at.path, block: node.block, kind: "unknown_block", message: `unknown block "${node.block}"` });
       continue;
     }
     if (ir.stacks[stack] !== main) continue;
+    for (const input of unknownInputs(node, def)) {
+      warnings.push({ path: at.path, block: node.block, kind: "unknown_input", input, message: `no input "${input}"; it is left out` });
+    }
     if (provided) {
       const missing = blockDependencies(node, lookup).filter((d) => !provided.includes(d));
-      if (missing.length) warnings.push({ path, block: node.block, kind: "missing_dependency", deps: missing, message: `needs ${missing.join(", ")}, which the trigger does not provide` });
+      if (missing.length) warnings.push({ path: at.path, block: node.block, kind: "missing_dependency", deps: missing, message: `needs ${missing.join(", ")}, which the trigger does not provide` });
+    }
+    if (def.id === "damage_set_amount" && options.onDamage === false) {
+      warnings.push({ path: at.path, block: node.block, kind: "no_damage", message: "changes nothing here: only a procedure run by entity_attacked, entity_pre_hurt or a living entity's hurt field can change a hit's damage" });
     }
     if (engine && !blockGenerated(def, engine.gen, engine.loader)) {
-      warnings.push({ path, block: node.block, kind: "not_generated", message: `${engine.name} does not generate this block yet` });
+      warnings.push({ path: at.path, block: node.block, kind: "not_generated", message: `${engine.name} does not generate this block yet` });
     }
     // java_code written for one loader (set, or inferred from its imports, Q305) does nothing on another.
     if (engine && def.id === "java_code" && node.fields?.gen === engine.gen && !javaCodeLoaderMatches(node.fields, engine.loader)) {
       const loader = javaCodeLoader(node.fields);
-      warnings.push({ path, block: node.block, kind: "java_loader", loader, message: `Java written for ${loader} does nothing on ${engine.name}` });
+      warnings.push({ path: at.path, block: node.block, kind: "java_loader", loader, message: `Java written for ${loader} does nothing on ${engine.name}` });
     }
     if (def.id === "logic_boolean" && booleanField(node.fields?.value) === undefined) {
-      warnings.push({ path, block: node.block, kind: "invalid_value", message: `"${String(node.fields?.value)}" is not true or false; false is used` });
+      warnings.push({ path: at.path, block: node.block, kind: "invalid_value", message: `"${String(node.fields?.value)}" is not true or false; false is used` });
     }
     for (const field of def.fields ?? []) {
       const value = String(node.fields?.[field.name] ?? "");
       if (field.kind === "variable" && (!value || locals.get(value) !== field.varType)) {
-        warnings.push({ path, block: node.block, kind: "unknown_variable", message: value ? `no ${field.varType} local variable "${value}"` : "choose a local variable" });
+        warnings.push({ path: at.path, block: node.block, kind: "unknown_variable", message: value ? `no ${field.varType} local variable "${value}"` : "choose a local variable" });
       }
       if (field.kind === "global" && options.globals && !options.globals(field.scope ?? "global", field.varType ?? "number").includes(value)) {
-        warnings.push({ path, block: node.block, kind: "unknown_variable", message: value ? `no ${field.scope} variable "${value}" of this type` : "choose a variable" });
+        warnings.push({ path: at.path, block: node.block, kind: "unknown_variable", message: value ? `no ${field.scope} variable "${value}" of this type` : "choose a variable" });
       }
       if (field.kind === "procedure" && !lookup.ir(value) && !(field.optional && !value)) {
-        warnings.push({ path, block: node.block, kind: "unknown_procedure", message: value ? `no procedure "${value}"` : "choose a procedure" });
+        warnings.push({ path: at.path, block: node.block, kind: "unknown_procedure", message: value ? `no procedure "${value}"` : "choose a procedure" });
       }
     }
   }

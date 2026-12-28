@@ -629,6 +629,23 @@
                   "type": "text",
                   "label": "Or entity data condition",
                   "default": ""
+                },
+                {
+                  "key": "blendTime",
+                  "type": "number",
+                  "label": "Blend time (seconds)",
+                  "default": 0,
+                  "min": 0,
+                  "max": 60,
+                  "step": 0.05,
+                  "help": "How long the animation takes to come in when its condition turns true and to leave when it turns false. 0 changes at once."
+                },
+                {
+                  "key": "takesOver",
+                  "type": "boolean",
+                  "label": "Takes over from the rows above",
+                  "default": false,
+                  "help": "While it plays, the bones it moves follow only this animation. Off: its movement is added to the rows above."
                 }
               ],
               "mcreator": "animations",

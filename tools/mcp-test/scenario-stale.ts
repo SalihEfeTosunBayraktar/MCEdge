@@ -11,6 +11,9 @@ import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
 import { makeTempDir } from "../test-temp.ts";
 
+// This check is about runs through Gradle, the way the app starts them (Q528).
+process.env.MCEDGE_TEST_FAST = "0";
+
 if (existsSync("C:/BrainOS/.ingame")) throw new Error("game mode is on (C:/BrainOS/.ingame); not starting a server");
 const engine = process.argv[2] ?? "neoforge-1.21.5";
 const dir = join(makeTempDir("mcedge-stale-"), "hello");

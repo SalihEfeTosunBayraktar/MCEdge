@@ -4,7 +4,7 @@
  * setups built from it; Copy puts a setup on the clipboard. Dark, light and Turkish; screenshots go to design/201/.
  * MCEDGE_APP_EXE checks a packaged or installed build instead (its exe and app.asar paths).
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import en from "../../config/ui-strings/en.json" with { type: "json" };
 import tr from "../../config/ui-strings/tr.json" with { type: "json" };
@@ -14,7 +14,8 @@ import { exampleProject, launchApp, REPO, evidence } from "./cdp.ts";
 const project = exampleProject();
 const OUT = evidence("design/201");
 mkdirSync(join(REPO, OUT), { recursive: true });
-const exe = process.env.MCEDGE_APP_EXE ?? join(REPO, "node_modules", "electron", "dist", "electron.exe");
+// The app names its real path: node_modules of a worktree can be a link to the main checkout's (Q519).
+const exe = process.env.MCEDGE_APP_EXE ?? realpathSync(join(REPO, "node_modules", "electron", "dist", "electron.exe"));
 const script = process.env.MCEDGE_APP_EXE ? join(exe, "..", "resources", "app.asar", "out", "cli", "index.js") : join(REPO, "out", "cli", "index.js");
 const snippet = (id: string) => `document.querySelector('[data-snippet="${id}"] pre').textContent`;
 

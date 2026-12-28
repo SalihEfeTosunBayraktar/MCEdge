@@ -102,7 +102,7 @@ proc("read_glow", "string", [
 
 // ---- Generated code and resources
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const legacy = e.minecraft === "1.16.5";
   const gen = legacy ? "1.16.5" : e.minecraft === "26.3" ? "26.3" : "1.21.5";
   assert.ok(generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric").has("block_analog_output"), `${e.id}: block_analog_output is generated`);

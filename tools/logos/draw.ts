@@ -172,3 +172,26 @@ vehicles.art(3, 8, [
   "...kkkk..........kkkk.....",
 ], { k: "15100c", l: "f07f5c", r: "cf4f35", d: "8d2f1f", g: "a9d3e0", y: "ffe08a", t: "2d2926", s: "a99e8f" });
 vehicles.save("addons/vehicles.png");
+
+// Item transport: a crate riding a belt on two rollers.
+const transport = tile("22343d");
+transport.rect(3, 19, 26, 3, "57504a");
+transport.rect(3, 19, 26, 1, "8a8078");
+for (const x of [5, 11, 17, 23]) transport.rect(x, 20, 3, 1, "ffe08a");
+transport.rect(3, 22, 26, 2, "2d2926");
+for (const x of [6, 22]) transport.art(x, 22, [".kk.", "ksak", "kask", ".kk."], { k: "15100c", s: "a99e8f", a: "d4c0a3" });
+transport.art(10, 7, [
+  "kkkkkkkkkkkk",
+  "kllllllllllk",
+  "klkrrrrrrkrk",
+  "klrkrrrrkrrk",
+  "klrrkrrkrrrk",
+  "klrrrkkrrrrk",
+  "klrrrkkrrrrk",
+  "klrrkrrkrrrk",
+  "klrkrrrrkrrk",
+  "klkrrrrrrkrk",
+  "krrrrrrrrrrk",
+  "kkkkkkkkkkkk",
+], { k: "15100c", l: "c99a62", r: "9c6f3f" });
+transport.save("addons/item_transport.png");

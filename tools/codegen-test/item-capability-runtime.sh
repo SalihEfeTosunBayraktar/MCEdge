@@ -9,7 +9,7 @@ E=${@:-neoforge-1.21.1 neoforge-1.21.5 neoforge-26.3}
 EXPECT=('\[cap\] sided rest 0$' '\[cap\] sided into out slot rest 1$' '\[cap\] unsided into out slot rest 0$' '\[cap\] slots 3 0 1$')
 status=0
 for e in $E; do
-  probe=tools/codegen-test/project/out/$e/src/main/java/dev/mcedge/wavethree/custom/CapProbe.java
+  probe=${RUN_PROJECT:-tools/codegen-test/project}/out/$e/src/main/java/dev/mcedge/wavethree/custom/CapProbe.java
   mkdir -p "$(dirname $probe)"
   cp tools/codegen-test/capprobe/$e/CapProbe.java $probe
   timeout 300 node tools/codegen-test/run.ts $e runServer tools/codegen-test/commands-capprobe.txt > /dev/null 2>&1

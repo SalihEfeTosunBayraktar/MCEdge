@@ -65,15 +65,15 @@ export interface FieldDef {
 }
 
 export const CATEGORIES = [
-  "flow", "logic", "loops", "math", "text", "lists", "variables", "world", "blocks", "entity", "player", "bubbles", "holograms", "toasts", "items",
-  "effects", "damage", "projectiles", "particles", "sounds", "commands", "advancements", "scoreboard", "gui", "directions", "ai",
+  "flow", "logic", "loops", "math", "text", "lists", "variables", "world", "blocks", "entity", "player", "bubbles", "holograms", "toasts", "map", "items",
+  "effects", "damage", "projectiles", "particles", "camera", "sounds", "commands", "advancements", "scoreboard", "gui", "directions", "ai",
 ] as const;
 export type CategoryId = (typeof CATEGORIES)[number];
 
 /** Toolbox colour (hue) per category. */
 export const CATEGORY_HUES: Record<CategoryId, number> = {
   flow: 30, logic: 210, loops: 120, math: 230, text: 160, lists: 260, variables: 330, world: 95, blocks: 45,
-  entity: 195, player: 175, bubbles: 185, holograms: 165, toasts: 155, items: 350, effects: 290, damage: 0, projectiles: 15, particles: 300, sounds: 270,
+  entity: 195, player: 175, bubbles: 185, holograms: 165, toasts: 155, map: 85, items: 350, effects: 290, damage: 0, projectiles: 15, particles: 300, camera: 220, sounds: 270,
   commands: 70, advancements: 55, scoreboard: 140, gui: 240, directions: 20, ai: 110,
 };
 
@@ -127,6 +127,10 @@ export interface CodeArgs {
   temp: (hint: string) => string;
   /** A qualified tag id as the engine has it (a Forge tag becomes its c: tag on NeoForge and Fabric). */
   tag: (id: string) => string;
+  /** Reports that the engine leaves the block out, with the reason. */
+  leftOut: (reason: string) => void;
+  /** One of the project's own elements by type and id; undefined when there is none. */
+  element: (typeId: string, id: string) => Readonly<Record<string, unknown>> | undefined;
 }
 
 const JAVA_LOADER_PACKAGES: readonly (readonly [string, Loader])[] = [["net.neoforged.", "neoforge"], ["net.minecraftforge.", "forge"], ["net.fabricmc.", "fabric"]];

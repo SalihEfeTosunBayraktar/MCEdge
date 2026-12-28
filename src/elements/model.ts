@@ -359,7 +359,7 @@ export interface ValidationContext {
 /** Registry kinds whose ids only the mod's elements can provide: an id of the mod's namespace that no element makes is broken. The others may come from data packs. */
 export const OWN_CHECKED_KINDS: readonly string[] = ["item", "block", "entity", "effect", "potion", "particle"];
 /** Widget keys of a GUI layout that name a procedure, and those that name a texture (shared with the reference scanner and the texture use). */
-export const GUI_WIDGET_PROCEDURES = ["procedure", "textProcedure", "condition", "lockCondition", "filterCondition", "stateProcedure"];
+export const GUI_WIDGET_PROCEDURES = ["procedure", "textProcedure", "condition", "lockCondition", "filterCondition", "stateProcedure", "valueProcedure", "maxProcedure"];
 export const GUI_WIDGET_IMAGES = ["image", "hoverImage", "onImage", "onHoverImage", "pressedImage", "onPressedImage"];
 const MODEL_EXTENSIONS = ["json", "obj", "java", "bbmodel"];
 
@@ -398,6 +398,8 @@ export type CheckCode =
   | "fontMissing"
   // References to a sound event, a model file, a structure template or a translation key the project does not have (Q399).
   | "soundMissing" | "modelMissing" | "structureMissing" | "translationKeyMissing"
+  // A second World map element (Q518).
+  | "worldMapTwice"
   // Multiblock structure patterns (Q441).
   | "patternShape" | "patternLegendKey" | "patternKey" | "patternController" | "patternEmpty";
 export type CheckValues = Record<string, string | number | undefined>;

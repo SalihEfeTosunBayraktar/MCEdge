@@ -3,9 +3,12 @@ import { chain, readBlocklyXml, type XmlBlock } from "../blocklyXml.ts";
 import { derivedConstant, idExpr, list, pascal, qualify, str } from "../java.ts";
 import { procedureBuild, procedureCall } from "../procedures.ts";
 import { registeredValue, registryClass } from "../registries.ts";
+import { shapeContext, shapeRuntime } from "../shapes.ts";
 import type { ElementContext, GenEnv, JavaSourceFile, ResourceFile, TypeModule } from "../typeModule.ts";
 
 /**
+ * Features with a shape (Q522: crater, spike, blob, scatter) are src/generator/shapes.ts; the others:
+ *
  * Features (1.21.5+): the configured feature and its placement read from the feature definition (MCreator feature
  * blocks; MCEdge has no feature block set yet, so only definitions imported from MCreator are read, and only the
  * blocks listed in FEATURES / PLACEMENTS below), the placed feature added to the chosen biomes at the generation
@@ -363,6 +366,8 @@ ${placed ? `
 }
 
 function element(feature: Element, env: GenEnv): ElementContext {
+  const shape = shapeContext(feature, env);
+  if (shape) return shape;
   if (env.mc === "1.16.5") return legacyElement(feature, env);
   let def: Definition;
   try {
@@ -452,31 +457,37 @@ public final class ${cls} extends ${P}.PlacementFilter {
 export default {
   element,
   runtime: (contexts: ElementContext[], env: GenEnv) => {
-    if (env.mc === "1.16.5") {
-      const features = contexts.filter((c) => c.legacySource);
-      if (!features.length) return {};
-      const reg = registryClass(env, {
-        name: "Features",
-        valueType: "net.minecraft.world.gen.feature.Feature<net.minecraft.world.gen.feature.NoFeatureConfig>",
-        registryType: "net.minecraft.world.gen.feature.Feature<?>",
-        forge: "net.minecraftforge.registries.ForgeRegistries.FEATURES",
-        entries: features.map((c) => ({ constant: String(c.constant), id: String(c.id), factory: `new ${c.legacyClass}()` })),
-      });
-      return {
-        sources: [reg.source, ...features.map((c) => c.legacySource as JavaSourceFile)],
-        init: [reg.init, ...features.flatMap((c) => [`modBus.addListener(${c.legacyClass}::register);`,
-          ...(c.legacyPlaced ? [`net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(${c.legacyClass}::addToBiome);`] : [])])],
-      };
-    }
-    const conditions = contexts.filter((c) => c.conditionSource);
-    if (!conditions.length) return {};
-    const mc26 = env.mc === "26.3";
-    const reg = registryClass(env, {
-      name: "PlacementModifiers",
-      valueType: mc26 ? "com.mojang.serialization.MapCodec<? extends net.minecraft.world.level.levelgen.placement.PlacementModifier>" : "net.minecraft.world.level.levelgen.placement.PlacementModifierType<?>",
-      key: "PLACEMENT_MODIFIER_TYPE",
-      entries: conditions.map((c) => ({ constant: derivedConstant(String(c.constant), "Condition"), id: `${c.id}_condition`, factory: `${c.conditionClass}.${mc26 ? "CODEC" : "TYPE"}` })),
-    });
-    return { sources: [reg.source, ...conditions.map((c) => c.conditionSource as JavaSourceFile)], init: [reg.init] };
+    const defined = definitionRuntime(contexts, env);
+    const shapes = shapeRuntime(contexts, env);
+    return shapes.sources.length ? { sources: [...(defined.sources ?? []), ...shapes.sources], init: [...(defined.init ?? []), ...shapes.init] } : defined;
   },
 } satisfies TypeModule;
+
+function definitionRuntime(contexts: ElementContext[], env: GenEnv): { sources?: JavaSourceFile[]; init?: string[] } {
+  if (env.mc === "1.16.5") {
+    const features = contexts.filter((c) => c.legacySource);
+    if (!features.length) return {};
+    const reg = registryClass(env, {
+      name: "Features",
+      valueType: "net.minecraft.world.gen.feature.Feature<net.minecraft.world.gen.feature.NoFeatureConfig>",
+      registryType: "net.minecraft.world.gen.feature.Feature<?>",
+      forge: "net.minecraftforge.registries.ForgeRegistries.FEATURES",
+      entries: features.map((c) => ({ constant: String(c.constant), id: String(c.id), factory: `new ${c.legacyClass}()` })),
+    });
+    return {
+      sources: [reg.source, ...features.map((c) => c.legacySource as JavaSourceFile)],
+      init: [reg.init, ...features.flatMap((c) => [`modBus.addListener(${c.legacyClass}::register);`,
+        ...(c.legacyPlaced ? [`net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(${c.legacyClass}::addToBiome);`] : [])])],
+    };
+  }
+  const conditions = contexts.filter((c) => c.conditionSource);
+  if (!conditions.length) return {};
+  const mc26 = env.mc === "26.3";
+  const reg = registryClass(env, {
+    name: "PlacementModifiers",
+    valueType: mc26 ? "com.mojang.serialization.MapCodec<? extends net.minecraft.world.level.levelgen.placement.PlacementModifier>" : "net.minecraft.world.level.levelgen.placement.PlacementModifierType<?>",
+    key: "PLACEMENT_MODIFIER_TYPE",
+    entries: conditions.map((c) => ({ constant: derivedConstant(String(c.constant), "Condition"), id: `${c.id}_condition`, factory: `${c.conditionClass}.${mc26 ? "CODEC" : "TYPE"}` })),
+  });
+  return { sources: [reg.source, ...conditions.map((c) => c.conditionSource as JavaSourceFile)], init: [reg.init] };
+}

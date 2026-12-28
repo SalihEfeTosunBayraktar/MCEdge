@@ -8,16 +8,17 @@ A GUI is a screen you lay out visually: labels, buttons, images, text fields and
 
 ## 2. Widgets
 
-**Add widget** (bottom left of the canvas) adds one of: **Label**, **Button**, **Textured button**, **Invisible button**, **Toggle button**, **Text field**, **Checkbox**, **Image**, **State image** and **Slot**. Drag a widget to move it, Shift+click or Ctrl+click to select several, arrow keys to nudge and **Delete** to remove. **Duplicate**, **Copy** and **Paste** are in the right-click menu. In the side panel the **Widget** tab holds the selected widget's fields (**All properties** or **Main properties only**); with several selected, a field changes all of them.
+**Add widget** (bottom left of the canvas) adds one of: **Label**, **Button**, **Textured button**, **Invisible button**, **Toggle button**, **Text field**, **Checkbox**, **Image**, **State image**, **Bar** and **Slot**. Drag a widget to move it, Shift+click or Ctrl+click to select several, arrow keys to nudge and **Delete** to remove. **Duplicate**, **Copy** and **Paste** are in the right-click menu. In the side panel the **Widget** tab holds the selected widget's fields (**All properties** or **Main properties only**); with several selected, a field changes all of them.
 
 | Widget | Main fields |
 | --- | --- |
 | Label | **Text** (or a **Text procedure**), **Colour**, **Text size**, **Alignment**, **Background**. |
 | Button, Textured button, Toggle button | **Text** or textures (**Normal texture**, **Hover texture**; a toggle also has off and on textures), and **On click**: the procedure run on the server. A toggle's **On while** procedure says when it shows as on. |
-| Image, State image | A project PNG; a state image switches between pictures by a procedure or by each state's condition (a progress bar, for example). Animated textures play. |
+| Image, State image | A project PNG; a state image switches between pictures by a procedure or by each state's condition (a gauge of drawn steps, for example). Animated textures play. |
+| Bar | Health, energy or progress as a filled part: **Value procedure** and **Maximum procedure** (or a fixed **Value** and **Maximum**), the way it **Fills**, a **Fill colour** or a **Fill texture**, a **Track colour** behind it, and **Smooth** to glide to a new value. |
 | Slot | See below. |
 
-A widget may have a **Name** and, where it applies, a **Display condition** (a logic procedure run on the client) and a **Z order** (labels and images). Widgets have an **Opacity** and a **Colour filter** where they draw a picture.
+A widget may have a **Name** and, where it applies, a **Display condition** (a logic procedure run on the client) and a **Z order** (labels, images and bars). Widgets have an **Opacity** and a **Colour filter** where they draw a picture.
 
 ### Layers and groups
 

@@ -27,7 +27,7 @@ copyFileSync(join(import.meta.dirname, "..", "..", "examples", "hello", "texture
 const types = [...typeRegistry().types];
 // Items and blocks first: a later type's required item or block field starts as the mod's first one, as in the editor.
 types.sort((a, b) => Number(b.id === "item" || b.id === "block") - Number(a.id === "item" || a.id === "block") || (a.id === "item" ? -1 : b.id === "item" ? 1 : 0));
-assert.equal(types.length, 42, "the check covers every element type");
+assert.equal(types.length, 43, "the check covers every element type");
 
 const made = new Map<string, Element[]>();
 const first = (kind: "item" | "block") => REGISTRY_PROVIDERS[kind].flatMap((typeId) => made.get(typeId) ?? [])[0];

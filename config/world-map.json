@@ -1,0 +1,41 @@
+{
+  "$comment": "Texts of the generated world map screen (Q518), by language: lang keys map.<mod id>.<key> of the mod. A project translation of the same key wins.",
+  "en": {
+    "waypoints": "Waypoints",
+    "death": "Last death",
+    "new": "New waypoint",
+    "edit": "Edit waypoint",
+    "name": "Name",
+    "done": "Done",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "position": "My position",
+    "minimap_on": "Minimap: on",
+    "minimap_off": "Minimap: off",
+    "minimap_zoom": "Minimap zoom",
+    "hint": "Drag to move, wheel to zoom, right click for a waypoint",
+    "hint_given": "Drag to move, wheel to zoom",
+    "layer": "Layer around Y %s",
+    "key.open": "Open the map",
+    "key.toggle": "Show or hide the minimap"
+  },
+  "tr": {
+    "waypoints": "Yol noktaları",
+    "death": "Son ölüm",
+    "new": "Yeni yol noktası",
+    "edit": "Yol noktasını düzenle",
+    "name": "Ad",
+    "done": "Tamam",
+    "cancel": "Vazgeç",
+    "delete": "Sil",
+    "position": "Konumum",
+    "minimap_on": "Mini harita: açık",
+    "minimap_off": "Mini harita: kapalı",
+    "minimap_zoom": "Yakınlık",
+    "hint": "Sürükle: kaydır, tekerlek: yakınlaştır, sağ tık: yol noktası",
+    "hint_given": "Sürükle: kaydır, tekerlek: yakınlaştır",
+    "layer": "Y %s çevresindeki katman",
+    "key.open": "Haritayı aç",
+    "key.toggle": "Mini haritayı göster ya da gizle"
+  }
+}

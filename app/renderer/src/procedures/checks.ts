@@ -4,7 +4,7 @@ import { analyzeProcedure } from "../../../../src/procedures/analyze.ts";
 import { compileProcedure, type CompiledProcedure, type ProcEnv } from "../../../../src/procedures/compile.ts";
 import { genOf } from "../../../../src/procedures/javaNames.ts";
 import type { Dependency, ProcedureIR } from "../../../../src/procedures/model.ts";
-import { compileScope, globalVars, pascal, procedureFieldUses, procedureLookup, providedDependencies, PROGRAM_FIELD } from "../../../../src/procedures/project.ts";
+import { compileScope, globalVars, pascal, procedureFieldUses, procedureLookup, providedDependencies, runsOnDamage, PROGRAM_FIELD } from "../../../../src/procedures/project.ts";
 import type { Element, EngineInfo, ProjectSnapshot } from "../../../shared/api.ts";
 import { elementName } from "../model.ts";
 import { t } from "../strings.ts";
@@ -17,7 +17,7 @@ import type { BlockWarning } from "./ProcedureWorkspace.tsx";
 export function procEnvOf(engine: EngineInfo | undefined, snapshot: ProjectSnapshot): ProcEnv | undefined {
   if (!engine) return undefined;
   const { mod } = snapshot.project;
-  return { gen: genOf(engine.minecraft), loader: engine.loader as ProcEnv["loader"], modId: mod.id, pkg: mod.package, modClass: `${pascal(mod.id)}Mod` };
+  return { gen: genOf(engine.minecraft), loader: engine.loader as ProcEnv["loader"], modId: mod.id, pkg: mod.package, modClass: `${pascal(mod.id)}Mod`, element: (typeId, id) => snapshot.project.elements[typeId]?.find((e) => e.id === id) };
 }
 
 /** The project with the edited procedure's program replaced by the editor's current one. */
@@ -54,6 +54,7 @@ export function procedureWarnings(snapshot: ProjectSnapshot, element: Element, i
   const analysis = analyzeProcedure(ir, {
     lookup: procedureLookup(project),
     provided: isProcedure ? providedFor(snapshot, element) : undefined,
+    onDamage: isProcedure ? runsOnDamage(element, procedureFieldUses(snapshot.project, typeMap())) : undefined,
     engine: env && engine ? { gen: env.gen, loader: env.loader, name: engine.name } : undefined,
     globals: (scope, type) => [...globals.values()].filter((g) => g.player === (scope === "player") && g.type === type).map((g) => g.name),
   });
@@ -62,10 +63,12 @@ export function procedureWarnings(snapshot: ProjectSnapshot, element: Element, i
     message: w.kind === "missing_dependency" ? t("proc.warn.missingDeps", { deps: (w.deps ?? []).join(", ") })
       : w.kind === "not_generated" ? t("proc.warn.notGenerated", { engine: engine?.name ?? "" })
         : w.kind === "java_loader" ? t("proc.warn.javaLoader", { loader: w.loader ?? "", engine: engine?.name ?? "" })
+        : w.kind === "no_damage" ? t("proc.warn.noDamage")
         : w.kind === "unknown_variable" ? t("proc.warn.variable")
           : w.kind === "unknown_procedure" ? t("proc.warn.procedure")
             : w.kind === "invalid_value" ? t("proc.warn.boolean")
             : w.kind === "unknown_block" ? t("proc.warn.unknownBlock", { block: w.block })
+            : w.kind === "unknown_input" ? t("proc.warn.unknownInput", { input: w.input ?? "" })
               : t("proc.warn.noStart"),
   }));
   if (env && isProcedure) {

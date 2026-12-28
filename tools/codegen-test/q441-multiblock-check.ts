@@ -108,7 +108,7 @@ proc("core_energy", "number", [{ block: "return_number", inputs: { value: { bloc
 
 // ---- Generated code and resources
 const base = `src/main/java/${pkg.replaceAll(".", "/")}`;
-for (const e of listEngines()) {
+for (const e of listEngines().filter((e) => !runEngines.length || runEngines.includes(e.id))) {
   const legacy = e.minecraft === "1.16.5";
   const gen = genOf(e.minecraft);
   for (const id of ["structure_formed", "structure_members"]) assert.ok(generatedBlocks(gen, e.loader as "forge" | "neoforge" | "fabric").has(id), `${e.id}: ${id} is generated`);
