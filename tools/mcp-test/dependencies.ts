@@ -24,6 +24,10 @@ if (toolchains) process.env.MCEDGE_TOOLCHAINS ??= toolchains;
 // ---- version matching ----
 assert(versionMatches("5.1.0", "*") && versionMatches("21.4.0.27", ">=19.0") && !versionMatches("7.8.1.1019", ">=19.0"), "minimum versions");
 assert(versionMatches("3.0.106", "3.0") && !versionMatches("3.1.0", "3.0") && versionMatches("geckolib-fabric-1.21.5-5.1.0", "5.1.0"), "exact versions match by their parts");
+// Q538: the Minecraft version a mod adds to its own is not the mod's version.
+for (const version of ["1.3.3+mc1.21.1", "1.3.3-mc1.21.1", "mc1.21.1-1.3.3", "1.3.3+1.21.1", "sable-neoforge-1.3.3+mc1.21.1.jar"]) {
+  assert(versionMatches(version, "1.3.3") && versionMatches(version, ">=1.3.0") && !versionMatches(version, ">=1.20") && !versionMatches(version, "1.21.1"), `the mod version of ${version} is 1.3.3`);
+}
 assert(compareVersions("31.17.0.109", "31.9") > 0 && compareVersions("1.0", "1.0.0") === 0, "version order");
 
 const project = exampleProject();

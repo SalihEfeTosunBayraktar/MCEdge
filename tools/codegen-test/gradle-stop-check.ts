@@ -13,12 +13,15 @@ const STOPS = Number(process.argv[2] ?? 40);
 process.env.MCEDGE_TOOLCHAINS = sharedToolchains();
 const { engineSetup, runGradle } = await import("../../src/build/gradle.ts");
 const { listEngines } = await import("../../src/engines/registry.ts");
-const dir = makeTempDir("mcedge stop check-"); // a space, as in a user name
-const real = engineSetup(listEngines().find((e) => e.id === "fabric-1.21.5")!, dir);
-if (process.platform !== "win32" || !existsSync(real.launcher) || !existsSync(real.javaHome)) {
+const { findToolchain } = await import("../../src/engines/toolchains.ts");
+const engine = listEngines().find((e) => e.id === "fabric-1.21.5")!;
+// engineSetup throws on a missing toolchain (a CI machine), so look before it.
+if (process.platform !== "win32" || !findToolchain("gradle", engine.gradle.version) || !findToolchain("jdk", engine.gradle.jdk) || !findToolchain("jdk", engine.java)) {
   console.log("SKIP needs Windows and the toolchains of fabric-1.21.5");
   process.exit(0);
 }
+const dir = makeTempDir("mcedge stop check-"); // a space, as in a user name
+const real = engineSetup(engine, dir);
 
 // The real launcher script next to a jar of the same name that prints what it got, then waits or exits with a code.
 const home = join(dir, "gradle");

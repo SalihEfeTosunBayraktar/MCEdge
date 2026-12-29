@@ -6,7 +6,7 @@
  * Without MCEDGE_MCP_EXE it checks the source checkout's `node src/cli.ts mcp` the same way.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { exampleProject } from "../ui-test/cdp.ts";
 import { assert, connect } from "./client.ts";
@@ -18,8 +18,9 @@ console.log(`server: ${exe ?? "node src/cli.ts"}, project: ${project}`);
 if (exe) {
   // The bundled CLI reads the app's own core folders (resources/core), not a checkout's.
   const engines = spawnSync(exe, [join(dirname(exe), "resources", "app.asar", "out", "cli", "index.js"), "engines"], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, encoding: "utf8" }).stdout;
-  const dirs = engines.trim().split("\n").map((line) => line.split("\t")[2]);
-  assert(dirs.length > 0 && dirs.every((dir) => dir.startsWith(join(dirname(exe), "resources", "core", "engines"))), `engines come from resources/core (${dirs.length})`);
+  const ids = engines.trim().split("\n").map((line) => line.split("\t")[0]).sort();
+  const packaged = readdirSync(join(dirname(exe), "resources", "core", "engines")).sort();
+  assert(packaged.length > 0 && ids.join() === packaged.join(), `engines come from resources/core (${ids.join(", ")})`);
 }
 
 // stdout is the protocol: every line the server writes must be a JSON-RPC message (no Electron or log noise).

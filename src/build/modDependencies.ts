@@ -112,9 +112,13 @@ function writeIndex(update: (entries: Record<string, IndexEntry>) => void): void
 
 // ---- versions ----
 
-/** The numeric parts of a version text: "geckolib-fabric-1.21.5-5.1.0" -> the last x.y.z run, [5, 1, 0]. */
+/**
+ * The numeric parts of a version text: "geckolib-fabric-1.21.5-5.1.0" -> the last x.y.z run, [5, 1, 0]. What follows a
+ * "+" and a tagged Minecraft version are not the mod's version: "1.3.3+mc1.21.1" and "mc1.21.1-1.3.3" -> [1, 3, 3].
+ */
 export function versionParts(text: string): number[] {
-  const runs = text.match(/\d+(?:\.\d+)+|\d+/g) ?? [];
+  const own = text.replace(/(\d[^+]*)\+.*$/, "$1").replace(/(?<![a-z])mc-?\d+(?:\.\d+)*/gi, "");
+  const runs = (/\d/.test(own) ? own : text).match(/\d+(?:\.\d+)+|\d+/g) ?? [];
   const last = runs.at(-1) ?? "0";
   return last.split(".").map(Number);
 }

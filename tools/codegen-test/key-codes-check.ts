@@ -14,8 +14,12 @@ import { makeTempDir } from "../test-temp.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const jar = process.env.MCEDGE_MC_JAR ?? join(import.meta.dirname, "project/out/neoforge-26.3/build/moddev/artifacts/minecraft-patched-26.3.0.99-merged.jar");
-assert.ok(existsSync(jar), `no 26.3 game jar at ${jar} (set MCEDGE_MC_JAR)`);
 const javap = join(process.env.MCEDGE_TOOLCHAINS ?? join(ROOT, ".toolchains"), "jdk-25.0.5+8/bin/javap");
+const missing = [jar, process.platform === "win32" ? `${javap}.exe` : javap].find((file) => !existsSync(file));
+if (missing) {
+  console.log(`SKIP needs the 26.3 game jar (MCEDGE_MC_JAR) and JDK 25: no ${missing}`);
+  process.exit(0);
+}
 const disassemble = (...args: string[]) => {
   const run = spawnSync(javap, ["-cp", jar, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 });
   assert.equal(run.status, 0, `javap failed: ${run.error ?? run.stderr}`);
